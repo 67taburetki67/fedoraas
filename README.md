@@ -134,8 +134,3 @@ install.sh          установщик
 uninstall.sh        откат
 tests/run.sh        проверки без Hyprland
 CHANGELOG.md        что менялось
-```
-
-## Лицензия
-
-MIT. См. `LICENSE`.

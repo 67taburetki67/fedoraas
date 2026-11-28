@@ -327,6 +327,7 @@ Scope {
   component Txt: Text {
     color: Theme.fg
     font.family: nt.ff
+    textFormat: Text.PlainText   // имена файлов и тексты заметок не должны разбираться как HTML
   }
 
   component Pill: Rectangle {
@@ -388,7 +389,7 @@ Scope {
       anchors.fill: parent
       anchors.margins: 3
       visible: it.itype === "image"
-      source: it.itype === "image" ? "file://" + it.modelData.path : ""
+      source: it.itype === "image" ? Util.fileUrl(it.modelData.path) : ""
       fillMode: Image.PreserveAspectFit
       asynchronous: true
       sourceSize.width: 1024
@@ -397,7 +398,7 @@ Scope {
       anchors.fill: parent
       anchors.margins: 3
       visible: it.itype === "gif"
-      source: it.itype === "gif" ? "file://" + it.modelData.path : ""
+      source: it.itype === "gif" ? Util.fileUrl(it.modelData.path) : ""
       fillMode: Image.PreserveAspectFit
       playing: nt.open
       asynchronous: true
@@ -731,7 +732,7 @@ Scope {
             anchors.fill: parent
             anchors.margins: 30
             visible: nt.previewPath !== "" && nt.typeOf(nt.previewPath) !== "gif"
-            source: visible ? "file://" + nt.previewPath : ""
+            source: visible ? Util.fileUrl(nt.previewPath) : ""
             fillMode: Image.PreserveAspectFit
             asynchronous: true
           }
@@ -739,7 +740,7 @@ Scope {
             anchors.fill: parent
             anchors.margins: 30
             visible: nt.previewPath !== "" && nt.typeOf(nt.previewPath) === "gif"
-            source: visible ? "file://" + nt.previewPath : ""
+            source: visible ? Util.fileUrl(nt.previewPath) : ""
             fillMode: Image.PreserveAspectFit
             playing: visible
           }

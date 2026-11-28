@@ -74,7 +74,7 @@ ShellRoot {
       themes:   { on: true, x: 0.51, y: 0.43, w: 0.20, h: 0.21, a: 1.0, bg: 0.6 }
     },
     stickers: ({}),
-    apps: [ { name: "Firefox", cmd: "firefox" }, { name: "Терминал", cmd: "foot" } ]
+    apps: [ { name: "Firefox", cmd: "firefox", icon: "firefox" }, { name: "Терминал", cmd: "foot", icon: "utilities-terminal" }, { name: "Файлы", cmd: "thunar", icon: "system-file-manager" } ]
   })
   property var cfg: JSON.parse(JSON.stringify(defaults))
 
@@ -128,8 +128,9 @@ ShellRoot {
       }
     }
     if (Array.isArray(c.apps)) {
-      const apps = c.apps.filter(a => a && typeof a.name === "string" && typeof a.cmd === "string" && a.name !== "" && a.cmd !== "").slice(0, 40);
-      if (apps.length) base.apps = apps.map(a => ({ name: a.name, cmd: a.cmd }));
+      const apps = c.apps.filter(a => a && typeof a.name === "string" && typeof a.cmd === "string" && a.name.trim() !== "" && a.cmd.trim() !== "").slice(0, 40);
+      // пустой список тоже допустим: человек мог убрать все приложения
+      base.apps = apps.map(a => ({ name: a.name.slice(0, 40), cmd: a.cmd.slice(0, 400), icon: (typeof a.icon === "string") ? a.icon.slice(0, 120) : "" }));
     }
     cfg = base;
     stickerIds = Object.keys(base.stickers);
@@ -214,6 +215,33 @@ ShellRoot {
   }
   function seekFrac(f) {
     if (pLen > 0) { pPos = f * pLen; player(["position", String(Math.round(pPos))]); }
+  }
+  // иконка из темы значков: если такой нет, пустая строка (плитка покажет первую букву)
+  function iconUrl(name) {
+    if (!name) return "";
+    try {
+      const p = Quickshell.iconPath(name, true);
+      return p ? p : "";
+    } catch (e) {
+      return "image://icon/" + name;
+    }
+  }
+  function addApp(app) {
+    const name = String(app.name || "").trim().slice(0, 40);
+    const cmd = String(app.cmd || "").trim().slice(0, 400);
+    if (name === "" || cmd === "") return;
+    const c = JSON.parse(JSON.stringify(cfg));
+    if (c.apps.length >= 40) return;
+    c.apps.push({ name: name, cmd: cmd, icon: String(app.icon || "").slice(0, 120) });
+    cfg = c;
+    saveConfig();
+  }
+  function removeApp(i) {
+    const c = JSON.parse(JSON.stringify(cfg));
+    if (i < 0 || i >= c.apps.length) return;
+    c.apps.splice(i, 1);
+    cfg = c;
+    saveConfig();
   }
   function launch(cmd) {
     shown = false;
@@ -528,6 +556,9 @@ ShellRoot {
         onClicked: root.editing = !root.editing
       }
 
+      // выбор приложения для виджета «приложения» (открывается из панели настройки)
+      AppPicker { id: appPicker; anchors.fill: parent; sh: root }
+
       // панель настройки
       WCard {
         z: 20
@@ -571,6 +602,16 @@ ShellRoot {
             WPill { label: "+ фото из буфера"; onClicked: root.stickerFrom("paste") }
             WPill { label: "+ фото/GIF файлом"; onClicked: root.stickerFrom("pick") }
             WTxt { text: root.stickerMsg !== "" ? root.stickerMsg : (root.stickerIds.length + " шт."); height: 32; verticalAlignment: Text.AlignVCenter; color: Theme.muted; font.pixelSize: 12 }
+          }
+          Flow {
+            width: parent.width
+            spacing: 8
+            WTxt { text: "приложения"; height: 32; verticalAlignment: Text.AlignVCenter; color: Theme.dim; font.pixelSize: 13 }
+            Repeater {
+              model: root.cfg.apps
+              WPill { label: modelData.name + "  ×"; onClicked: root.removeApp(index) }
+            }
+            WPill { label: "+ добавить"; onClicked: appPicker.open = true }
           }
           Flow {
             width: parent.width

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+for c in grim slurp wl-copy; do
+  command -v "$c" >/dev/null 2>&1 || { command -v notify-send >/dev/null && notify-send "Скриншот" "не установлен $c"; exit 1; }
+done
 dir="$HOME/Pictures/Screenshots"; mkdir -p "$dir"
 f="$dir/$(date +%Y-%m-%d_%H-%M-%S).png"
 case "$1" in

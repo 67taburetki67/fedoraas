@@ -95,7 +95,7 @@ for c in hyprctl quickshell waybar swaync foot swaybg wl-copy; do have "$c" && c
 dep() { have "$1" || warn "нет $1: не будет функции «$2»"; }
 dep nmcli "панель Wi-Fi"; dep wpctl "громкость"; dep playerctl "плеер"; dep cava "визуализатор"
 dep grim "скриншоты"; dep slurp "скриншот области"; dep socat "номера рабочих столов в панели"; dep fuzzel "выбор из истории буфера"
-dep cliphist "история буфера (SUPER+SHIFT+V)"; dep satty "разметка скриншотов"; dep hyprsunset "ночной режим"
+dep cliphist "история буфера (SUPER+SHIFT+V)"; dep satty "разметка скриншотов"; have hyprsunset || echo " [info] hyprsunset не установлен: ночной режим недоступен (в репозиториях Fedora его нет, только в COPR)"
 dep brightnessctl "яркость"; dep notify-send "уведомления из скриптов"
 for c in btop fastfetch mousepad magick; do have "$c" || warn "необязательно, но нет: $c"; done
 

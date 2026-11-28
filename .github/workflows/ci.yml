@@ -6,6 +6,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Инструменты
-        run: sudo apt-get update && sudo apt-get install -y shellcheck jq lua5.4 imagemagick nodejs
+        run: sudo apt-get update && sudo apt-get install -y shellcheck jq lua5.4 imagemagick nodejs fonts-jetbrains-mono && pip install PySide6-Essentials
       - name: Проверки
         run: tests/run.sh

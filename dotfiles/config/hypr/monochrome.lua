@@ -55,7 +55,6 @@ hl.layer_rule({ match = { namespace = "waybar" },         blur = true, ignore_al
 hl.layer_rule({ match = { namespace = "swaync-.*" },      blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "qs-launcher" },    blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "quick-settings" }, blur = true, ignore_alpha = 0.3 })
-hl.layer_rule({ match = { namespace = "osd" },            blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "player" },         blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "cheatsheet" },     blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "notes" },          blur = true, ignore_alpha = 0.3 })

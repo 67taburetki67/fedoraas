@@ -3,18 +3,22 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
+// Плашка громкости и яркости. Появляется по клавишам (osd.sh) и управляется мышкой:
+// ползунок тянется, колёсико меняет значение на 5%, клик по значку включает и выключает звук.
 Scope {
   id: osd
 
   property bool shown: false
   property string kind: "vol"
   property int level: 0
-  readonly property string ff: "JetBrains Mono"
-  readonly property var titles: ({ vol: "громкость", muted: "без звука", bri: "яркость" })
+  property int pendingSet: -1
+  readonly property string script: Quickshell.env("HOME") + "/.config/quickshell/scripts/osd.sh"
 
   IpcHandler {
     target: "osd"
-    function show(k: string, v: int): void {
+    // не "show": это имя подкоманды самого quickshell ipc, и вызов `ipc call osd show ...` ломался
+    function display(k: string, v: int): void {
+      if (card.dragging) return;   // пока человек тянет ползунок, внешние обновления не мешают
       osd.kind = k;
       osd.level = v;
       osd.shown = true;
@@ -22,64 +26,60 @@ Scope {
     }
   }
 
-  Timer { id: hideTimer; interval: 1400; onTriggered: osd.shown = false }
+  // плашка не пропадает, пока на неё наведена мышка или тянут ползунок
+  Timer { id: hideTimer; interval: 1800; onTriggered: if (!card.hovered && !card.dragging) osd.shown = false }
+
+  // значение, выбранное мышкой, отправляется не чаще чем раз в 50 мс, всегда последнее
+  Timer {
+    id: setTimer
+    interval: 50
+    onTriggered: {
+      if (osd.pendingSet < 0) return;
+      if (setProc.running) { setTimer.start(); return; }
+      const p = osd.pendingSet;
+      osd.pendingSet = -1;
+      setProc.command = ["bash", osd.script, osd.kind === "bri" ? "briset" : "volset", String(p)];
+      setProc.running = true;
+    }
+  }
+  Process { id: setProc }
+  Process { id: muteProc; command: ["bash", osd.script, "mute"] }
 
   PanelWindow {
     anchors { bottom: true }
     margins { bottom: 90 }
-    implicitWidth: 320
-    implicitHeight: 64
+    implicitWidth: 380
+    implicitHeight: 76
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    mask: Region {}
     visible: osd.shown || card.opacity > 0.01
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "osd"
 
-    Rectangle {
+    OSDCard {
       id: card
       anchors.fill: parent
-      radius: 20
-      color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.85)
-      border.color: Theme.line
+      kind: osd.kind
+      level: osd.level
+      cSurface: Theme.surface
+      cSurface2: Theme.surface2
+      cLine: Theme.line
+      cFaint: Theme.faint
+      cDim: Theme.dim
+      cFg: Theme.fg
+      cBright: Theme.bright
       opacity: osd.shown ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-      Row {
-        anchors.centerIn: parent
-        spacing: 16
-        Text {
-          width: 96
-          anchors.verticalCenter: parent.verticalCenter
-          text: osd.titles[osd.kind] || osd.kind
-          color: Theme.dim
-          font.family: osd.ff
-          font.pixelSize: 13
-        }
-        Rectangle {
-          anchors.verticalCenter: parent.verticalCenter
-          width: 130
-          height: 6
-          radius: 3
-          color: Theme.line
-          Rectangle {
-            width: osd.kind === "muted" ? 0 : parent.width * Math.min(100, osd.level) / 100
-            height: parent.height
-            radius: 3
-            color: Theme.fg
-            Behavior on width { NumberAnimation { duration: 120 } }
-          }
-        }
-        Text {
-          width: 44
-          anchors.verticalCenter: parent.verticalCenter
-          horizontalAlignment: Text.AlignRight
-          text: osd.kind === "muted" ? "—" : osd.level + "%"
-          color: Theme.fg
-          font.family: osd.ff
-          font.pixelSize: 13
-        }
+      onSetLevel: pct => {
+        if (osd.kind === "muted") osd.kind = "vol";   // потянули ползунок: звук включается
+        osd.level = pct;
+        osd.pendingSet = pct;
+        if (!setTimer.running) setTimer.start();
+        hideTimer.restart();
       }
+      onToggleMute: { hideTimer.restart(); muteProc.running = true; }
+      onHoveredChanged: if (!hovered) hideTimer.restart()
     }
   }
 }

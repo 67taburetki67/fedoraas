@@ -121,7 +121,7 @@ Scope {
   }
   function cycleProfile() {
     const i = profiles.indexOf(profile);
-    run(["powerprofilesctl", "set", profiles[(i + 1) % profiles.length]]);
+    run(["bash", scripts + "/power.sh", "set", profiles[(i + 1) % profiles.length]]);
   }
   function confirmed(key, cmd) {
     if (confirm === key) { confirm = ""; run(cmd); }
@@ -755,7 +755,7 @@ Scope {
               Pill {
                 label: qk.profileNames[modelData]
                 active: qk.profile === modelData
-                onClicked: qk.run(["powerprofilesctl", "set", modelData])
+                onClicked: qk.run(["bash", qk.scripts + "/power.sh", "set", modelData])
               }
             }
           }

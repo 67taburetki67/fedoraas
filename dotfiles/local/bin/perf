@@ -4,6 +4,7 @@ lite() { hyprctl eval "hl.config({ decoration = { blur = { enabled = false }, sh
 full() { hyprctl eval "hl.config({ decoration = { blur = { enabled = true }, shadow = { enabled = true } }, animations = { enabled = true } })" >/dev/null; rm -f "$F"; }
 case "$1" in
   lite) lite ;; full) full ;;
+  reapply) [ -e "$F" ] && lite ;;   # после hyprctl reload: лёгкий режим сбрасывается, а флаг остаётся
   toggle) if [ -e "$F" ]; then full; else lite; fi ;;
   *) echo "perf lite | full | toggle" ;;
 esac

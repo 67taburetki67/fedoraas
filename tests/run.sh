@@ -58,7 +58,70 @@ MONO="$D/config/hypr/monochrome.lua"
 for k in XF86AudioMute XF86AudioLowerVolume XF86AudioRaiseVolume XF86MonBrightnessDown XF86MonBrightnessUp; do
   check "$k: сначала unbind, потом bind" bash -c 'u=$(grep -n "\"$0\"" "$1" | head -1 | cut -d: -f1); b=$(grep -n "hl.bind(\"$0\"" "$1" | head -1 | cut -d: -f1); [ -n "$u" ] && [ -n "$b" ] && [ "$u" -le "$b" ]' "$k" "$MONO"
 done
+check "osd.sh вызывает ту функцию, что объявлена в OSD.qml" bash -c 'f=$(grep -o "ipc call osd [a-z]*" "$0/scripts/osd.sh" | awk "{print \$4}" | sort -u); [ "$(echo "$f" | wc -l)" = 1 ] && grep -q "function $f(" "$0/OSD.qml"' "$D/config/quickshell"
+check "в OSD нет функции с именем подкоманды ipc (show, call, prop)" bash -c '! grep -qE "function (show|call|prop)\(" "$0/OSD.qml"' "$D/config/quickshell"
 check "osd.sh есть и синтаксис верный" bash -n "$D/config/quickshell/scripts/osd.sh"
+
+echo "== плашка громкости и яркости =="
+if python3 -c 'import PySide6.QtQuick, PySide6.QtTest' >/dev/null 2>&1; then
+  check "мышь: клик, перетаскивание, колёсико, значок, наведение" python3 "$ROOT/tests/osd/test.py"
+  check "виджет приложений: размер плиток, клики, поиск, своя команда" python3 "$ROOT/tests/apps/test.py"
+else echo " [skip] нет PySide6 (pip install PySide6-Essentials)"; fi
+if command -v node >/dev/null 2>&1; then
+  python3 - "$D/config/quickshell/Util.qml" "$TMP/util.js" <<'PY'
+import re, sys
+body = re.search(r'function fileUrl\(path\) \{.*?\n  \}', open(sys.argv[1]).read(), re.S).group(0)
+open(sys.argv[2], "w").write(body + """
+const cases = [["/a/pic.png", "file:///a/pic.png"], ["/a/my pic #1.png", "file:///a/my%20pic%20%231.png"], ["/a/100%.png", "file:///a/100%25.png"], ["", ""]];
+process.exit(cases.every(([i, o]) => fileUrl(i) === o) ? 0 : 1);
+""")
+PY
+  check "Util.fileUrl кодирует пробелы, # и % в путях к картинкам" node "$TMP/util.js"
+fi
+STUB=$(mktemp -d)
+for c in wpctl brightnessctl quickshell; do printf '#!/bin/sh\necho "$0 $*" >> "%s/calls.log"\nexit 0\n' "$STUB" > "$STUB/$c"; chmod +x "$STUB/$c"; done
+OSD="$D/config/quickshell/scripts/osd.sh"
+check "osd.sh volset отвергает нечисло" bash -c '! PATH="$0:$PATH" bash "$1" volset abc' "$STUB" "$OSD"
+check "osd.sh volset зажимает значение в 100" bash -c ': > "$0/calls.log"; PATH="$0:$PATH" bash "$1" volset 250; grep -q "100%" "$0/calls.log"' "$STUB" "$OSD"
+check "osd.sh volset не дёргает плашку (quickshell)" bash -c ': > "$0/calls.log"; PATH="$0:$PATH" bash "$1" volset 40; ! grep -q quickshell "$0/calls.log"' "$STUB" "$OSD"
+check "osd.sh volup показывает плашку" bash -c ': > "$0/calls.log"; PATH="$0:$PATH" bash "$1" volup; grep -q "ipc call osd display" "$0/calls.log"' "$STUB" "$OSD"
+rm -rf "$STUB"
+
+echo "== профиль питания и установка пакетов =="
+PSTUB=$(mktemp -d)
+cat > "$PSTUB/busctl" <<'BUSCTL'
+#!/bin/bash
+# busctl --system get-property|set-property СЛУЖБА ПУТЬ ИНТЕРФЕЙС ActiveProfile [s значение]
+[ "$6" = ActiveProfile ] || exit 1
+[ "$2" = get-property ] && { echo 's "balanced"'; exit 0; }
+[ "$2" = set-property ] && { echo "$*" >> "$(dirname "$0")/set.log"; exit 0; }
+exit 1
+BUSCTL
+chmod +x "$PSTUB/busctl"
+POWER="$D/config/quickshell/scripts/power.sh"
+check "power.sh get читает профиль через D-Bus (tuned-ppd и power-profiles-daemon)" bash -c '[ "$(PATH="$0:$PATH" bash "$1" get)" = balanced ]' "$PSTUB" "$POWER"
+check "power.sh set меняет профиль через D-Bus" bash -c 'PATH="$0:$PATH" bash "$1" set performance && grep -q "performance" "$0/set.log"' "$PSTUB" "$POWER"
+check "power.sh отвергает неизвестный профиль" bash -c '! PATH="$0:$PATH" bash "$1" set turbo' "$PSTUB" "$POWER"
+rm -rf "$PSTUB"
+DSTUB=$(mktemp -d)
+printf '#!/bin/sh\nexec "$@"\n' > "$DSTUB/sudo"
+cat > "$DSTUB/dnf" <<'DNF'
+#!/bin/bash
+pk=(); for a in "$@"; do case "$a" in -*|install) ;; *) pk+=("$a") ;; esac; done
+if [ ${#pk[@]} -gt 1 ]; then for p in "${pk[@]}"; do [ "$p" = power-profiles-daemon ] && exit 1; done; fi
+for p in "${pk[@]}"; do echo "$p" >> "$STUBDIR/installed"; done; exit 0
+DNF
+printf '#!/bin/bash\n[ "$1" = -q ] && grep -qx "$2" "$STUBDIR/installed" 2>/dev/null\n' > "$DSTUB/rpm"
+chmod +x "$DSTUB"/*; : > "$DSTUB/installed"
+python3 -c "
+s = open('$ROOT/install.sh').read(); a = s.index('have_pkg() {'); b = s.index('packages() {')
+open('$DSTUB/funcs.sh', 'w').write('warn() { :; }\n' + s[a:b])"
+check "dnf_try: конфликт одного пакета не срывает остальные" bash -c '. "$0/funcs.sh"; PATH="$0:$PATH" STUBDIR="$0" dnf_try firefox power-profiles-daemon foot mpv; grep -qx firefox "$0/installed" && grep -qx foot "$0/installed" && grep -qx mpv "$0/installed"' "$DSTUB"
+rm -rf "$DSTUB"
+
+echo "== раскладка в Waybar =="
+check "hyprland/language в modules-right" bash -c 'jq -e ".\"modules-right\" | index(\"hyprland/language\")" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
+check "в стиле есть #language" grep -q '#language' "$D/config/themes/templates/waybar-style.css"
 
 echo "== шейдера и автоблокировки в райсе нет =="
 check "слово shader нигде в dotfiles не встречается" bash -c '! grep -rIli "shader" "$0/dotfiles"' "$ROOT"

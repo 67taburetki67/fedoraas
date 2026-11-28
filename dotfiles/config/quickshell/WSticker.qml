@@ -8,7 +8,7 @@ Item {
   Image {
     anchors.fill: parent
     visible: !w.gif
-    source: (!w.gif && w.src !== "") ? "file://" + w.src : ""
+    source: (!w.gif && w.src !== "") ? Util.fileUrl(w.src) : ""
     fillMode: Image.PreserveAspectFit
     asynchronous: true
     sourceSize.width: 1280
@@ -16,7 +16,7 @@ Item {
   AnimatedImage {
     anchors.fill: parent
     visible: w.gif
-    source: (w.gif && w.src !== "") ? "file://" + w.src : ""
+    source: (w.gif && w.src !== "") ? Util.fileUrl(w.src) : ""
     fillMode: Image.PreserveAspectFit
     playing: w.active
     asynchronous: true

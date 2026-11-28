@@ -38,7 +38,7 @@ ask()       { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " a; [ "$a" = y ]
 
 # без этих пакетов сессия не заработает; всё остальное лишь отключает отдельные функции
 CRITICAL="hyprland quickshell waybar SwayNotificationCenter foot swaybg wl-clipboard xdg-desktop-portal-hyprland"
-OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils power-profiles-daemon socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts bibata-cursor-themes adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox cliphist satty hyprsunset"
+OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts bibata-cursor-themes adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox cliphist satty"
 APPS="btop fastfetch mousepad Thunar loupe evince mpv file-roller"
 LOCKP="hyprlock"
 
@@ -46,7 +46,7 @@ feature() {
   case "$1" in
     cliphist) echo "история буфера обмена (SUPER+SHIFT+V)" ;;
     satty) echo "разметка скриншотов (без неё сохраняется обычный снимок)" ;;
-    hyprsunset) echo "ночной режим" ;;
+    hyprsunset) echo "ночной режим (нужен hyprsunset, его нет в репозиториях Fedora)" ;;
     socat) echo "номера рабочих столов в панели" ;;
     grim|slurp) echo "скриншоты" ;;
     playerctl|cava) echo "плеер и визуализатор" ;;
@@ -57,6 +57,14 @@ feature() {
     jetbrains-mono-fonts) echo "шрифт интерфейса" ;;
     fuzzel) echo "выбор из истории буфера" ;;
     *) echo "часть возможностей" ;;
+  esac
+}
+
+# часть пакетов есть только в сторонних репозиториях (COPR), подсказываем где
+hint() {
+  case "$1" in
+    cliphist) echo "; есть в COPR alternateved/cliphist: sudo dnf copr enable alternateved/cliphist && sudo dnf install cliphist" ;;
+    *) ;;
   esac
 }
 
@@ -96,6 +104,21 @@ backup() {
 
 have_pkg() { rpm -q "$1" >/dev/null 2>&1; }
 
+# Ставит список пакетов. Если общая транзакция dnf рухнула (конфликт пакетов, битая зависимость),
+# ставит по одному, чтобы один проблемный пакет не срывал установку остальных.
+dnf_try() {
+  local todo=() p
+  for p in "$@"; do have_pkg "$p" || todo+=("$p"); done
+  [ ${#todo[@]} -gt 0 ] || return 0
+  if sudo dnf install -y --skip-unavailable --skip-broken "${todo[@]}"; then return 0; fi
+  warn "общая установка не прошла (конфликт или недоступный пакет), ставлю пакеты по одному"
+  for p in "${todo[@]}"; do
+    have_pkg "$p" && continue
+    sudo dnf install -y --skip-unavailable "$p" >/dev/null 2>&1 || true
+  done
+  return 0
+}
+
 packages() {
   say "Пакеты (это может занять несколько минут)"
   sudo dnf install -y --skip-unavailable dnf-plugins-core dnf5-plugins >/dev/null 2>&1
@@ -104,15 +127,22 @@ packages() {
       sudo dnf copr enable -y ashbuk/Hyprland-Fedora || warn "COPR не подключился"
     fi
   fi
-  local want="$CRITICAL $OPTIONAL $APPS" miss_c=() miss_o=() p
-  [ "$LOCK" = 1 ] && want="$want $LOCKP"
+  local miss_c=() miss_o=() p
+  # сначала обязательное отдельно: его не должны задеть проблемы необязательных пакетов
   # shellcheck disable=SC2086
-  sudo dnf install -y --skip-unavailable $want
-  for p in $want; do
+  dnf_try $CRITICAL
+  # shellcheck disable=SC2086
+  dnf_try $OPTIONAL $APPS
+  [ "$LOCK" = 1 ] && { dnf_try $LOCKP; }
+  # Служба профилей питания: на Fedora Workstation уже стоит tuned-ppd, и он конфликтует с power-profiles-daemon.
+  # Любая из двух подходит (панель работает через D-Bus), поэтому ставим свою только если нет ни одной.
+  if ! have_pkg tuned-ppd && ! have_pkg power-profiles-daemon; then dnf_try power-profiles-daemon; fi
+  for p in $CRITICAL $OPTIONAL $APPS; do
     have_pkg "$p" && continue
     case " $CRITICAL " in *" $p "*) miss_c+=("$p") ;; *) miss_o+=("$p") ;; esac
   done
-  for p in "${miss_o[@]}"; do warn "не установился $p: не будет функции «$(feature "$p")»"; done
+  for p in "${miss_o[@]}"; do warn "не установился $p: не будет функции «$(feature "$p")»$(hint "$p")"; done
+  if ! have_pkg tuned-ppd && ! have_pkg power-profiles-daemon; then warn "нет службы профилей питания (tuned-ppd или power-profiles-daemon): переключатель профиля питания не заработает"; fi
   [ ${#miss_c[@]} -gt 0 ] && fail "не установились обязательные пакеты: ${miss_c[*]} (сессия работать не будет, пока их нет)"
   fc-cache -f >/dev/null 2>&1
   return 0

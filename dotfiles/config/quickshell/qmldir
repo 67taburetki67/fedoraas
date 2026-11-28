@@ -1,6 +1,8 @@
 singleton Theme 1.0 Theme.qml
+singleton Util 1.0 Util.qml
 QuickSettings 1.0 QuickSettings.qml
 OSD 1.0 OSD.qml
+OSDCard 1.0 OSDCard.qml
 Player 1.0 Player.qml
 Cheatsheet 1.0 Cheatsheet.qml
 NotesView 1.0 NotesView.qml
@@ -21,6 +23,10 @@ WPomodoro 1.0 WPomodoro.qml
 WTodo 1.0 WTodo.qml
 WNotes 1.0 WNotes.qml
 WApps 1.0 WApps.qml
+AppTile 1.0 AppTile.qml
+AppGrid 1.0 AppGrid.qml
+AppPickerView 1.0 AppPickerView.qml
+AppPicker 1.0 AppPicker.qml
 WInfo 1.0 WInfo.qml
 WThemes 1.0 WThemes.qml
 WSticker 1.0 WSticker.qml

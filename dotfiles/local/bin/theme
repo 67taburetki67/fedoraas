@@ -130,6 +130,8 @@ push_terminals() {
 reload_session() {
   if command -v hyprctl >/dev/null 2>&1 && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
     timeout 5 hyprctl reload >/dev/null 2>&1 9>&-
+    # reload возвращает настройки Hyprland, поэтому включённый лёгкий режим применяем заново
+    [ -x "$HOME/.local/bin/perf" ] && "$HOME/.local/bin/perf" reapply 9>&-
   fi
   pkill -SIGUSR2 -x waybar 2>/dev/null
   # swaync-client без запущенного swaync зависает: вызываем только при живом демоне и с таймаутом

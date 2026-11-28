@@ -14,7 +14,7 @@ window#waybar { background: transparent; color: @dim; }
   border-radius: 14px;
   padding: 2px 8px;
 }
-#clock, #cpu, #memory, #network, #custom-notification { padding: 0 10px; transition: color 250ms ease; }
+#clock, #language, #cpu, #memory, #network, #custom-notification { padding: 0 10px; transition: color 250ms ease; }
 #custom-notification:hover { color: @fg; }
 #custom-ws1, #custom-ws2, #custom-ws3, #custom-ws4, #custom-ws5, #custom-ws6, #custom-ws7, #custom-ws8, #custom-ws9, #custom-ws10 { padding: 0 9px; color: @muted; border-radius: 10px; transition: all 250ms ease; }
 #custom-ws1:hover, #custom-ws2:hover, #custom-ws3:hover, #custom-ws4:hover, #custom-ws5:hover, #custom-ws6:hover, #custom-ws7:hover, #custom-ws8:hover, #custom-ws9:hover, #custom-ws10:hover { background: @surface; color: @fg; }

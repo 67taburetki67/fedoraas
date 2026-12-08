@@ -139,8 +139,11 @@ render() {
 # (здесь бывают ошибки: нет прав, нет места, вместо каталога файл); если хоть что-то не вышло, ничего не заменено.
 # Шаг 2: переименования (в одном каталоге они мгновенны); если и тут что-то не вышло, уже заменённые файлы возвращаются
 # из копий, а если вернуть не удалось, копии остаются в каталоге, который назван в сообщении.
+# временный каталог удаляется при выходе из apply, кроме случая, когда откат не смог вернуть файл и там лежит его копия
+cleanup_stage() { [ -n "$KEEP_STAGE" ] || rm -rf "$STAGE"; }
+
 commit() {
-  local i dest n=${#TARGETS[@]} done=0 ok lost=0 HAD=()
+  local i dest n=${#TARGETS[@]} ndone=0 ok lost=0 HAD=()
   mkdir -p "$STAGE/old" || return 1
   for ((i = 0; i < n; i++)); do
     dest="${TARGETS[$i]}"; ok=1; HAD[$i]=0
@@ -159,11 +162,11 @@ commit() {
     # копия «как было до первой темы» нужна только для удобства, её отсутствие не мешает
     if [ "${HAD[$i]}" = 1 ] && [ "$dest" != "$T/current" ] && [ ! -f "$dest.theme-bak" ]; then cp -- "$STAGE/old/$i" "$dest.theme-bak" 2>/dev/null; fi
     if mv -f -- "$dest.new.$$" "$dest"; then
-      done=$((i + 1))
+      ndone=$((i + 1))
     else
       echo "не удалось заменить $dest, возвращаю прежние файлы" >&2
       for ((i = 0; i < n; i++)); do
-        if [ "$i" -lt "$done" ]; then
+        if [ "$i" -lt "$ndone" ]; then
           if [ "${HAD[$i]}" = 1 ]; then
             cp -f -- "$STAGE/old/$i" "${TARGETS[$i]}" || { echo "не удалось вернуть ${TARGETS[$i]}, его прежняя копия: $STAGE/old/$i" >&2; lost=1; }
           else
@@ -232,7 +235,7 @@ apply() {
 
   STAGE=$(mktemp -d "$T/.stage.XXXXXX") || return 1
   KEEP_STAGE=""
-  trap '[ -n "$KEEP_STAGE" ] || rm -rf "$STAGE"' RETURN
+  trap cleanup_stage RETURN
   render waybar-style.css  "$H/waybar/style.css"        || return 1
   render swaync-style.css  "$H/swaync/style.css"        || return 1
   render fuzzel.ini        "$H/fuzzel/fuzzel.ini"       || return 1

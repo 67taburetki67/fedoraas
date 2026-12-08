@@ -41,7 +41,7 @@ Scope {
       { name: "Следующие обои", sub: "в текущей теме", kw: "wallpaper обои", cmd: [ln.bin + "/theme", "wall", "next"], key: "a:wall" },
       { name: "Случайные обои", sub: "в текущей теме", kw: "wallpaper обои random", cmd: [ln.bin + "/theme", "wall", "random"], key: "a:wallr" },
       { name: "Заблокировать", sub: "экран блокировки", kw: "lock блокировка", cmd: ["sh", "-c", "command -v hyprlock >/dev/null 2>&1 && setsid -f hyprlock || notify-send 'Экран блокировки' 'hyprlock не установлен: ./install.sh --with-lock'"], key: "a:lock" },
-      { name: "Сон", sub: "приостановить систему", kw: "suspend sleep сон", cmd: ["systemctl", "suspend"], key: "a:sleep" },
+      { name: "Сон", sub: "приостановить систему", kw: "suspend sleep сон", cmd: ["sh", "-c", "if systemd-detect-virt -q; then notify-send 'Сон' 'В виртуальной машине сон отключён: она не проснётся'; else systemctl suspend; fi"], key: "a:sleep" },
       { name: "Выйти из сессии", sub: "закрыть Hyprland", kw: "logout exit выход", cmd: ["hyprctl", "dispatch", "hl.dsp.exit()"], key: "a:exit", confirm: true },
       { name: "Перезагрузка", sub: "перезагрузить компьютер", kw: "reboot restart перезагрузка", cmd: ["systemctl", "reboot"], key: "a:reboot", confirm: true },
       { name: "Выключить", sub: "выключить компьютер", kw: "poweroff shutdown выключить", cmd: ["systemctl", "poweroff"], key: "a:off", confirm: true }
@@ -153,7 +153,7 @@ Scope {
       }
     }
     all.sort((x, y) => (y.score - x.score) || (x.title < y.title ? -1 : (x.title > y.title ? 1 : 0)));
-    return all.slice(0, 9);
+    return all.slice(0, 300);
   }
 
   readonly property var results: calc(query, DesktopEntries.applications.values, usage, themes)
@@ -164,6 +164,13 @@ Scope {
     confirmKey = "";
     hint = "";
   }
+  function jump(d) {
+    if (results.length === 0) return;
+    sel = Math.max(0, Math.min(results.length - 1, sel + d));
+    confirmKey = "";
+    hint = "";
+  }
+  onSelChanged: { if (list) list.positionViewAtIndex(sel, ListView.Contain); }
   function bump(id) {
     const u = Object.assign({}, usage);
     u[id] = { n: ((u[id] || {}).n || 0) + 1, t: Date.now() };
@@ -198,6 +205,7 @@ Scope {
     confirmKey = "";
     input.text = "";
     input.forceActiveFocus();
+    if (list) list.positionViewAtBeginning();
     if (!themeProc.running) themeProc.running = true;
   }
   onResultsChanged: { if (sel >= results.length) sel = 0; }
@@ -293,6 +301,10 @@ Scope {
               Keys.onUpPressed: ln.move(-1)
               Keys.onDownPressed: ln.move(1)
               Keys.onTabPressed: ln.move(1)
+              Keys.onPressed: event => {
+                if (event.key === Qt.Key_PageDown) { ln.jump(8); event.accepted = true; }
+                else if (event.key === Qt.Key_PageUp) { ln.jump(-8); event.accepted = true; }
+              }
               Keys.onEscapePressed: ln.open = false
             }
             Txt {
@@ -305,10 +317,22 @@ Scope {
             }
           }
 
-          Repeater {
-            model: ln.results
-            Rectangle {
-              width: col.width
+          // весь список приложений прокручивается колесом мыши и стрелками; на экране до девяти строк
+          Item {
+            width: col.width
+            height: list.height
+            ListView {
+              id: list
+              width: parent.width
+              height: Math.min(contentHeight, 482)
+              clip: true
+              spacing: 4
+              model: ln.results
+              boundsBehavior: Flickable.StopAtBounds
+              delegate: Rectangle {
+              required property int index
+              required property var modelData
+              width: list.width
               height: 50
               radius: 14
               color: index === ln.sel ? Theme.line : "transparent"
@@ -356,8 +380,25 @@ Scope {
                 onClicked: { ln.sel = index; ln.activate(modelData); }
               }
             }
+            }
+            Rectangle {   // полоса прокрутки: подсказывает, что список длиннее экрана
+              visible: list.contentHeight > list.height + 1
+              x: parent.width - 4
+              y: list.visibleArea.yPosition * list.height
+              width: 3
+              height: Math.max(24, list.visibleArea.heightRatio * list.height)
+              radius: 2
+              color: Theme.faint
+            }
           }
 
+          Txt {
+            visible: ln.query === "" && ln.results.length > 9
+            width: parent.width
+            text: "всего приложений: " + ln.results.length + "   колесо мыши и стрелки листают список"
+            color: Theme.muted
+            font.pixelSize: 11
+          }
           Txt {
             visible: ln.hint !== ""
             width: parent.width

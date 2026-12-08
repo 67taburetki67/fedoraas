@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# scratch: быстрые окна поверх игры и всего остального.
+#   scratch tg | dc     показать или спрятать Telegram / Discord (первый раз запустит приложение)
+#   scratch pin         закрепить активное окно поверх всех столов (сделает его плавающим), повторно открепить
+# Окна Telegram и Discord сами уходят на свои скрытые рабочие столы (special:tg, special:dc): правила в monochrome.lua.
+# Скрытый стол показывается поверх полноэкранной игры и убирается той же клавишей, игра при этом остаётся на месте.
+# Свои приложения: ~/.config/fedoraas/scratch.conf, строка «имя|регулярное выражение класса|команда запуска».
+command -v hyprctl >/dev/null 2>&1 || exit 1
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/fedoraas/scratch.conf"
+note() { command -v notify-send >/dev/null 2>&1 && notify-send "scratch" "$1"; return 0; }
+disp() { timeout 3 hyprctl dispatch "$1" >/dev/null 2>&1; }
+
+# имя -> класс окна и команда запуска (flatpak тоже находится)
+lookup() {
+  local n="$1" cls="" cmd="" l a b c
+  if [ -r "$CONF" ]; then
+    while IFS='|' read -r a b c; do
+      [ "$a" = "$n" ] && { cls="$b"; cmd="$c"; }
+    done < <(grep -vE '^[[:space:]]*(#|$)' "$CONF")
+  fi
+  if [ -z "$cls" ]; then
+    case "$n" in
+      tg) cls='org\.telegram\.desktop|TelegramDesktop|telegram-desktop'
+          for l in telegram-desktop Telegram; do command -v "$l" >/dev/null 2>&1 && { cmd="$l"; break; }; done
+          [ -z "$cmd" ] && command -v flatpak >/dev/null 2>&1 && flatpak info org.telegram.desktop >/dev/null 2>&1 && cmd="flatpak run org.telegram.desktop" ;;
+      dc) cls='discord|vesktop|webcord|legcord|armcord'
+          for l in discord vesktop Discord legcord; do command -v "$l" >/dev/null 2>&1 && { cmd="$l"; break; }; done
+          [ -z "$cmd" ] && command -v flatpak >/dev/null 2>&1 && flatpak info com.discordapp.Discord >/dev/null 2>&1 && cmd="flatpak run com.discordapp.Discord" ;;
+    esac
+  fi
+  printf '%s\n%s\n' "$cls" "$cmd"
+}
+
+has_window() { timeout 3 hyprctl clients -j 2>/dev/null | grep -oE '"class": *"[^"]*"' | sed -E 's/^"class": *"//; s/"$//' | grep -qiE "^($1)\$"; }
+
+case "${1:-}" in
+  tg|dc)
+    name="$1"
+    { read -r cls; read -r cmd; } < <(lookup "$name")
+    [ -n "$cls" ] || { note "неизвестное приложение: $name"; exit 1; }
+    if has_window "$cls"; then
+      disp "hl.dsp.workspace.toggle_special(\"$name\")"
+    else
+      [ -n "$cmd" ] || { note "не найден запуск для «$name» (нужен установленный Telegram или Discord)"; exit 1; }
+      # запускаем и ждём окно до 15 секунд: оно появится на скрытом столе, тогда показываем его
+      setsid -f bash -c "$cmd" >/dev/null 2>&1 </dev/null
+      for _ in $(seq 1 60); do
+        sleep 0.25
+        has_window "$cls" && { sleep 0.3; disp "hl.dsp.workspace.toggle_special(\"$name\")"; exit 0; }
+      done
+      note "окно «$name» не появилось за 15 секунд"
+    fi ;;
+  pin)
+    w=$(timeout 3 hyprctl activewindow -j 2>/dev/null)
+    case "$w" in *'"address"'*) ;; *) exit 0 ;; esac
+    case "$w" in
+      *'"pinned": true'*) disp 'hl.dsp.window.pin({ action = "disable" })' ;;
+      *)
+        case "$w" in *'"floating": true'*) ;; *) disp 'hl.dsp.window.float({ action = "enable" })' ;; esac
+        disp 'hl.dsp.window.pin({ action = "enable" })' ;;
+    esac ;;
+  *) echo "scratch tg | dc | pin" >&2; exit 1 ;;
+esac

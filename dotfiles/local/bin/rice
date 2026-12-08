@@ -5,12 +5,28 @@ start() { local name="$1"; shift; setsid -f "$SUP" "$name" "$@" >/dev/null 2>&1 
 up() {
   case "$1" in
     quickshell)
-      if systemd-detect-virt -q 2>/dev/null; then start quickshell env QT_QUICK_BACKEND=software quickshell
+      if [ "$(render_mode)" = software ]; then start quickshell env QT_QUICK_BACKEND=software quickshell
       else start quickshell quickshell; fi ;;
     waybar)   start waybar waybar ;;
     swaync)   start swaync swaync ;;
     wsd)      start wsd "$HOME/.config/waybar/ws-daemon.sh" ;;
+    gamed)    start gamed "$HOME/.local/bin/game" daemon ;;
   esac
+}
+# Режим отрисовки оболочки: software (программный, надёжный в виртуальной машине) или auto (обычный).
+# Выбор лежит в ~/.config/themes/render; если его нет, в виртуальной машине берётся software,
+# но только пока нет видео-обоев: на программном рендере видео не играет.
+render_mode() {
+  local m w
+  m=$(cat "$HOME/.config/themes/render" 2>/dev/null)
+  case "$m" in auto|software) echo "$m"; return ;; esac
+  if systemd-detect-virt -q 2>/dev/null; then
+    w=$(cat "$HOME/.config/themes/animated-wall" 2>/dev/null)
+    case "${w,,}" in *.mp4|*.webm|*.mkv|*.mov|*.avi) echo auto; return ;; esac
+    echo software
+  else
+    echo auto
+  fi
 }
 # корректно останавливает надзор (он гасит своего ребёнка), потом добивает остатки
 stop_one() {
@@ -23,10 +39,14 @@ stop_one() {
       kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null
     fi
   fi
-  if [ "$n" = "wsd" ]; then pkill -f ws-daemon.sh 2>/dev/null; else pkill -x "$n" 2>/dev/null; fi
+  case "$n" in
+    wsd) pkill -f ws-daemon.sh 2>/dev/null ;;
+    gamed) pkill -f "$HOME/.local/bin/game daemon" 2>/dev/null ;;
+    *) pkill -x "$n" 2>/dev/null ;;
+  esac
   return 0
 }
-ALL="wsd waybar swaync quickshell"
+ALL="wsd gamed waybar swaync quickshell"
 case "${1:-}" in
   up) for n in ${2:-$ALL}; do up "$n"; done ;;
   restart)
@@ -42,10 +62,22 @@ case "${1:-}" in
       if pgrep -x "$n" >/dev/null; then printf '%-12s работает (pid %s)\n' "$n" "$(pgrep -x "$n" | head -1)"; else printf '%-12s НЕ запущен\n' "$n"; fi
     done
     if pgrep -f ws-daemon.sh >/dev/null; then echo "wsd          работает"; else echo "wsd          НЕ запущен"; fi
+    if pgrep -f "local/bin/game daemon" >/dev/null; then echo "gamed        работает"; else echo "gamed        НЕ запущен"; fi
     echo; echo "последние события надзора:"; tail -qn 2 "$RUN"/supervise-*.log 2>/dev/null ;;
+  render)
+    case "${2:-status}" in
+      auto|software) mkdir -p "$HOME/.config/themes"; echo "$2" > "$HOME/.config/themes/render"
+        echo "режим отрисовки: $2, перезапускаю оболочку"; "$0" restart quickshell ;;
+      reset) rm -f "$HOME/.config/themes/render"; echo "выбор сброшен, режим по умолчанию: $(render_mode)"; "$0" restart quickshell ;;
+      status|"")
+        pid=$(pgrep -x quickshell | head -n1)
+        if [ -n "$pid" ] && tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx 'QT_QUICK_BACKEND=software'; then now=software; elif [ -n "$pid" ]; then now=auto; else now="не запущена"; fi
+        echo "выбранный режим: $(render_mode); оболочка сейчас: $now" ;;
+      *) echo "rice render auto | software | reset | status" ;;
+    esac ;;
   logs) tail -n 40 "$RUN/supervise-${2:-quickshell}.log" ;;
   doctor)
     # одна система проверок: rice-check знает все зависимости, файлы и службы
     "$HOME/.local/bin/rice-check"; echo; "$0" status ;;
-  *) echo "rice up | restart [имя] | stop [имя] | status | logs [имя] | doctor" ;;
+  *) echo "rice up | restart [имя] | stop [имя] | status | render auto|software|reset|status | logs [имя] | doctor" ;;
 esac

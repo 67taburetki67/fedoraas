@@ -14,6 +14,7 @@ for f in shell.qml qmldir Theme.qml; do [ -f "$Q/$f" ] && ok "$f" || bad "нет
 if [ -f "$Q/qmldir" ]; then
   for f in "$Q"/*.qml; do
     n=$(basename "$f" .qml); [ "$n" = shell ] && continue
+    [ "$n" = VideoWall ] && continue   # грузится через Loader по пути, а не по имени типа (нужен QtMultimedia)
     if ! grep -qE "^(singleton )?$n " "$Q/qmldir"; then
       if [ $FIX = 1 ]; then
         if [ "$n" = Theme ]; then echo "singleton Theme 1.0 Theme.qml" >> "$Q/qmldir"; else echo "$n 1.0 $n.qml" >> "$Q/qmldir"; fi
@@ -25,7 +26,7 @@ if [ -f "$Q/qmldir" ]; then
     if [ $FIX = 1 ]; then awk '!s[$0]++' "$Q/qmldir" > "$Q/qmldir.tmp" && mv "$Q/qmldir.tmp" "$Q/qmldir"; ok "убрал повторы в qmldir"; else warn "повторы в qmldir"; fi
   fi
 fi
-d=$(grep -o 'id: [A-Za-z0-9_]*' "$Q/shell.qml" 2>/dev/null | sort | uniq -d | tr '\n' ' ')
+d=$(grep -oE '(^|[^A-Za-z0-9_])id: [A-Za-z0-9_]+' "$Q/shell.qml" 2>/dev/null | sed -E 's/^[^i]*//' | sort | uniq -d | tr '\n' ' ')
 [ -z "$d" ] && ok "в shell.qml нет повторяющихся id" || bad "повторяющиеся id в shell.qml: $d"
 for t in WFrame PawLayer NotesView Launcher; do grep -q "$t" "$Q/shell.qml" 2>/dev/null && ok "shell.qml использует $t" || warn "shell.qml не использует $t"; done
 for j in "$Q/widgets.json" "$Q/keybinds.json" "$Q/todo.json" "$T/colors.json" "$HOME/.local/share/quickshell-notes/boards.json"; do
@@ -60,11 +61,39 @@ if have kmscon-launch-gui; then
   grep -q "kmscon-launch-gui start-hyprland" "$HOME/.bashrc" 2>/dev/null && ok "алиас hypr через kmscon-launch-gui" || warn "Fedora 45 с kmscon: нужен алиас hypr='kmscon-launch-gui start-hyprland' (./install.sh обновит ~/.bashrc)"
 fi
 
+echo "== обои =="
+aw="$HOME/.config/themes/animated-wall"
+if [ -s "$aw" ]; then
+  f=$(cat "$aw")
+  [ -f "$f" ] && ok "анимированные обои: ${f##*/}" || bad "анимированные обои указывают на несуществующий файл: $f"
+  case "${f,,}" in
+    *.mp4|*.webm|*.mkv|*.mov)
+      if [ -d /usr/lib64/qt6/qml/QtMultimedia ] || [ -d /usr/lib/qt6/qml/QtMultimedia ]; then ok "для видео-обоев есть QtMultimedia"
+      else bad "для видео-обоев нужен пакет qt6-qtmultimedia (sudo dnf install qt6-qtmultimedia)"; fi
+      case "${f,,}" in *.mp4|*.mov|*.mkv) warn "кодек H.264 на чистой Fedora может не играть: надёжнее webm (VP9) или GIF" ;; esac ;;
+    *.webp)
+      webp_ok=0
+      for lib in /usr/lib64/qt6/plugins/imageformats/*webp* /usr/lib/qt6/plugins/imageformats/*webp*; do [ -e "$lib" ] && webp_ok=1; done
+      [ "$webp_ok" = 1 ] && ok "WebP поддерживается" || warn "для анимированного WebP нужен пакет qt6-qtimageformats" ;;
+  esac
+  pgrep -x quickshell >/dev/null && ok "оболочка запущена (она играет обои)" || warn "quickshell не запущен: виден только статичный кадр-заставка"
+  case "${f,,}" in
+    *.mp4|*.webm|*.mkv|*.mov|*.avi)
+      qpid=$(pgrep -x quickshell | head -n1)
+      if [ -n "$qpid" ] && tr '\0' '\n' < "/proc/$qpid/environ" 2>/dev/null | grep -qx 'QT_QUICK_BACKEND=software'; then
+        bad "оболочка запущена на программном рендере, видео-обои на нём не играют: rice render auto"
+      fi ;;
+  esac
+else
+  ok "обои обычные (анимированных нет)"
+fi
+
 echo "== службы =="
 for s in quickshell waybar swaync; do
   c=$(pgrep -cx "$s"); [ "$c" = 1 ] && ok "$s: 1 экземпляр" || { [ "$c" = 0 ] && warn "$s не запущен" || bad "$s запущен $c раза (двойники: rice stop $s; rice up $s)"; }
 done
 pgrep -f ws-daemon.sh >/dev/null && ok "демон рабочих столов" || warn "демон столов не запущен (rice up wsd)"
+pgrep -f "local/bin/game daemon" >/dev/null && ok "демон игрового режима" || warn "демон игрового режима не запущен (rice up gamed)"
 
 echo "== скрипты и PATH =="
 for s in "$Q"/scripts/*.sh "$HOME"/.local/bin/*; do
@@ -95,9 +124,70 @@ for c in hyprctl quickshell waybar swaync foot swaybg wl-copy; do have "$c" && c
 dep() { have "$1" || warn "нет $1: не будет функции «$2»"; }
 dep nmcli "панель Wi-Fi"; dep wpctl "громкость"; dep playerctl "плеер"; dep cava "визуализатор"
 dep grim "скриншоты"; dep slurp "скриншот области"; dep socat "номера рабочих столов в панели"; dep fuzzel "выбор из истории буфера"
-dep cliphist "история буфера (SUPER+SHIFT+V)"; dep satty "разметка скриншотов"; have hyprsunset || echo " [info] hyprsunset не установлен: ночной режим недоступен (в репозиториях Fedora его нет, только в COPR)"
+dep cliphist "история буфера (SUPER+SHIFT+V)"; { have satty || [ -x "$HOME/.cargo/bin/satty" ]; } || warn "нет satty: не будет функции «разметка скриншотов» (собирается через cargo, см. ./install.sh)"; have hyprsunset || echo " [info] hyprsunset не установлен: ночной режим недоступен (в репозиториях Fedora его нет, только в COPR)"
 dep brightnessctl "яркость"; dep notify-send "уведомления из скриптов"
 for c in btop fastfetch mousepad magick; do have "$c" || warn "необязательно, но нет: $c"; done
+
+# порталы: от них зависят окна выбора файла во Flatpak и демонстрация экрана в Discord и браузере
+if rpm -q xdg-desktop-portal-hyprland >/dev/null 2>&1; then
+  ok "портал xdg-desktop-portal-hyprland установлен"
+  if rpm -q xdg-desktop-portal-kde >/dev/null 2>&1; then
+    pc=""; for f in "$HOME/.config/xdg-desktop-portal/hyprland-portals.conf" "$HOME/.config/xdg-desktop-portal/portals.conf" /usr/share/xdg-desktop-portal/hyprland-portals.conf /etc/xdg-desktop-portal/hyprland-portals.conf; do [ -f "$f" ] && { pc="$f"; break; }; done
+    if [ -n "$pc" ]; then ok "KDE-портал рядом с Hyprland, но выбор портала задан в $pc"
+    else warn "стоят порталы KDE и Hyprland, а файла выбора портала нет: демонстрация экрана или окно выбора файла могут открываться через KDE. Создай ~/.config/xdg-desktop-portal/hyprland-portals.conf со строками «[preferred]» и «default=hyprland;gtk»"; fi
+  fi
+else
+  warn "нет xdg-desktop-portal-hyprland: демонстрация экрана (Discord, браузер) не заработает (sudo dnf install -y xdg-desktop-portal-hyprland)"
+fi
+echo "== железо и игры =="
+SYSR="${SYS_ROOT:-/sys}"
+vendors=""
+for f in "$SYSR"/class/drm/card[0-9]*/device/vendor; do
+  [ -r "$f" ] || continue
+  read -r v < "$f"
+  case "$v" in 0x10de) vendors="$vendors nvidia" ;; 0x1002) vendors="$vendors amd" ;; 0x8086) vendors="$vendors intel" ;; esac
+done
+vendors="${vendors# }"
+[ -n "$vendors" ] && ok "видеокарты: $vendors" || echo " [info] видеокарт в sysfs нет (виртуальная машина или нет доступа)"
+case " $vendors " in
+  *" nvidia "*)
+    if [ -d /proc/driver/nvidia ] || grep -q '^nvidia ' /proc/modules 2>/dev/null; then
+      ok "драйвер NVIDIA загружен"
+      have nvidia-smi || warn "нет nvidia-smi: игровой остров не покажет загрузку видеокарты (пакет xorg-x11-drv-nvidia-cuda)"
+    else
+      warn "видеокарта NVIDIA есть, а драйвер NVIDIA не загружен (nouveau медленный): docs/laptop.md, раздел «Драйвер видеокарты»"
+    fi
+    case "$vendors" in *" "*) have prime-run && ok "prime-run есть (Steam: prime-run %command%)" || warn "нет prime-run: запусти ./install.sh ещё раз (он лежит в ~/.local/bin)" ;; esac ;;
+esac
+if ls "$SYSR"/class/power_supply/BAT* >/dev/null 2>&1; then
+  ok "ноутбук: батарея найдена"
+  { systemctl is-active --quiet tuned-ppd 2>/dev/null || systemctl is-active --quiet power-profiles-daemon 2>/dev/null; } && ok "служба профилей питания работает" || warn "профили питания не работают (sudo systemctl enable --now tuned-ppd)"
+  have brightnessctl && ok "яркость: brightnessctl есть" || warn "нет brightnessctl: клавиши яркости не заработают"
+fi
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && have hyprctl && have python3; then
+  while read -r name w h cur best scale; do
+    if awk -v c="$cur" -v b="$best" 'BEGIN { exit !(b - c > 5) }'; then
+      warn "монитор $name работает на ${cur%.*} Гц, а доступно ${best%.*}: добавь в ~/.config/hypr/user.lua строку hl.monitor({ output = \"$name\", mode = \"${w}x${h}@${best%.*}\", position = \"auto\", scale = $scale })"
+    else ok "монитор $name: ${w}x${h} на ${cur%.*} Гц"; fi
+  done < <(hyprctl monitors -j 2>/dev/null | python3 -c '
+import json, re, sys
+try: ms = json.load(sys.stdin)
+except Exception: sys.exit(0)
+for m in ms:
+    w, h, cur, best = m.get("width", 0), m.get("height", 0), float(m.get("refreshRate", 0)), 0.0
+    for mode in m.get("availableModes", []):
+        g = re.match(r"(\d+)x(\d+)@([\d.]+)Hz", mode)
+        if g and int(g[1]) == w and int(g[2]) == h: best = max(best, float(g[3]))
+    print("%s %d %d %.2f %.2f %s" % (m.get("name", "?"), w, h, cur, best, m.get("scale", 1)))
+')
+fi
+have pactl || warn "нет pactl (пакет pulseaudio-utils): не будет микшера приложений и приглушения"
+if have steam; then ok "Steam (нативный) установлен"
+elif have flatpak && flatpak list --user --app 2>/dev/null | grep -q com.valvesoftware.Steam; then ok "Steam (Flatpak) установлен"
+else echo " [info] Steam не установлен (./install.sh --extras steam)"; fi
+if have flatpak && flatpak list --user --app 2>/dev/null | grep -q .; then
+  case ":${XDG_DATA_DIRS:-}:" in *"/flatpak/exports/share"*) ok "программы Flatpak видны лаунчеру" ;; *) warn "программы Flatpak не попадут в лаунчер: в XDG_DATA_DIRS нет flatpak/exports (открой новый терминал и перезапусти сеанс)" ;; esac
+fi
 
 echo
 echo "итог: предупреждений $W, ошибок $F"

@@ -5,7 +5,7 @@ import QtQuick
 Item {
   id: root
 
-  property string kind: "vol"   // vol, muted или bri
+  property string kind: "vol"   // vol, muted, bri, а также mic и game (просто «включено/выключено», level 1 или 0)
   property int level: 0         // 0..100
   property string fontFamily: "JetBrains Mono"
   property color cSurface: "#1a1a1c"
@@ -17,11 +17,12 @@ Item {
   property color cBright: "#d0d0d2"
   property bool forceActive: false   // для проверки внешнего вида: показать «наведённое» состояние
 
+  readonly property bool notice: kind === "mic" || kind === "game"   // сообщение без ползунка
   readonly property bool muted: kind === "muted"
   readonly property bool dragging: slider.pressed
   readonly property bool hovered: hover.hovered
   readonly property bool active: hovered || dragging || forceActive
-  readonly property string title: kind === "bri" ? "яркость" : (muted ? "без звука" : "громкость")
+  readonly property string title: kind === "mic" ? "микрофон" : (kind === "game" ? "игровой режим" : (kind === "bri" ? "яркость" : (muted ? "без звука" : "громкость")))
 
   signal setLevel(int pct)
   signal toggleMute()
@@ -48,6 +49,7 @@ Item {
     anchors.fill: parent
     acceptedButtons: Qt.NoButton
     onWheel: wheel => {
+      if (root.notice) { wheel.accepted = true; return; }   // у «микрофон» и «игровой режим» нет значения, которое можно крутить
       root.setLevel(root.clampPct(root.level + (wheel.angleDelta.y > 0 ? 5 : -5)));
       wheel.accepted = true;
     }
@@ -66,8 +68,18 @@ Item {
     border.width: 1
     border.color: root.cLine
 
+    Text {
+      visible: root.notice
+      anchors.centerIn: parent
+      text: root.kind === "mic" ? "mic" : "game"
+      color: root.level > 0 ? root.cBright : root.cDim
+      font.family: root.fontFamily
+      font.pixelSize: 11
+      renderType: Text.NativeRendering
+    }
+
     Item {
-      visible: root.kind !== "bri"
+      visible: root.kind !== "bri" && !root.notice
       anchors.centerIn: parent
       width: 29
       height: 22
@@ -131,7 +143,7 @@ Item {
     MouseArea {
       id: iconArea
       anchors.fill: parent
-      enabled: root.kind !== "bri"
+      enabled: root.kind !== "bri" && !root.notice
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: root.toggleMute()
@@ -149,8 +161,21 @@ Item {
   }
 
   // ползунок
+  // для mic и game вместо ползунка крупное слово
+  Text {
+    visible: root.notice
+    x: 76
+    y: 34
+    text: root.level > 0 ? "включён" : "выключен"
+    color: root.level > 0 ? root.cBright : root.cDim
+    font.family: root.fontFamily
+    font.pixelSize: 22
+    renderType: Text.NativeRendering
+  }
+
   Item {
     id: slider
+    visible: !root.notice
     x: 76
     y: 38
     width: 222
@@ -200,6 +225,7 @@ Item {
   }
 
   Text {
+    visible: !root.notice
     x: root.width - 16 - 56
     width: 56
     anchors.verticalCenter: parent.verticalCenter

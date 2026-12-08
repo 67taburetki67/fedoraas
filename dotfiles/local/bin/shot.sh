@@ -9,16 +9,17 @@ case "$1" in
   full)   grim "$f" ;;
   edit)
     geo=$(slurp) || exit 0
-    if command -v satty >/dev/null; then
-      grim -g "$geo" - | satty --filename - --output-filename "$f" --copy-command wl-copy
+    SATTY=$(command -v satty || ls "$HOME/.cargo/bin/satty" 2>/dev/null)
+    if [ -n "$SATTY" ]; then
+      grim -g "$geo" - | "$SATTY" --filename - --output-filename "$f" --copy-command wl-copy
       exit 0
     else
       # редактора нет: сохраняем обычный снимок и говорим об этом, а не молчим
       grim -g "$geo" "$f"
-      command -v notify-send >/dev/null && notify-send "Скриншот без разметки" "satty не установлен (sudo dnf install -y satty), сохранён обычный снимок"
+      command -v notify-send >/dev/null && notify-send "Скриншот без разметки" "satty не установлен (его собирает ./install.sh через cargo), сохранён обычный снимок"
     fi ;;
 esac
 if [ -f "$f" ]; then
   wl-copy < "$f"
-  command -v notify-send >/dev/null && notify-send "Скриншот" "$f"
+  command -v notify-send >/dev/null && notify-send -i "$f" "Скриншот сохранён" "${f/#"$HOME"/\~}"
 fi

@@ -3,6 +3,16 @@ singleton Util 1.0 Util.qml
 QuickSettings 1.0 QuickSettings.qml
 OSD 1.0 OSD.qml
 OSDCard 1.0 OSDCard.qml
+AnimatedWall 1.0 AnimatedWall.qml
+Wallpaper 1.0 Wallpaper.qml
+IslandText 1.0 IslandText.qml
+IslandFrame 1.0 IslandFrame.qml
+IslandGraph 1.0 IslandGraph.qml
+IslandCard 1.0 IslandCard.qml
+IslandCpu 1.0 IslandCpu.qml
+IslandRam 1.0 IslandRam.qml
+IslandGame 1.0 IslandGame.qml
+Island 1.0 Island.qml
 Player 1.0 Player.qml
 Cheatsheet 1.0 Cheatsheet.qml
 NotesView 1.0 NotesView.qml

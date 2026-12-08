@@ -65,4 +65,9 @@ QTest.mouseMove(v, pt(200, 38)); QTest.qWait(50)
 check("наведение: hovered=true", root.property("cardHovered") is True)
 QTest.mouseMove(v, QPoint(X0 + 400, Y0 + 100)); QTest.qWait(50)
 check("увели курсор: hovered=false", root.property("cardHovered") is False)
+# 7. плашки «микрофон» и «игровой режим»: без ползунка, колёсико и клики ничего не меняют
+for k in ("mic", "game"):
+    root.setProperty("kind", k); QTest.qWait(50); reset()
+    wheel(120); QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, pt(76 + 111, 50)); QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, pt(14 + 24, 38)); QTest.qWait(20)
+    check("плашка " + k + ": колёсико, клик по месту ползунка и значку ничего не меняют", root.property("sets") == 0 and root.property("mutes") == 0, (root.property("sets"), root.property("mutes")))
 print("провалено:", fails); sys.exit(1 if fails else 0)

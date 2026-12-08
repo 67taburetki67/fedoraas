@@ -53,7 +53,7 @@ pick_wall() {
   local mode="$1" name="$2" dir files=() f cur i n
   PICK=""
   dir="$T/wallpapers/$name"
-  mapfile -t files < <(find "$dir" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \) 2>/dev/null | sort)
+  mapfile -t files < <(find "$dir" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.webm' -o -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.mov' \) 2>/dev/null | sort)
   n=${#files[@]}
   if [ "$n" -eq 0 ]; then
     echo "в $dir нет картинок: положи туда обои под эту тему" >&2
@@ -68,16 +68,56 @@ pick_wall() {
   return 0
 }
 
+# анимированные обои: GIF, WebP и видео. Их играет Quickshell, а swaybg держит статичный кадр-заставку
+is_anim() { [[ "${1,,}" =~ \.(gif|webp|webm|mp4|mkv|mov)$ ]]; }
+
+# кадр-заставка для анимации (первый кадр); результат это путь к png, пусто если сделать не удалось
+make_poster() {
+  local f="$1" key out tmp ext im
+  mkdir -p "$T/cache"
+  key=$(printf '%s' "$f|$(stat -c %Y "$f" 2>/dev/null)" | sha1sum | cut -c1-12)
+  out="$T/cache/poster-$key.png"
+  if [ ! -s "$out" ]; then
+    ext="${f##*.}"; ext="${ext,,}"
+    case "$ext" in
+      gif|webp)
+        if command -v magick >/dev/null 2>&1; then im=magick; elif command -v convert >/dev/null 2>&1; then im=convert; fi
+        if [ -n "${im:-}" ]; then
+          # ImageMagick принимает [ ] в имени за выбор кадра: работаем с копией под простым именем
+          tmp=$(mktemp -d "$T/.poster.XXXXXX")
+          if cp -- "$f" "$tmp/in.$ext" 2>/dev/null; then timeout 30 "$im" "$tmp/in.${ext}[0]" "$out" </dev/null >/dev/null 2>&1; fi
+          rm -rf "$tmp"
+        fi ;;
+      *)
+        if command -v ffmpeg >/dev/null 2>&1; then
+          timeout 30 ffmpeg -y -loglevel error -ss 1 -i "$f" -frames:v 1 "$out" </dev/null >/dev/null 2>&1 \
+            || timeout 30 ffmpeg -y -loglevel error -i "$f" -frames:v 1 "$out" </dev/null >/dev/null 2>&1
+        fi ;;
+    esac
+  fi
+  if [ -s "$out" ]; then printf '%s' "$out"; else rm -f "$out"; return 1; fi
+}
+
+# статичная картинка для обоев и экрана блокировки: сама картинка или кадр-заставка анимации
+static_of() {
+  if is_anim "$1"; then make_poster "$1" || true; else printf '%s' "$1"; fi
+}
+
 start_wall() {
-  local pick="$1" old=()
+  local pick="$1" static="${2:-$1}" old=()
+  rm -f "$T/animated-wall"
   if [ -n "$pick" ]; then printf '%s' "$pick" > "$T/current-wall"; else rm -f "$T/current-wall"; fi
   [ -n "$pick" ] || return 0
-  # при установке и вне Wayland swaybg не запускаем: ему некуда рисовать
+  # анимацию играет Quickshell: сообщаем ему путь (он следит за этим файлом)
+  if is_anim "$pick"; then printf '%s' "$pick" > "$T/animated-wall"; fi
+  # при установке и вне Wayland ничего не запускаем: некуда рисовать
   [ -n "${THEME_NO_RELOAD:-}" ] && return 0
   [ -n "${WAYLAND_DISPLAY:-}" ] || return 0
+  if command -v quickshell >/dev/null 2>&1; then timeout 2 quickshell ipc call wall refresh >/dev/null 2>&1 9>&-; fi
+  [ -n "$static" ] || return 0
   command -v swaybg >/dev/null 2>&1 || return 0
   mapfile -t old < <(pgrep -x swaybg)
-  setsid -f swaybg -i "$pick" -m fill </dev/null >/dev/null 2>&1 9>&-
+  setsid -f swaybg -i "$static" -m fill </dev/null >/dev/null 2>&1 9>&-
   if [ "${#old[@]}" -gt 0 ]; then sleep 0.4; kill "${old[@]}" 2>/dev/null; fi
   return 0
 }
@@ -95,17 +135,48 @@ render() {
   STAGED+=("$out"); TARGETS+=("$dest")
 }
 
+# Замена в два шага. Шаг 1: для каждой цели кладём рядом готовый новый файл и обязательно сохраняем копию старого
+# (здесь бывают ошибки: нет прав, нет места, вместо каталога файл); если хоть что-то не вышло, ничего не заменено.
+# Шаг 2: переименования (в одном каталоге они мгновенны); если и тут что-то не вышло, уже заменённые файлы возвращаются
+# из копий, а если вернуть не удалось, копии остаются в каталоге, который назван в сообщении.
 commit() {
-  local i dest fail=0
-  for i in "${!TARGETS[@]}"; do
-    dest="${TARGETS[$i]}"
-    mkdir -p "$(dirname "$dest")"
-    if [ -f "$dest" ] && [ ! -f "$dest.theme-bak" ]; then cp -- "$dest" "$dest.theme-bak"; fi
-    if cp -- "${STAGED[$i]}" "$dest.new.$$" && mv -f -- "$dest.new.$$" "$dest"; then :; else
-      rm -f "$dest.new.$$"; echo "не удалось записать $dest" >&2; fail=1
+  local i dest n=${#TARGETS[@]} done=0 ok lost=0 HAD=()
+  mkdir -p "$STAGE/old" || return 1
+  for ((i = 0; i < n; i++)); do
+    dest="${TARGETS[$i]}"; ok=1; HAD[$i]=0
+    mkdir -p "$(dirname "$dest")" && [ ! -d "$dest" ] && cp -- "${STAGED[$i]}" "$dest.new.$$" || ok=0
+    if [ "$ok" = 1 ] && [ -e "$dest" ]; then
+      if [ -f "$dest" ] && cp -- "$dest" "$STAGE/old/$i"; then HAD[$i]=1; else ok=0; fi
+    fi
+    if [ "$ok" = 0 ]; then
+      echo "не удалось подготовить замену $dest (или сохранить его копию)" >&2
+      for ((i = 0; i < n; i++)); do rm -f "${TARGETS[$i]}.new.$$"; done
+      return 1
     fi
   done
-  return $fail
+  for ((i = 0; i < n; i++)); do
+    dest="${TARGETS[$i]}"
+    # копия «как было до первой темы» нужна только для удобства, её отсутствие не мешает
+    if [ "${HAD[$i]}" = 1 ] && [ "$dest" != "$T/current" ] && [ ! -f "$dest.theme-bak" ]; then cp -- "$STAGE/old/$i" "$dest.theme-bak" 2>/dev/null; fi
+    if mv -f -- "$dest.new.$$" "$dest"; then
+      done=$((i + 1))
+    else
+      echo "не удалось заменить $dest, возвращаю прежние файлы" >&2
+      for ((i = 0; i < n; i++)); do
+        if [ "$i" -lt "$done" ]; then
+          if [ "${HAD[$i]}" = 1 ]; then
+            cp -f -- "$STAGE/old/$i" "${TARGETS[$i]}" || { echo "не удалось вернуть ${TARGETS[$i]}, его прежняя копия: $STAGE/old/$i" >&2; lost=1; }
+          else
+            rm -f -- "${TARGETS[$i]}"
+          fi
+        fi
+        rm -f "${TARGETS[$i]}.new.$$"
+      done
+      [ "$lost" = 1 ] && KEEP_STAGE=1
+      return 1
+    fi
+  done
+  return 0
 }
 
 # живые терминалы: шлём цвета через OSC в каждый pty пользователя (foot, kitty и др.)
@@ -132,6 +203,7 @@ reload_session() {
     timeout 5 hyprctl reload >/dev/null 2>&1 9>&-
     # reload возвращает настройки Hyprland, поэтому включённый лёгкий режим применяем заново
     [ -x "$HOME/.local/bin/perf" ] && "$HOME/.local/bin/perf" reapply 9>&-
+    [ -x "$HOME/.local/bin/game" ] && "$HOME/.local/bin/game" reapply 9>&-
   fi
   pkill -SIGUSR2 -x waybar 2>/dev/null
   # swaync-client без запущенного swaync зависает: вызываем только при живом демоне и с таймаутом
@@ -153,12 +225,14 @@ apply() {
   : "${ACCENT:=$FG}" "${PAWS:=false}"
   FG_RGB=$(rgb "$FG"); BRIGHT_RGB=$(rgb "$BRIGHT"); DIM_RGB=$(rgb "$DIM"); MUTED_RGB=$(rgb "$MUTED"); FAINT_RGB=$(rgb "$FAINT")
   pick_wall "$wallmode" "$name"
-  if [ -n "$PICK" ] && [ -f "$PICK" ]; then LOCKBG="path = $PICK"; else LOCKBG="color = rgba(${BG}ff)"; fi
+  STATIC=""; [ -n "$PICK" ] && [ -f "$PICK" ] && STATIC=$(static_of "$PICK")
+  if [ -n "$STATIC" ] && [ -f "$STATIC" ]; then LOCKBG="path = $STATIC"; else LOCKBG="color = rgba(${BG}ff)"; fi
   SEDARGS=()
   for v in "${VARS[@]}"; do SEDARGS+=(-e "s|{{$v}}|$(esc "${!v:-}")|g"); done
 
   STAGE=$(mktemp -d "$T/.stage.XXXXXX") || return 1
-  trap 'rm -rf "$STAGE"' RETURN
+  KEEP_STAGE=""
+  trap '[ -n "$KEEP_STAGE" ] || rm -rf "$STAGE"' RETURN
   render waybar-style.css  "$H/waybar/style.css"        || return 1
   render swaync-style.css  "$H/swaync/style.css"        || return 1
   render fuzzel.ini        "$H/fuzzel/fuzzel.ini"       || return 1
@@ -177,11 +251,13 @@ apply() {
   printf '{ "bg": "#%s", "bg2": "#%s", "surface": "#%s", "surface2": "#%s", "line": "#%s", "faint": "#%s", "muted": "#%s", "dim": "#%s", "fg": "#%s", "bright": "#%s", "paws": %s }\n' \
     "$BG" "$BG2" "$SURFACE" "$SURFACE2" "$LINE" "$FAINT" "$MUTED" "$DIM" "$FG" "$BRIGHT" "$paws" > "$STAGE/colors.json" || return 1
   STAGED+=("$STAGE/colors.json"); TARGETS+=("$T/colors.json")
+  # имя текущей темы входит в ту же замену: цвета и current не могут разойтись
+  printf '%s\n' "$name" > "$STAGE/current" || return 1
+  STAGED+=("$STAGE/current"); TARGETS+=("$T/current")
 
   # все шаблоны готовы без ошибок: теперь заменяем действующие файлы
-  commit || echo "предупреждение: тема применена не полностью" >&2
-  echo "$name" > "$T/current"
-  start_wall "$PICK"
+  commit || { echo "тема «$name» не применена: прежние файлы оставлены как были" >&2; return 1; }
+  start_wall "$PICK" "$STATIC"
   [ -f "$H/btop/btop.conf" ] && sed -i 's|^color_theme = .*|color_theme = "mono"|' "$H/btop/btop.conf"
 
   if [ "$full" = "1" ]; then
@@ -196,10 +272,13 @@ case "${1:-}" in
   current) current ;;
   wall)
     case "${2:-random}" in
-      apply) pick_wall keep "$(current)"; start_wall "$PICK" ;;
+      apply) pick_wall keep "$(current)"; start_wall "$PICK" "$(static_of "$PICK")" ;;
+      pause|resume|toggle)
+        command -v quickshell >/dev/null 2>&1 || { echo "quickshell не найден" >&2; exit 1; }
+        timeout 2 quickshell ipc call wall "$2" 9>&- ;;
       next) apply "$(current)" next 0 ;;
       random) apply "$(current)" random 0 ;;
-      *) echo "theme wall next|random|apply" >&2; exit 1 ;;
+      *) echo "theme wall next|random|apply|pause|resume|toggle" >&2; exit 1 ;;
     esac ;;
   "") echo "использование: theme <имя> | theme list | theme current | theme wall next|random|apply"; list ;;
   *) apply "$1" random 1 ;;

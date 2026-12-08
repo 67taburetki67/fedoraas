@@ -7,7 +7,7 @@
   "margin-right": 12,
   "modules-left": ["custom/ws1", "custom/ws2", "custom/ws3", "custom/ws4", "custom/ws5", "custom/ws6", "custom/ws7", "custom/ws8", "custom/ws9", "custom/ws10"],
   "modules-center": ["clock"],
-  "modules-right": ["hyprland/language", "cpu", "memory", "network", "custom/notification"],
+  "modules-right": ["custom/game", "hyprland/language", "cpu", "memory", "network", "battery", "custom/notification"],
   "custom/ws1": { "exec": "$HOME/.config/waybar/ws.sh 1", "return-type": "json", "signal": 8, "interval": "once", "format": "{}", "tooltip": false, "on-click": "hyprctl dispatch 'hl.dsp.focus({ workspace = 1 })'" },
   "custom/ws2": { "exec": "$HOME/.config/waybar/ws.sh 2", "return-type": "json", "signal": 8, "interval": "once", "format": "{}", "tooltip": false, "on-click": "hyprctl dispatch 'hl.dsp.focus({ workspace = 2 })'" },
   "custom/ws3": { "exec": "$HOME/.config/waybar/ws.sh 3", "return-type": "json", "signal": 8, "interval": "once", "format": "{}", "tooltip": false, "on-click": "hyprctl dispatch 'hl.dsp.focus({ workspace = 3 })'" },
@@ -18,15 +18,26 @@
   "custom/ws8": { "exec": "$HOME/.config/waybar/ws.sh 8", "return-type": "json", "signal": 8, "interval": "once", "format": "{}", "tooltip": false, "on-click": "hyprctl dispatch 'hl.dsp.focus({ workspace = 8 })'" },
   "custom/ws9": { "exec": "$HOME/.config/waybar/ws.sh 9", "return-type": "json", "signal": 8, "interval": "once", "format": "{}", "tooltip": false, "on-click": "hyprctl dispatch 'hl.dsp.focus({ workspace = 9 })'" },
   "custom/ws10": { "exec": "$HOME/.config/waybar/ws.sh 10", "return-type": "json", "signal": 8, "interval": "once", "format": "{}", "tooltip": false, "on-click": "hyprctl dispatch 'hl.dsp.focus({ workspace = 10 })'" },
-  "clock": { "format": "{:%H:%M}", "tooltip": false },
+  "clock": { "format": "{:%H:%M}", "tooltip": false, "on-click": "quickshell ipc call island toggle" },
+  "custom/game": { "exec": "$HOME/.local/bin/game waybar", "return-type": "json", "signal": 9, "interval": "once", "format": "{}", "tooltip": false, "on-click": "quickshell ipc call island game" },
   "hyprland/language": { "format": "{short}", "tooltip": false, "on-click": "hyprctl switchxkblayout all next" },
-  "cpu": { "format": "cpu {usage}%", "interval": 5 },
-  "memory": { "format": "ram {percentage}%", "interval": 10 },
+  "cpu": { "format": "cpu {usage}%", "interval": 5, "on-click": "quickshell ipc call island cpu" },
+  "memory": { "format": "ram {percentage}%", "interval": 10, "on-click": "quickshell ipc call island ram" },
   "network": {
     "format-wifi": "{essid} {signalStrength}%",
     "format-ethernet": "eth",
     "format-disconnected": "offline",
     "tooltip-format-wifi": "{essid} · {signalStrength}% · {frequency} GHz · ↓ {bandwidthDownBytes}  ↑ {bandwidthUpBytes}"
+  },
+  "battery": {
+    "format": "{capacity}%",
+    "format-charging": "{capacity}% +",
+    "format-plugged": "{capacity}% ~",
+    "format-full": "100%",
+    "states": { "warning": 20, "critical": 10 },
+    "interval": 20,
+    "tooltip-format": "{timeTo}",
+    "on-click": "quickshell ipc call quicksettings toggle"
   },
   "custom/notification": {
     "tooltip": false,

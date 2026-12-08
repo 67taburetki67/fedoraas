@@ -9,11 +9,15 @@ flock -n 8 || exit 0
 pidfile="$RUN/supervise-$name.pid"
 log="$RUN/supervise-$name.log"
 echo $$ > "$pidfile"
-child=""; stop=0; fails=0; warned=0
+child=""; napid=""; stop=0; fails=0; warned=0
 
-on_term() { stop=1; [ -n "$child" ] && kill -TERM "$child" 2>/dev/null; }
+# по сигналу останавливаем и ребёнка, и паузу между перезапусками (иначе bash ждал бы конца foreground sleep до 30 с)
+on_term() { stop=1; [ -n "$child" ] && kill -TERM "$child" 2>/dev/null; [ -n "$napid" ] && kill "$napid" 2>/dev/null; }
 trap on_term TERM INT HUP
 trap 'rm -f "$pidfile"' EXIT
+
+# пауза, которую сигнал прерывает сразу; дескриптор замка 8 ей не отдаём
+nap() { sleep "$1" 8>&- & napid=$!; wait "$napid" 2>/dev/null; napid=""; }
 
 # лог живёт в памяти (XDG_RUNTIME_DIR): при перезапуске оставляем только хвост
 rotate_log() {
@@ -46,9 +50,9 @@ while [ "$stop" = 0 ]; do
       warned=1
       command -v notify-send >/dev/null && notify-send "rice" "$name падает слишком часто, пробую снова каждые 30 с (лог: $log)"
     fi
-    sleep 30
+    nap 30
   else
     warned=0
-    sleep 1
+    nap 1
   fi
 done

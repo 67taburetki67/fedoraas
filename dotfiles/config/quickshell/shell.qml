@@ -343,6 +343,8 @@ ShellRoot {
   QuickSettings { }
   Launcher { }
   OSD { }
+  Wallpaper { }
+  Island { }
   Player { }
   Cheatsheet { }
   NotesView { id: notesView }
@@ -444,12 +446,13 @@ ShellRoot {
           const i = l.indexOf("=");
           if (i > 0) m[l.slice(0, i)] = l.slice(i + 1);
         });
+        const same = (m.title || "") === root.pTitle && (m.artist || "") === root.pArtist;
         root.pStatus = m.status || "none";
         root.pArtist = m.artist || "";
         root.pTitle = m.title || "";
         root.pArt = m.art || "";
         root.pLen = (parseFloat(m.len) || 0) / 1000000;
-        root.pPos = parseFloat(m.pos) || 0;
+        root.pPos = Util.mergePos(m.pos, root.pPos, same, root.pStatus === "Playing");
       }
     }
   }

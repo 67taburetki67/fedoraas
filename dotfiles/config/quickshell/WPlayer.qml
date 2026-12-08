@@ -36,7 +36,7 @@ Item {
     WTxt { width: parent.width; elide: Text.ElideRight; text: w.sh.pStatus === "none" ? "ничего не играет" : (w.sh.pTitle || "—"); font.pixelSize: 16 * w.u }
     WTxt { width: parent.width; elide: Text.ElideRight; text: w.sh.pArtist; color: Theme.dim; font.pixelSize: 12 * w.u }
     WSld { width: parent.width; height: 24 * w.u; source: w.sh.pLen > 0 ? w.sh.pPos / w.sh.pLen : 0; onMoved: v => w.sh.seekFrac(v) }
-    WTxt { text: w.sh.fmt(w.sh.pPos) + " / " + w.sh.fmt(w.sh.pLen); color: Theme.muted; font.pixelSize: 11 * w.u }
+    WTxt { text: w.sh.fmt(w.sh.pPos) + " / " + (w.sh.pLen > 0 ? w.sh.fmt(w.sh.pLen) : "—"); color: Theme.muted; font.pixelSize: 11 * w.u }
     Row {
       spacing: 8 * w.u
       WPill { u: w.u; label: "◀◀"; onClicked: w.sh.player(["previous"]) }

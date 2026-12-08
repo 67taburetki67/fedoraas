@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# winhide: прячет активное окно в скрытый рабочий стол (special:magic) или, если окно уже там, возвращает его
+# на текущий рабочий стол. Сам скрытый рабочий стол показывается и убирается клавишей SUPER+S (из hyprland.lua).
+# Стандартная привязка SUPER+SHIFT+S только прятала окна, а вернуть их назад было нечем.
+command -v hyprctl >/dev/null 2>&1 || exit 1
+command -v python3 >/dev/null 2>&1 || { command -v notify-send >/dev/null && notify-send "winhide" "нужен python3"; exit 1; }
+
+win=$(hyprctl activewindow -j 2>/dev/null)
+mon=$(hyprctl monitors -j 2>/dev/null)
+
+# решение: hide, show:<номер рабочего стола>[:special] или none
+decision=$(python3 - "$win" "$mon" <<'PY'
+import json, sys
+try:
+    w = json.loads(sys.argv[1] or "{}")
+    mons = json.loads(sys.argv[2] or "[]")
+except ValueError:
+    print("none"); sys.exit()
+if not w or not w.get("address"):
+    print("none"); sys.exit()
+ws = (w.get("workspace") or {}).get("name", "")
+if ws != "special:magic":
+    print("hide"); sys.exit()
+m = next((x for x in mons if x.get("focused")), mons[0] if mons else {})
+target = (m.get("activeWorkspace") or {}).get("id", 1)
+still_open = ((m.get("specialWorkspace") or {}).get("name") == "special:magic")
+print("show:%s:%s" % (target, "special" if still_open else "no"))
+PY
+)
+
+case "$decision" in
+  hide)
+    hyprctl dispatch 'hl.dsp.window.move({ workspace = "special:magic" })' >/dev/null ;;
+  show:*)
+    n=${decision#show:}; n=${n%%:*}
+    hyprctl dispatch "hl.dsp.window.move({ workspace = $n })" >/dev/null
+    # скрытый рабочий стол остаётся открытым поверх: закрываем его, чтобы вернувшееся окно было видно
+    case "$decision" in *:special) hyprctl dispatch 'hl.dsp.workspace.toggle_special("magic")' >/dev/null ;; esac ;;
+  *) exit 0 ;;
+esac

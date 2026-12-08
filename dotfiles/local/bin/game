@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# game: игровой режим. Один переключатель вместо ручной настройки перед игрой.
+#   game on | off | toggle   вручную (SUPER+G)
+#   game status             «off» или «on manual|auto»
+#   game daemon             следит за окнами и включает режим сам, пока открыта игра (запускает rice, служба gamed)
+#   game tearing on|off|toggle   разрешить тирринг для игр Steam (по умолчанию выключено, см. README)
+#   game reapply            применить заново после hyprctl reload
+#   game waybar             строка JSON для модуля custom/game в Waybar
+# Что делает режим: лёгкий режим (без блюра и анимаций), «не беспокоить», профиль питания performance,
+# VRR только для полноэкранных окон, запрет на засыпание экрана. Всё, что он изменил, при выключении возвращается как было.
+# Игра определяется по классу окна: steam_app_<номер> (все игры Steam) и gamescope. Свои классы (по одному
+# регулярному выражению в строке) можно добавить в ~/.config/fedoraas/game-classes.
+# Ничего не подмешивается в запуск игр (никаких оверлеев и LD_PRELOAD): античиты такого не любят.
+RUN="${XDG_RUNTIME_DIR:-/tmp}"
+D="$RUN/game-mode"           # режим включён, пока лежит файл mode (в нём manual или auto)
+BIN="$HOME/.local/bin"
+POWER="$HOME/.config/quickshell/scripts/power.sh"   # профили питания и для power-profiles-daemon, и для tuned-ppd
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/fedoraas/game-classes"
+GAMES='steam_app_[0-9]+|gamescope'
+mkdir -p "$D"
+
+is_on() { [ -f "$D/mode" ]; }
+sig_waybar() { pkill -RTMIN+9 -x waybar 2>/dev/null; return 0; }
+osd() { command -v quickshell >/dev/null 2>&1 && timeout 2 quickshell ipc call osd display game "$1" >/dev/null 2>&1; return 0; }
+heval() { command -v hyprctl >/dev/null 2>&1 && timeout 3 hyprctl eval "$1" >/dev/null 2>&1; return 0; }
+# под замком: ручное нажатие и демон не должны переключать режим одновременно (замок не наследуют долгие дети)
+locked() { ( flock -w 20 7 || exit 1; "$@" ) 7>"$RUN/game-mode.lock"; }
+
+apply_hypr() {
+  heval "hl.config({ misc = { vrr = 2 } })"
+  [ -e "$RUN/game-tearing" ] && heval "hl.config({ general = { allow_tearing = true } })"
+  return 0
+}
+
+games_running() {
+  local re="$GAMES" extra
+  if [ -r "$CONF" ]; then
+    extra=$(grep -vE '^[[:space:]]*(#|$)' "$CONF" | paste -sd'|' -)
+    [ -n "$extra" ] && re="$re|$extra"
+  fi
+  command -v hyprctl >/dev/null 2>&1 || return 1
+  timeout 3 hyprctl clients -j 2>/dev/null | grep -oE '"class": *"[^"]*"' | sed -E 's/^"class": *"//; s/"$//' | grep -qE "^($re)$"
+}
+
+do_on() {
+  local src="$1" dnd prof vrr
+  if is_on; then
+    [ "$src" = manual ] && [ "$(cat "$D/mode")" != manual ] && { echo manual > "$D/mode"; sig_waybar; }
+    return 0
+  fi
+  [ "$src" = manual ] && rm -f "$D/suppress"
+  # запоминаем, что было, чтобы вернуть при выключении
+  : > "$D/saved"
+  if [ -e "$RUN/perf-lite" ]; then echo "lite=1" >> "$D/saved"; else echo "lite=0" >> "$D/saved"; fi
+  dnd=$(timeout 2 swaync-client -D 2>/dev/null); echo "dnd=${dnd:-false}" >> "$D/saved"
+  prof=$(timeout 3 bash "$POWER" get 2>/dev/null); case "$prof" in power-saver|balanced|performance) ;; *) prof="" ;; esac; echo "prof=$prof" >> "$D/saved"
+  vrr=$(timeout 3 hyprctl getoption misc:vrr 2>/dev/null | awk '/^int:/ { print $2; exit }'); echo "vrr=${vrr:-0}" >> "$D/saved"
+  [ -x "$BIN/perf" ] && [ ! -e "$RUN/perf-lite" ] && "$BIN/perf" lite 7>&-
+  command -v swaync-client >/dev/null 2>&1 && timeout 2 swaync-client -dn -sw >/dev/null 2>&1
+  [ -n "$prof" ] && [ "$prof" != performance ] && timeout 3 bash "$POWER" set performance >/dev/null 2>&1
+  apply_hypr
+  if command -v systemd-inhibit >/dev/null 2>&1; then
+    systemd-inhibit --what=idle --who=fedoraas --why="игровой режим" --mode=block sleep infinity >/dev/null 2>&1 7>&- &
+    echo $! > "$D/inhibit.pid"
+    disown 2>/dev/null
+  fi
+  echo "$src" > "$D/mode"
+  sig_waybar
+  osd 1
+}
+
+do_off() {
+  local src="$1" pid lite dnd prof vrr k v
+  is_on || return 0
+  lite=0; dnd=false; prof=""; vrr=0
+  while IFS='=' read -r k v; do
+    case "$k" in lite) lite="$v" ;; dnd) dnd="$v" ;; prof) prof="$v" ;; vrr) vrr="$v" ;; esac
+  done < "$D/saved" 2>/dev/null
+  [ "$lite" = 0 ] && [ -x "$BIN/perf" ] && "$BIN/perf" full 7>&-
+  [ "$dnd" != true ] && command -v swaync-client >/dev/null 2>&1 && timeout 2 swaync-client -df -sw >/dev/null 2>&1
+  [ -n "$prof" ] && timeout 3 bash "$POWER" set "$prof" >/dev/null 2>&1
+  heval "hl.config({ misc = { vrr = ${vrr:-0} } })"
+  pid=$(cat "$D/inhibit.pid" 2>/dev/null)
+  if [ -n "$pid" ]; then pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null; fi
+  rm -f "$D/mode" "$D/saved" "$D/inhibit.pid"
+  # выключили руками, а игра ещё открыта: демон не должен тут же включить режим снова
+  [ "$src" = manual ] && games_running && : > "$D/suppress"
+  sig_waybar
+  osd 0
+}
+
+evaluate() {
+  if games_running; then
+    is_on || [ -e "$D/suppress" ] || locked do_on auto
+  else
+    rm -f "$D/suppress"
+    is_on && [ "$(cat "$D/mode" 2>/dev/null)" = auto ] && locked do_off auto
+  fi
+  return 0
+}
+
+daemon() {
+  exec 6>"$RUN/game-daemon.lock"
+  flock -n 6 || exit 0
+  trap 'pkill -P $$ 2>/dev/null' EXIT
+  trap 'exit 0' TERM INT HUP
+  evaluate
+  local sock="$RUN/hypr/${HYPRLAND_INSTANCE_SIGNATURE:-none}/.socket2.sock" line
+  if command -v socat >/dev/null 2>&1 && [ -S "$sock" ]; then
+    while read -r line; do
+      case "$line" in
+        openwindow'>>'*) evaluate; { sleep 3; evaluate; } 6>&- & ;;   # класс окна XWayland иногда приходит с опозданием
+        closewindow'>>'*) evaluate ;;
+      esac
+    done < <(socat -u "UNIX-CONNECT:$sock" - 2>/dev/null)
+  fi
+  # сокета нет или он оборвался: проверяем раз в несколько секунд
+  local empty=0
+  while true; do
+    if command -v hyprctl >/dev/null 2>&1 && timeout 3 hyprctl version >/dev/null 2>&1; then empty=0; evaluate
+    else empty=$((empty + 1)); [ "$empty" -ge 20 ] && exit 1; fi
+    sleep 3 6>&- &
+    wait $!
+  done
+}
+
+case "${1:-toggle}" in
+  on) locked do_on manual ;;
+  off) locked do_off manual ;;
+  toggle) if is_on; then locked do_off manual; else locked do_on manual; fi ;;
+  status) if is_on; then echo "on $(cat "$D/mode")"; else echo off; fi ;;
+  daemon) daemon ;;
+  reapply) is_on && apply_hypr; [ -e "$RUN/game-tearing" ] && heval "hl.config({ general = { allow_tearing = true } })"; exit 0 ;;
+  tearing)
+    case "${2:-toggle}" in
+      on) touch "$RUN/game-tearing" ;;
+      off) rm -f "$RUN/game-tearing" ;;
+      toggle) if [ -e "$RUN/game-tearing" ]; then rm -f "$RUN/game-tearing"; else touch "$RUN/game-tearing"; fi ;;
+      *) echo "game tearing on | off | toggle" >&2; exit 1 ;;
+    esac
+    if [ -e "$RUN/game-tearing" ]; then heval "hl.config({ general = { allow_tearing = true } })"; echo "тирринг: включён"
+    else heval "hl.config({ general = { allow_tearing = false } })"; echo "тирринг: выключен"; fi ;;
+  waybar)
+    if is_on; then printf '{"text":"game","class":"on","tooltip":false}\n'; else printf '{"text":"","tooltip":false}\n'; fi ;;
+  *) echo "game on | off | toggle | status | daemon | tearing on|off|toggle | reapply | waybar" >&2; exit 1 ;;
+esac

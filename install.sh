@@ -6,7 +6,7 @@ SRC="$ROOT/dotfiles"
 TS=$(date +%Y%m%d-%H%M%S)
 STATE_DIR="$HOME/.local/share/fedoraas"
 MANIFEST="$STATE_DIR/manifest"
-YES=0; PKGS=1; LOCK=0; DRY=0; LAYOUT=""
+YES=0; PKGS=1; LOCK=0; DRY=0; LAYOUT=""; EXTRAS=""
 
 usage() { cat <<'U'
 Использование: ./install.sh [параметры]
@@ -14,6 +14,11 @@ usage() { cat <<'U'
   --no-packages   не ставить пакеты, только скопировать конфиги
   --with-lock     поставить hyprlock для ручной блокировки экрана (автоблокировки нет никогда)
   --layout us,ru  раскладки клавиатуры
+  --extras СПИСОК необязательное без вопросов: flathub,codecs,telegram,discord,steam,gaming,bibata,satty,starship или all (none: ни одной из них).
+                  Пакеты самого райса из репозиториев Fedora (в том числе starship) ставятся как обычно, это не --extras.
+                  bibata: курсор из COPR; satty: редактор скриншотов, собирается через cargo; starship: установка скриптом с сайта, если нет в dnf.
+                  Без этого параметра --yes их не ставит, а без --yes установщик спрашивает про каждую.
+                  Драйвер видеокарты установщик не ставит никогда (см. docs/laptop.md).
   --dry-run       показать план и выйти
 U
 }
@@ -23,12 +28,20 @@ while [ $# -gt 0 ]; do
     --no-packages) PKGS=0 ;;
     --with-lock) LOCK=1 ;;
     --layout) LAYOUT="${2:-}"; shift ;;
+    --extras) EXTRAS="${2:-}"; shift ;;
     --dry-run) DRY=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "неизвестный параметр: $1"; usage; exit 1 ;;
   esac
   shift
 done
+
+if [ -n "$EXTRAS" ]; then
+  # shellcheck disable=SC2086
+  for t in ${EXTRAS//,/ }; do
+    case "$t" in all|none|flathub|codecs|telegram|discord|steam|gaming|bibata|satty|starship) ;; *) echo "неизвестная программа в --extras: $t (можно: flathub codecs telegram discord steam gaming bibata satty starship all none)"; exit 1 ;; esac
+  done
+fi
 
 WARNS=(); FAILS=()
 say()       { printf '\033[1m==> %s\033[0m\n' "$*"; }
@@ -38,7 +51,7 @@ ask()       { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " a; [ "$a" = y ]
 
 # без этих пакетов сессия не заработает; всё остальное лишь отключает отдельные функции
 CRITICAL="hyprland quickshell waybar SwayNotificationCenter foot swaybg wl-clipboard xdg-desktop-portal-hyprland"
-OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts bibata-cursor-themes adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox cliphist satty"
+OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox cliphist qt6-qtmultimedia qt6-qtimageformats"
 APPS="btop fastfetch mousepad Thunar loupe evince mpv file-roller"
 LOCKP="hyprlock"
 
@@ -55,6 +68,8 @@ feature() {
     NetworkManager-wifi|bluez) echo "панели Wi-Fi и Bluetooth" ;;
     pipewire-utils|pulseaudio-utils|wireplumber) echo "громкость и звук" ;;
     jetbrains-mono-fonts) echo "шрифт интерфейса" ;;
+    qt6-qtmultimedia) echo "видео в качестве анимированных обоев (GIF работают и без него)" ;;
+    qt6-qtimageformats) echo "анимированные WebP-обои" ;;
     fuzzel) echo "выбор из истории буфера" ;;
     *) echo "часть возможностей" ;;
   esac
@@ -78,8 +93,66 @@ esac
 VM=0; systemd-detect-virt -q 2>/dev/null && VM=1
 [ -d "$SRC" ] || { echo "Не найдена папка dotfiles рядом со скриптом."; exit 1; }
 
+SYSR="${SYS_ROOT:-/sys}"
+
+# Что за железо и хватит ли места: только смотрим, ничего не меняем
+gpu_vendors() {
+  local f v out=""
+  for f in "$SYSR"/class/drm/card[0-9]*/device/vendor; do
+    [ -r "$f" ] || continue
+    read -r v < "$f"
+    case "$v" in 0x10de) out="$out nvidia" ;; 0x1002) out="$out amd" ;; 0x8086) out="$out intel" ;; esac
+  done
+  echo "${out# }"
+}
+# Какая это редакция Fedora: kde, gnome (Workstation) или other. Нужно для подсказок и чтобы не трогать чужие приложения по умолчанию
+host_desktop() {
+  local v="" f="${OS_RELEASE_FILE:-/etc/os-release}"
+  [ -r "$f" ] && v=$(sed -n 's/^VARIANT_ID=//p' "$f" | tr -d '"' | head -1)
+  case "$v" in
+    kde) echo kde; return ;;
+    workstation) echo gnome; return ;;
+  esac
+  case ":${XDG_CURRENT_DESKTOP:-}:" in
+    *:KDE:*) echo kde ;;
+    *:GNOME:*) echo gnome ;;
+    *) echo other ;;
+  esac
+}
+is_laptop() { local b; for b in "$SYSR"/class/power_supply/BAT*; do [ -e "$b" ] && return 0; done; return 1; }
+secure_boot_on() {
+  if command -v mokutil >/dev/null 2>&1; then mokutil --sb-state 2>/dev/null | grep -qi 'enabled'; return; fi
+  local f; for f in "$SYSR"/firmware/efi/efivars/SecureBoot-*; do
+    [ -r "$f" ] && [ "$(od -An -t u1 -j4 -N1 "$f" 2>/dev/null | tr -d ' ')" = 1 ] && return 0
+  done
+  return 1
+}
+free_mb() { df -Pm "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
+
+preflight() {
+  say "Проверка перед установкой"
+  local g lap=нет mb
+  is_laptop && lap=да
+  g=$(gpu_vendors)
+  echo "  редакция Fedora: $(host_desktop)"
+  echo "  ноутбук: $lap; виртуальная машина: $([ "$VM" = 1 ] && echo да || echo нет); видеокарты: ${g:-не найдены}"
+  mb=$(free_mb "$HOME"); [ -n "$mb" ] && { echo "  свободно в домашней папке: $mb МБ"; [ "$mb" -lt 3000 ] && warn "в домашней папке меньше 3 ГБ свободного места: пакеты могут не поместиться"; }
+  mb=$(free_mb /); [ -n "$mb" ] && [ "$mb" -lt 4000 ] && warn "на системном разделе меньше 4 ГБ свободного места: dnf может не справиться"
+  if [ "$PKGS" = 1 ]; then
+    if ! command -v sudo >/dev/null 2>&1; then fail "нет sudo: пакеты поставить нечем (установи sudo или запусти с --no-packages)"; return 1; fi
+    getent hosts fedoraproject.org >/dev/null 2>&1 || warn "не вижу сети (fedoraproject.org не открывается): установка пакетов, скорее всего, не пройдёт"
+  fi
+  case " $g " in *" nvidia "*)
+    if secure_boot_on; then warn "включён Secure Boot: драйвер NVIDIA придётся подписывать (docs/laptop.md, раздел «Драйвер видеокарты»); сам по себе райс на Secure Boot работает"; fi ;;
+  esac
+  return 0
+}
+
 if [ "$DRY" = 1 ]; then
   echo "План: проверка Fedora; пакеты: $([ "$PKGS" = 1 ] && echo да || echo нет); резервная копия; копирование конфигов; настройка Hyprland; темы и обои; программы по умолчанию; экран блокировки: $([ "$LOCK" = 1 ] && echo да || echo нет); виртуальная машина: $([ "$VM" = 1 ] && echo да || echo нет)"
+  echo "Необязательные программы: ${EXTRAS:-$([ "$YES" = 1 ] && echo "нет (--yes без --extras)" || echo "спрошу по одной")}; драйвер видеокарты не ставится никогда"
+  preflight; [ ${#FAILS[@]} -eq 0 ] || exit 2
+  [ ${#WARNS[@]} -eq 0 ] || { echo; printf '  ! %s\n' "${WARNS[@]}"; }
   exit 0
 fi
 
@@ -87,7 +160,9 @@ backup() {
   # первая установка: ~/.rice-backup-* (чистое состояние, к нему откатывает uninstall.sh);
   # повторная: ~/.rice-update-* (в ней уже сам райс, поэтому для отката она не годится)
   local kind=backup out list=() d
-  if [ -f "$MANIFEST" ] || [ -f "$HOME/.config/quickshell/shell.qml" ]; then kind=update; fi
+  # повторной считается установка, где уже есть список файлов райса или признаки райса старой версии (команда theme и выбранная тема).
+  # Собственный ~/.config/quickshell/shell.qml пользователя ещё не признак: иначе чистое состояние попало бы в ~/.rice-update-*
+  if [ -f "$MANIFEST" ] || { [ -f "$HOME/.local/bin/theme" ] && [ -f "$HOME/.config/themes/current" ]; }; then kind=update; fi
   out="$HOME/.rice-$kind-$TS.tar.gz"
   say "Резервная копия текущих настроек: $out"
   for d in .config/hypr .config/quickshell .config/waybar .config/swaync .config/fuzzel .config/foot .config/kitty .config/themes .config/gtk-3.0 .config/gtk-4.0 .config/qt6ct .config/btop .config/fastfetch .config/starship.toml .config/mimeapps.list .local/bin .bashrc; do
@@ -134,6 +209,8 @@ packages() {
   # shellcheck disable=SC2086
   dnf_try $OPTIONAL $APPS
   [ "$LOCK" = 1 ] && { dnf_try $LOCKP; }
+  # кадр-заставка для видео-обоев берётся командой ffmpeg; если её нет, ставим свободную сборку
+  command -v ffmpeg >/dev/null 2>&1 || dnf_try ffmpeg-free
   # Служба профилей питания: на Fedora Workstation уже стоит tuned-ppd, и он конфликтует с power-profiles-daemon.
   # Любая из двух подходит (панель работает через D-Bus), поэтому ставим свою только если нет ни одной.
   if ! have_pkg tuned-ppd && ! have_pkg power-profiles-daemon; then dnf_try power-profiles-daemon; fi
@@ -193,6 +270,7 @@ hypr_setup() {
   grep -q 'require("monochrome")' "$F" || echo 'require("monochrome")' >> "$F"
   grep -q 'pcall(require, "theme")' "$F" || echo 'pcall(require, "theme")' >> "$F"
   grep -q 'pcall(require, "layout")' "$F" || echo 'pcall(require, "layout")' >> "$F"
+  grep -q 'pcall(require, "user")' "$F" || echo 'pcall(require, "user")' >> "$F"
   sed -i 's|^local terminal[[:space:]]*=.*|local terminal    = "foot"|; s|^local fileManager[[:space:]]*=.*|local fileManager = "thunar"|; s|^local menu[[:space:]]*=.*|local menu        = "quickshell ipc call launcher toggle"|' "$F"
   if [ -z "$L" ]; then
     if [ "$YES" = 1 ]; then L="us,ru"; else read -r -p "Раскладки клавиатуры через запятую [us,ru]: " L; L="${L:-us,ru}"; fi
@@ -200,6 +278,22 @@ hypr_setup() {
   if ! valid_layout "$L"; then
     warn "раскладка «$L» не похожа на список XKB-раскладок (пример: us,ru), использую us,ru"
     L="us,ru"
+  fi
+  # свои настройки (монитор, тачпад) живут в user.lua: его установщик создаёт один раз и больше не трогает
+  if [ ! -f "$H/user.lua" ]; then
+    cat > "$H/user.lua" <<'USERLUA'
+-- Твои настройки Hyprland. Установщик этот файл не перезаписывает; он грузится последним и перекрывает всё остальное.
+-- Убери «--» перед нужной строкой и поправь под себя. Применить: hyprctl reload
+
+-- Тачпад: прокрутка как на телефоне
+-- hl.config({ input = { touchpad = { natural_scroll = true } } })
+
+-- Монитор ноутбука: частота и масштаб. Имя экрана и доступные режимы покажет: hyprctl monitors
+-- hl.monitor({ output = "eDP-1", mode = "1920x1080@144", position = "0x0", scale = 1 })
+
+-- Внешний монитор справа от ноутбука
+-- hl.monitor({ output = "HDMI-A-1", mode = "preferred", position = "auto-right", scale = 1 })
+USERLUA
   fi
   tmp=$(mktemp "$H/.layout.XXXXXX") || return 1
   {
@@ -222,6 +316,12 @@ shell_setup() {
 
 # rice-begin
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
+case ":$PATH:" in *":$HOME/.cargo/bin:"*) ;; *) export PATH="$HOME/.cargo/bin:$PATH" ;; esac
+# программы из Flatpak должны попадать в лаунчер, даже если Flatpak поставили уже после входа в систему
+for d in "$HOME/.local/share/flatpak/exports/share" /var/lib/flatpak/exports/share; do
+  case ":${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:" in *":$d:"*) ;; *) [ -d "$d" ] && export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$d" ;; esac
+done
+unset d
 [ -f "$HOME/.config/themes/shell.sh" ] && source "$HOME/.config/themes/shell.sh"
 command -v starship >/dev/null 2>&1 && eval "$(starship init bash)"
 # Fedora 45: на консоли работает kmscon, и Hyprland стартует только через kmscon-launch-gui
@@ -238,8 +338,10 @@ starship_setup() {
   command -v starship >/dev/null 2>&1 && return 0
   [ "$PKGS" = 1 ] || return 0
   sudo dnf install -y starship >/dev/null 2>&1 && return 0
-  if ask "Поставить starship (красивая строка терминала) с официального сайта в ~/.local/bin?"; then
+  if extra_wanted starship "Поставить starship (красивая строка терминала) скриптом с официального сайта в ~/.local/bin?"; then
     curl -sS https://starship.rs/install.sh | sh -s -- -b "$HOME/.local/bin" -y || warn "starship не поставился"
+  else
+    warn "starship нет в репозиториях и не поставлен скриптом (строка терминала останется обычной); добавить позже: ./install.sh --extras starship"
   fi
   return 0
 }
@@ -283,6 +385,16 @@ setdef() {
   for m in "$@"; do xdg-mime default "$id" "$m" 2>/dev/null; done
 }
 mime_setup() {
+  if [ "$(host_desktop)" = kde ]; then
+    # mimeapps.list общий для всех сеансов: на KDE это поменяло бы Dolphin, Okular и Gwenview и в самой Plasma
+    if [ "$YES" = 1 ]; then
+      say "KDE: программы по умолчанию не трогаю (так бы поменялись и Dolphin, Okular, Gwenview в Plasma; чтобы назначить, запусти без --yes)"
+      return 0
+    fi
+    echo "  На KDE программы по умолчанию общие для Plasma и Hyprland: назначение Thunar, Mousepad, Loupe и Evince поменяет их и в Plasma."
+    read -r -p "  Назначить их по умолчанию? [y/N] " a
+    [ "$a" = y ] || [ "$a" = Y ] || { say "Программы по умолчанию оставлены как есть"; return 0; }
+  fi
   say "Назначаю программы по умолчанию (блокнот, просмотр картинок, PDF, видео)"
   command -v xdg-mime >/dev/null 2>&1 || return 0
   setdef "org.xfce.mousepad.desktop mousepad.desktop" text/plain text/markdown text/x-log text/x-python text/x-csrc text/x-chdr text/x-c++src text/x-shellscript application/x-shellscript application/json application/xml application/x-yaml application/toml application/x-desktop text/csv text/x-makefile text/css text/x-diff
@@ -320,8 +432,150 @@ lock_setup() {
   fi
 }
 
+# Курсор Bibata есть не в официальных репозиториях Fedora, а в COPR peterwu/rendezvous
+bibata_setup() {
+  have_pkg bibata-cursor-themes && return 0
+  [ "$PKGS" = 1 ] || return 0
+  say "Курсор Bibata (в официальных репозиториях Fedora его нет)"
+  if extra_wanted bibata "Подключить COPR peterwu/rendezvous ради курсора Bibata?"; then
+    if sudo dnf copr enable -y peterwu/rendezvous; then
+      dnf_try bibata-cursor-themes
+      have_pkg bibata-cursor-themes || warn "Bibata не установился: останется курсор по умолчанию"
+    else
+      warn "COPR peterwu/rendezvous не подключился (возможно, нет сборки под твою версию Fedora): курсор останется по умолчанию"
+    fi
+  else
+    warn "Bibata пропущен (курсор останется по умолчанию); добавить позже: ./install.sh --extras bibata"
+  fi
+  return 0
+}
+
+# satty (разметка скриншотов) в Fedora нет ни в репозиториях, ни в основных COPR: собирается из исходников через cargo
+satty_setup() {
+  if command -v satty >/dev/null 2>&1 || [ -x "$HOME/.cargo/bin/satty" ]; then return 0; fi
+  [ "$PKGS" = 1 ] || return 0
+  say "satty (разметка скриншотов) собирается через cargo, это займёт несколько минут"
+  if extra_wanted satty "Собрать satty? Поставятся cargo и пакеты для сборки (gtk4, libadwaita и др.)"; then
+    dnf_try cargo gtk4-devel libadwaita-devel libepoxy-devel fontconfig-devel pango-devel gdk-pixbuf2-devel
+    if command -v cargo >/dev/null 2>&1; then
+      cargo install satty || warn "не удалось собрать satty (cargo install satty): скриншоты сохранятся без редактора"
+    else
+      warn "cargo не установился: satty не собрать"
+    fi
+  fi
+  [ -x "$HOME/.cargo/bin/satty" ] || warn "satty не установлен: скриншот с разметкой (SUPER+SHIFT+Print) сохранится без редактора; добавить позже: ./install.sh --extras satty"
+  return 0
+}
+
+# ---- extras-begin: необязательные программы. Драйвер видеокарты не ставим никогда: он нестабильнее всего остального
+FLATHUB_URL="https://dl.flathub.org/repo/flathub.flatpakrepo"
+
+# по --extras, иначе вопрос; --yes без --extras ничего лишнего не ставит
+extra_wanted() {
+  local n="$1" q="$2"
+  if [ -n "$EXTRAS" ]; then
+    case ",$EXTRAS," in *",all,"*|*",$n,"*) return 0 ;; *) return 1 ;; esac
+  fi
+  [ "$YES" = 1 ] && return 1
+  ask "$q"
+}
+
+# RPM Fusion: сторонний репозиторий с кодеками и Steam
+rpmfusion_setup() {
+  local k need=()
+  for k in free nonfree; do
+    have_pkg "rpmfusion-$k-release" || need+=("https://mirrors.rpmfusion.org/$k/fedora/rpmfusion-$k-release-${VERSION_ID:-0}.noarch.rpm")
+  done
+  [ ${#need[@]} -eq 0 ] && return 0
+  say "Подключаю RPM Fusion (free и nonfree)"
+  if sudo dnf install -y "${need[@]}"; then return 0; fi
+  warn "RPM Fusion не подключился (нет сети или для Fedora ${VERSION_ID:-?} ещё нет репозитория): кодеки и Steam пропущены"
+  return 1
+}
+
+codecs_setup() {
+  rpmfusion_setup || return 0
+  say "Кодеки: полный ffmpeg вместо урезанного ffmpeg-free, мультимедийная группа, openh264"
+  sudo dnf install -y --allowerasing ffmpeg || warn "ffmpeg из RPM Fusion не поставился: останется ffmpeg-free (без H.264 и H.265)"
+  sudo dnf group install -y multimedia --setopt=install_weak_deps=False --exclude=PackageKit-gstreamer-plugin || warn "группа multimedia не поставилась (видео в браузере и плеерах может не играть)"
+  sudo dnf config-manager setopt fedora-cisco-openh264.enabled=1 >/dev/null 2>&1
+  dnf_try gstreamer1-plugin-openh264 mozilla-openh264
+  local v
+  for v in $(gpu_vendors); do
+    case "$v" in
+      intel) dnf_try intel-media-driver libva-utils ;;
+      amd) sudo dnf install -y --allowerasing mesa-va-drivers-freeworld mesa-vdpau-drivers-freeworld || warn "аппаратное видео AMD не поставилось (mesa-va-drivers-freeworld)" ;;
+    esac
+  done
+  return 0
+}
+
+flatpak_setup() {
+  have_pkg flatpak || dnf_try flatpak
+  if ! command -v flatpak >/dev/null 2>&1; then warn "flatpak не установился"; return 1; fi
+  if ! flatpak remote-add --user --if-not-exists flathub "$FLATHUB_URL"; then warn "Flathub не подключился (нужна сеть): Flatpak-программы пропущены"; return 1; fi
+  return 0
+}
+
+flatpak_app() {
+  flatpak_setup || return 0
+  say "Flatpak: $2"
+  flatpak install --user -y --noninteractive flathub "$1" || warn "$2 не установился (позже: flatpak install --user flathub $1)"
+  return 0
+}
+
+steam_setup() {
+  rpmfusion_setup || return 0
+  say "Steam из RPM Fusion (нативный: лучше всего дружит с драйвером видеокарты и античитами)"
+  dnf_try steam
+  have_pkg steam || warn "steam не установился"
+  return 0
+}
+
+gaming_setup() {
+  say "Игровые утилиты: gamemode, gamescope, mangohud, vulkan-tools"
+  dnf_try gamemode gamescope mangohud vulkan-tools
+  echo "  Они сами ни во что не подмешиваются. gamemoderun и mangohud включаются только в параметрах запуска игры в Steam."
+  echo "  Игры с серьёзным античитом лучше запускать без них."
+  return 0
+}
+
+extras_setup() {
+  [ "$PKGS" = 1 ] || return 0
+  say "Необязательные программы"
+  local any=0
+  if extra_wanted flathub "Подключить Flathub (Flatpak-программы из магазина)?"; then flatpak_setup; any=1; fi
+  if extra_wanted codecs "Кодеки и аппаратное видео (подключит RPM Fusion, поставит полный ffmpeg)?"; then codecs_setup; any=1; fi
+  if extra_wanted telegram "Telegram (Flatpak)?"; then flatpak_app org.telegram.desktop Telegram; any=1; fi
+  if extra_wanted discord "Discord (Flatpak)?"; then flatpak_app com.discordapp.Discord Discord; any=1; fi
+  if extra_wanted steam "Steam (подключит RPM Fusion nonfree)?"; then steam_setup; any=1; fi
+  if extra_wanted gaming "Игровые утилиты gamemode, gamescope, mangohud?"; then gaming_setup; any=1; fi
+  [ "$any" = 1 ] || echo "  пропущено (позже: ./install.sh --extras all)"
+  return 0
+}
+
+# Только смотрим на драйвер и подсказываем, что делать. Сами ничего не ставим.
+gpu_report() {
+  local v
+  v=$(gpu_vendors)
+  case " $v " in *" nvidia "*) ;; *) return 0 ;; esac
+  if [ -d "${PROC_ROOT:-/proc}/driver/nvidia" ] || grep -q '^nvidia ' "${PROC_ROOT:-/proc}/modules" 2>/dev/null; then
+    say "Видеокарта NVIDIA: драйвер загружен"
+  else
+    warn "видеокарта NVIDIA есть, но проприетарный драйвер не загружен (работает nouveau или ничего): игры будут медленными. Драйвер установщик не ставит, инструкция в docs/laptop.md, раздел «Драйвер видеокарты»"
+  fi
+  case "$v" in *" "*) say "Гибридная графика: игры надо запускать через prime-run (в Steam: prime-run %command%), остров SUPER+CTRL+4 подскажет, если игра идёт не на NVIDIA" ;; esac
+  return 0
+}
+# ---- extras-end
+
+preflight || { echo "Установка прервана."; exit 1; }
+if [ "$PKGS" = 1 ] && ! sudo -v; then echo "Не удалось получить права sudo: пакеты не поставить. Проверь пароль или запусти с --no-packages."; exit 1; fi
 backup || { echo "Не удалось создать резервную копию, ничего не изменено. Проверь место на диске и права."; exit 1; }
 [ "$PKGS" = 1 ] && packages
+extras_setup
+bibata_setup
+satty_setup
 deploy || { echo "Не удалось скопировать конфиги."; exit 1; }
 hypr_setup
 shell_setup
@@ -330,6 +584,7 @@ themes_setup
 mime_setup
 gtk_setup
 lock_setup
+gpu_report
 
 echo
 if [ ${#FAILS[@]} -gt 0 ]; then
@@ -347,14 +602,22 @@ if command -v kmscon-launch-gui >/dev/null 2>&1; then
 else
   START="start-hyprland"
 fi
+case "$(host_desktop)" in
+  kde) LOGIN_HINT="Hyprland также виден на экране входа SDDM: выпадающий список сеансов внизу слева, выбери Hyprland и введи пароль." ;;
+  gnome) LOGIN_HINT="Если Hyprland выбирается в GDM (шестерёнка на экране входа), можно войти и оттуда." ;;
+  *) LOGIN_HINT="Если на экране входа есть выбор сеанса, можно выбрать Hyprland там." ;;
+esac
 cat <<DONE
 
 Что дальше:
   1. Выйди из текущей сессии или перейди в TTY (Ctrl+Alt+F3), открой новый терминал (чтобы подхватился ~/.bashrc) и запусти:  hypr
      (это то же, что: $START)
+     $LOGIN_HINT
   2. SUPER+/ — шпаргалка клавиш, SUPER+W — виджеты, SUPER+D — лаунчер, SUPER+Q — терминал
   3. Диагностика:  rice-check     Перезапуск:  rice restart quickshell     Тема:  theme purple
   4. Обои для каждой темы:  ~/.config/themes/wallpapers/<тема>/
+  5. Свои настройки (монитор 144 Гц, тачпад): ~/.config/hypr/user.lua, установщик его не перезаписывает
+  6. Подробно про ноутбук, игры и драйвер видеокарты: docs/laptop.md
 Резервные копии: ~/.rice-backup-*.tar.gz (первая установка) и ~/.rice-update-*.tar.gz (повторные). Откат: ./uninstall.sh
 DONE
 [ ${#FAILS[@]} -eq 0 ] || exit 2

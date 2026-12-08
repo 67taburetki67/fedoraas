@@ -78,6 +78,13 @@ hl.bind(mod .. " + O", hl.dsp.exec_cmd("quickshell ipc call notes toggle"))
 hl.bind(mod .. " + slash", hl.dsp.exec_cmd("quickshell ipc call cheatsheet toggle"))
 hl.bind(mod .. " + F1",    hl.dsp.exec_cmd("quickshell ipc call cheatsheet toggle"))
 
+-- острова (быстрые выплывашки сверху, как по клику в Waybar): часы, cpu, ram.
+-- Повторное нажатие закрывает остров, другая цифра при открытом острове переключает на соседний.
+-- Ctrl, а не Alt: в virt-manager Ctrl+Alt это «отпустить мышь», такие сочетания до гостя могут не дойти.
+hl.bind(mod .. " + CTRL + 1", hl.dsp.exec_cmd("quickshell ipc call island clock"))
+hl.bind(mod .. " + CTRL + 2", hl.dsp.exec_cmd("quickshell ipc call island cpu"))
+hl.bind(mod .. " + CTRL + 3", hl.dsp.exec_cmd("quickshell ipc call island ram"))
+
 -- громкость и яркость с плашкой на экране (Quickshell OSD).
 -- Клавиши Fn+F1 (без звука), Fn+F2/F3 (тише/громче), Fn+F5/F6 (яркость) ноутбук отдаёт как XF86-клавиши.
 -- Стандартные привязки из hyprland.lua меняют громкость без плашки: сначала снимаем их, иначе шаг сработает дважды.
@@ -97,6 +104,62 @@ hl.bind(mod .. " + SHIFT + F2", hl.dsp.exec_cmd(osd .. "voldown"), { repeating =
 hl.bind(mod .. " + SHIFT + F3", hl.dsp.exec_cmd(osd .. "volup"),   { repeating = true })
 hl.bind(mod .. " + SHIFT + F5", hl.dsp.exec_cmd(osd .. "bridown"), { repeating = true })
 hl.bind(mod .. " + SHIFT + F6", hl.dsp.exec_cmd(osd .. "briup"),   { repeating = true })
+
+-- ИГРЫ. Всё, что завязано на возможности Hyprland, которые нельзя проверить без живого сеанса,
+-- обёрнуто в pcall: если в твоей версии Hyprland какое-то поле или вызов называется иначе, остальной конфиг
+-- продолжит работать, а в журнале Hyprland появится строка «fedoraas: ...».
+local function safe(what, fn)
+  local ok, err = pcall(fn)
+  if not ok then hl.print("fedoraas: " .. what .. ": " .. tostring(err)) end
+end
+
+-- игровой режим: SUPER+G (сам включается, пока открыто окно игры Steam или gamescope; подробности в README)
+hl.bind(mod .. " + G", hl.dsp.exec_cmd("$HOME/.local/bin/game toggle"))
+
+-- переключение окон: SUPER+Tab прыгает на предыдущее окно, как Alt+Tab (и на другой стол, если оно там)
+safe("focus last", function()
+  hl.bind(mod .. " + Tab", hl.dsp.focus({ last = true }))
+end)
+
+-- скрытые рабочие столы поверх игры: Telegram на SUPER+T, Discord на SUPER+Y, повторное нажатие прячет
+hl.bind(mod .. " + T", hl.dsp.exec_cmd("$HOME/.local/bin/scratch tg"))
+hl.bind(mod .. " + Y", hl.dsp.exec_cmd("$HOME/.local/bin/scratch dc"))
+-- закрепить окно поверх всех столов (видео в уголке): SUPER+CTRL+P, повторно открепить
+hl.bind(mod .. " + CTRL + P", hl.dsp.exec_cmd("$HOME/.local/bin/scratch pin"))
+
+-- микрофон: Fn+F4 (кнопка микрофона на ноутбуках) и запасная SUPER+SHIFT+F4 для виртуалки;
+-- SUPER+SHIFT+D приглушает всё, кроме голосовых чатов, и возвращает как было
+local mixer = "bash $HOME/.config/quickshell/scripts/mixer.sh "
+hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd(mixer .. "mic"), { locked = true })
+hl.bind(mod .. " + SHIFT + F4", hl.dsp.exec_cmd(mixer .. "mic"))
+hl.bind(mod .. " + SHIFT + D", hl.dsp.exec_cmd(mixer .. "duck"))
+-- игровой остров
+hl.bind(mod .. " + CTRL + 4", hl.dsp.exec_cmd("quickshell ipc call island game"))
+
+-- правила окон. Каждое правило отдельно: непонятное поле не должно ломать соседние.
+local function wrule(what, t)
+  safe("правило " .. what, function() hl.window_rule(t) end)
+end
+local GAME = "^(steam_app_[0-9]+|gamescope)$"
+-- игровое окно не должно просвечивать: прозрачность ломает прямой вывод на экран и портит картинку
+wrule("игра непрозрачна", { name = "game-opaque", match = { class = GAME }, opaque = true })
+-- экран не гаснет, пока игра в фокусе (геймпад не считается за ввод)
+wrule("игра не даёт гаснуть экрану", { name = "game-idle", match = { class = GAME }, idle_inhibit = "focus" })
+-- тирринг включается отдельно командой «game tearing on»; правило без неё ничего не делает
+wrule("игра с тирингом", { name = "game-immediate", match = { class = GAME }, immediate = true })
+-- Telegram и Discord живут на скрытых столах и всплывают плавающим окном по SUPER+T / SUPER+Y
+local function scratch_rule(name, class, ws)
+  wrule(name .. ": на скрытый стол", { name = name .. "-ws", match = { class = class }, workspace = ws .. " silent" })
+  wrule(name .. ": плавающее окно", { name = name .. "-float", match = { class = class }, float = true, size = "70% 80%", center = true })
+end
+scratch_rule("telegram", "^(org\\.telegram\\.desktop|TelegramDesktop)$", "special:tg")
+scratch_rule("discord", "(?i)^(discord|vesktop|webcord|legcord|armcord)$", "special:dc")
+
+-- скрытые окна: стандартный SUPER+SHIFT+S только прячет окно в special:magic, а вернуть его нечем.
+-- Свой вариант переключает: спрятать окно или, если оно уже спрятано, вернуть на текущий рабочий стол.
+-- (SUPER+S из hyprland.lua по-прежнему показывает и убирает скрытый рабочий стол.)
+hl.unbind(mod .. " + SHIFT + S")
+hl.bind(mod .. " + SHIFT + S", hl.dsp.exec_cmd("$HOME/.local/bin/winhide"))
 
 -- скриншоты, буфер обмена, лёгкий режим
 hl.bind("Print", hl.dsp.exec_cmd("$HOME/.local/bin/shot.sh region"))

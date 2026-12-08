@@ -23,3 +23,6 @@ echo "rxb=$(cat "/sys/class/net/$dev/statistics/rx_bytes" 2>/dev/null)"
 echo "txb=$(cat "/sys/class/net/$dev/statistics/tx_bytes" 2>/dev/null)"
 # swaync-client без запущенного swaync может зависнуть: ограничиваем по времени
 echo "dnd=$(timeout 2 swaync-client -D 2>/dev/null)"
+# кнопки питания: в виртуальной машине сон отключён (она не просыпается), без hyprlock нечего блокировать
+systemd-detect-virt -q 2>/dev/null && echo "vm=yes" || echo "vm=no"
+command -v hyprlock >/dev/null 2>&1 && echo "haslock=yes" || echo "haslock=no"

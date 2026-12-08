@@ -5,6 +5,8 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 D="$ROOT/dotfiles"
 FAIL=0
+# результаты не должны зависеть от окружения того, кто запускает: свои XDG-каталоги пользователя сбрасываем
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
 ok()  { printf ' [ ok ] %s\n' "$1"; }
 bad() { printf ' [FAIL] %s\n' "$1"; FAIL=$((FAIL + 1)); }
 check() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
@@ -53,6 +55,41 @@ check "вредная строка не выполнилась" test ! -e "$TMP/
 
 check "старая тема с TINT/SAT/GRAIN всё ещё применяется" bash -c 'cp "$HOME/.config/themes/themes/gray.env" "$HOME/.config/themes/themes/old.env"; printf "TINT=\"1.0, 1.0, 1.0\"\nSAT=0.0\nGRAIN=0.04\n" >> "$HOME/.config/themes/themes/old.env"; THEME_NO_RELOAD=1 theme old'
 
+# тема «всё или ничего»: вместо каталога swaync лежит файл, запись невозможна
+THEME_NO_RELOAD=1 theme old >/dev/null 2>&1
+W1=$(md5sum < "$HOME/.config/waybar/style.css"); C1=$(cat "$HOME/.config/themes/current")
+mv "$HOME/.config/swaync" "$HOME/.config/swaync.keep"; : > "$HOME/.config/swaync"
+THEME_NO_RELOAD=1 theme demo >/dev/null 2>&1; RC=$?
+check "theme: если запись невозможна, команда завершается с ошибкой" test "$RC" -ne 0
+check "theme: при ошибке ни один файл не заменён (waybar/style.css прежний)" test "$(md5sum < "$HOME/.config/waybar/style.css")" = "$W1"
+check "theme: при ошибке имя текущей темы не меняется" test "$(cat "$HOME/.config/themes/current")" = "$C1"
+check "theme: при ошибке не остаётся временных файлов" bash -c '! find "$HOME/.config" "$HOME/.config/themes" -name "*.new.*" -o -name ".stage.*" 2>/dev/null | grep -q .'
+rm -f "$HOME/.config/swaync"; mv "$HOME/.config/swaync.keep" "$HOME/.config/swaync"
+check "theme: после починки та же команда применяет тему" env THEME_NO_RELOAD=1 theme demo
+
+# отказы файловой системы: не удалась копия старого файла, не удалось переименование, current — каталог
+THEME_NO_RELOAD=1 theme old >/dev/null 2>&1
+SNAP() { md5sum "$HOME/.config/waybar/style.css" "$HOME/.config/swaync/style.css" "$HOME/.config/themes/colors.json" | md5sum; printf '%s' "$(cat "$HOME/.config/themes/current")"; }
+S0=$(SNAP)
+REALCP=$(command -v cp); REALMV=$(command -v mv); mkdir -p "$TMP/fs"
+printf '#!/bin/bash\nfor a in "$@"; do case "$a" in */old/*) exit 1 ;; esac; done\nexec %s "$@"\n' "$REALCP" > "$TMP/fs/cp"
+printf '#!/bin/bash\nfor a in "$@"; do case "$a" in *swaync/style.css.new.*) exit 1 ;; esac; done\nexec %s "$@"\n' "$REALMV" > "$TMP/fs/mv"
+chmod +x "$TMP/fs/cp" "$TMP/fs/mv"
+mkdir -p "$TMP/fs-cp" "$TMP/fs-mv"; cp "$TMP/fs/cp" "$TMP/fs-cp/cp"; cp "$TMP/fs/mv" "$TMP/fs-mv/mv"
+PATH="$TMP/fs-cp:$PATH" THEME_NO_RELOAD=1 theme demo >/dev/null 2>&1; RC=$?
+check "theme: если копию старого файла сделать нельзя, замена не начинается и код ошибки ненулевой" test "$RC" -ne 0
+check "theme: при этом ни один файл не изменён и не потерян" test "$(SNAP)" = "$S0"
+PATH="$TMP/fs-mv:$PATH" THEME_NO_RELOAD=1 theme demo >/dev/null 2>&1; RC=$?
+check "theme: ошибка переименования на втором файле: код ошибки ненулевой" test "$RC" -ne 0
+check "theme: уже заменённый первый файл возвращён из копии, имя темы прежнее" test "$(SNAP)" = "$S0"
+check "theme: после отката нет временных файлов" bash -c '! find "$HOME/.config" -name "*.new.*" | grep -q .'
+rm -f "$HOME/.config/themes/current"; mkdir "$HOME/.config/themes/current"
+THEME_NO_RELOAD=1 theme demo >/dev/null 2>&1; RC=$?
+check "theme: current оказался каталогом: код ошибки ненулевой" test "$RC" -ne 0
+check "theme: цвета при этом не изменены (current входит в общую замену)" test "$(md5sum "$HOME/.config/waybar/style.css" "$HOME/.config/swaync/style.css" "$HOME/.config/themes/colors.json" | md5sum)" = "$(echo "$S0" | head -1)"
+rmdir "$HOME/.config/themes/current"; printf 'old\n' > "$HOME/.config/themes/current"
+check "theme: после починки команда применяет тему и пишет current" bash -c 'THEME_NO_RELOAD=1 theme demo && [ "$(cat "$HOME/.config/themes/current")" = demo ]'
+
 echo "== клавиши громкости и яркости =="
 MONO="$D/config/hypr/monochrome.lua"
 for k in XF86AudioMute XF86AudioLowerVolume XF86AudioRaiseVolume XF86MonBrightnessDown XF86MonBrightnessUp; do
@@ -66,6 +103,13 @@ echo "== плашка громкости и яркости =="
 if python3 -c 'import PySide6.QtQuick, PySide6.QtTest' >/dev/null 2>&1; then
   check "мышь: клик, перетаскивание, колёсико, значок, наведение" python3 "$ROOT/tests/osd/test.py"
   check "виджет приложений: размер плиток, клики, поиск, своя команда" python3 "$ROOT/tests/apps/test.py"
+  check "лаунчер: весь список прокручивается, клик выбирает строку" python3 "$ROOT/tests/launcher/test.py"
+  check "остров: раскрытие, переключатели, плеер, громкость" python3 "$ROOT/tests/island/test.py"
+  check "острова cpu и ram: раскрытие, график, текст, переключение" python3 "$ROOT/tests/island_stats/test.py"
+  check "игровой остров: данные, подсказка про видеокарту, клики и ползунки микшера" python3 "$ROOT/tests/island_game/test.py"
+  if command -v convert >/dev/null 2>&1 || command -v magick >/dev/null 2>&1; then
+    check "анимированные обои: кадры, пауза, видео, нет QtMultimedia" python3 "$ROOT/tests/wall/test.py"
+  fi
 else echo " [skip] нет PySide6 (pip install PySide6-Essentials)"; fi
 if command -v node >/dev/null 2>&1; then
   python3 - "$D/config/quickshell/Util.qml" "$TMP/util.js" <<'PY'
@@ -77,6 +121,26 @@ process.exit(cases.every(([i, o]) => fileUrl(i) === o) ? 0 : 1);
 """)
 PY
   check "Util.fileUrl кодирует пробелы, # и % в путях к картинкам" node "$TMP/util.js"
+  python3 - "$D/config/quickshell/Util.qml" "$TMP/player.js" <<'PY'
+import re, sys
+src = open(sys.argv[1]).read()
+funcs = "".join(re.search(r'function %s\(.*?\n  \}' % n, src, re.S).group(0) + "\n" for n in ("mergePos", "realSink"))
+open(sys.argv[2], "w").write(funcs + """
+const t = [
+  [mergePos("", 5, false, true), 0], [mergePos("12.5", 5, false, true), 12.5],
+  [mergePos("", 40, true, true), 40], [mergePos(undefined, 40, true, true), 40], [mergePos("abc", 7, true, true), 7],
+  [mergePos("0.000000", 40, true, true), 40],   // застрял на нуле: считаем сами
+  [mergePos("0", 1, true, true), 0],            // в самом начале трека ноль честный
+  [mergePos("0", 40, true, false), 0],          // пауза: верим плееру
+  [mergePos("30.5", 40, true, true), 30.5],
+  [realSink({name: "auto_null", description: "(null)"}), false], [realSink({name: "alsa_x", description: "(null)"}), false],
+  [realSink({name: "alsa_x", description: "Built-in Audio"}), true], [realSink(null), false],
+];
+let bad = 0; t.forEach(([a, b], i) => { if (a !== b) { console.log("неверно #" + i + ": " + a + " вместо " + b); bad++; } });
+process.exit(bad ? 1 : 0);
+""")
+PY
+  check "плеер: позиция без данных плеера считается сама, пустой звуковой выход отфильтрован" node "$TMP/player.js"
 fi
 STUB=$(mktemp -d)
 for c in wpctl brightnessctl quickshell; do printf '#!/bin/sh\necho "$0 $*" >> "%s/calls.log"\nexit 0\n' "$STUB" > "$STUB/$c"; chmod +x "$STUB/$c"; done
@@ -86,6 +150,23 @@ check "osd.sh volset зажимает значение в 100" bash -c ': > "$0/
 check "osd.sh volset не дёргает плашку (quickshell)" bash -c ': > "$0/calls.log"; PATH="$0:$PATH" bash "$1" volset 40; ! grep -q quickshell "$0/calls.log"' "$STUB" "$OSD"
 check "osd.sh volup показывает плашку" bash -c ': > "$0/calls.log"; PATH="$0:$PATH" bash "$1" volup; grep -q "ipc call osd display" "$0/calls.log"' "$STUB" "$OSD"
 rm -rf "$STUB"
+
+echo "== анимированные обои (команда theme) =="
+IMG=$(command -v magick || command -v convert || true)
+if [ -n "$IMG" ]; then
+  WD="$HOME/.config/themes/wallpapers/gray"; mkdir -p "$WD"
+  "$IMG" -size 32x18 xc:gray "$WD/a-static.png"
+  "$IMG" -size 32x18 xc:red xc:green xc:blue -set delay 8 -loop 0 "$WD/b [anim] #1.gif"
+  echo "не видео" > "$WD/c-broken.mp4"
+  AW="$HOME/.config/themes/animated-wall"
+  walls() { THEME_NO_RELOAD=1 theme gray >/dev/null 2>&1; for _ in 1 2 3 4 5 6; do THEME_NO_RELOAD=1 theme wall next >/dev/null 2>&1; echo "$(basename "$(cat "$HOME/.config/themes/current-wall")")|$([ -f "$AW" ] && basename "$(cat "$AW")" || echo -)"; done; }
+  walls > "$TMP/walls.log"
+  check "обои по кругу: PNG без анимации" grep -q '^a-static.png|-$' "$TMP/walls.log"
+  check "обои по кругу: GIF с [ ] и # в имени попадает в animated-wall" grep -q '^b \[anim\] #1.gif|b \[anim\] #1.gif$' "$TMP/walls.log"
+  check "битое видео не роняет theme и тоже идёт в animated-wall" grep -q '^c-broken.mp4|c-broken.mp4$' "$TMP/walls.log"
+  check "для GIF создан кадр-заставка" bash -c 'ls "$0"/.config/themes/cache/poster-*.png >/dev/null 2>&1' "$HOME"
+  check "экран блокировки берёт заставку анимации" bash -c 'THEME_NO_RELOAD=1 theme gray >/dev/null 2>&1; while [ ! -f "$0/.config/themes/animated-wall" ]; do THEME_NO_RELOAD=1 theme wall next >/dev/null 2>&1; done; f=$(basename "$(cat "$0/.config/themes/current-wall")"); case "$f" in *.gif) grep -q "cache/poster-" "$0/.config/hypr/hyprlock.conf" ;; *) true ;; esac' "$HOME"
+else echo " [skip] нет ImageMagick"; fi
 
 echo "== профиль питания и установка пакетов =="
 PSTUB=$(mktemp -d)
@@ -119,9 +200,520 @@ open('$DSTUB/funcs.sh', 'w').write('warn() { :; }\n' + s[a:b])"
 check "dnf_try: конфликт одного пакета не срывает остальные" bash -c '. "$0/funcs.sh"; PATH="$0:$PATH" STUBDIR="$0" dnf_try firefox power-profiles-daemon foot mpv; grep -qx firefox "$0/installed" && grep -qx foot "$0/installed" && grep -qx mpv "$0/installed"' "$DSTUB"
 rm -rf "$DSTUB"
 
+echo "== Bibata из COPR и satty через cargo =="
+BS=$(mktemp -d); mkdir -p "$BS/bin" "$BS/home"
+cat > "$BS/bin/sudo" <<'SUDO'
+#!/bin/bash
+exec "$@"
+SUDO
+cat > "$BS/bin/dnf" <<'DNF'
+#!/bin/bash
+echo "dnf $*" >> "$BS/calls.log"
+[ "$BS_COPR_FAIL" = 1 ] && [ "$1" = copr ] && exit 1
+[ -n "${BS_DNF_FAIL:-}" ] && case "$*" in *"$BS_DNF_FAIL"*) exit 1 ;; esac
+for a in "$@"; do case "$a" in -*|install|copr|enable|peterwu/rendezvous) ;; *) echo "$a" >> "$BS/installed" ;; esac; done
+exit 0
+DNF
+printf '#!/bin/bash\n[ "$1" = -q ] && grep -qx "$2" "$BS/installed" 2>/dev/null\n' > "$BS/bin/rpm"
+cat > "$BS/bin/cargo" <<'CARGO'
+#!/bin/bash
+echo "cargo $*" >> "$BS/calls.log"
+[ "$1" = install ] && [ "$2" = satty ] && { mkdir -p "$HOME/.cargo/bin"; printf '#!/bin/sh\n' > "$HOME/.cargo/bin/satty"; chmod +x "$HOME/.cargo/bin/satty"; }
+exit 0
+CARGO
+printf '#!/bin/bash\necho "curl $*" >> "$BS/calls.log"\n' > "$BS/bin/curl"
+chmod +x "$BS"/bin/*
+python3 - "$ROOT/install.sh" "$BS/funcs.sh" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+a = s.index("have_pkg() {"); b = s.index("packages() {")
+c = s.index("# Курсор Bibata"); d = s.index("preflight || {")
+e = s.index("starship_setup() {"); f = s.index("gen_wallpapers() {")
+open(sys.argv[2], "w").write('say() { :; }\nwarn() { echo "WARN: $*" >> "$BS/warn.log"; }\nask() { return 0; }\nPKGS=1\n' + s[a:b] + s[e:f] + s[c:d])
+PY
+runfn() { : > "$BS/calls.log"; : > "$BS/warn.log"; rm -f "$BS/installed"; rm -rf "$BS/home/.cargo"; env BS="$BS" BS_COPR_FAIL="${2:-0}" BS_DNF_FAIL="${3:-}" HOME="$BS/home" PATH="$BS/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; '"$1" "$BS"; }
+runfn bibata_setup
+check "Bibata: подключается COPR peterwu/rendezvous и ставится bibata-cursor-themes" bash -c 'grep -q "copr enable -y peterwu/rendezvous" "$0/calls.log" && grep -qx bibata-cursor-themes "$0/installed"' "$BS"
+runfn bibata_setup 1
+check "Bibata: если COPR не подключился, это предупреждение, а не обрыв" grep -q "COPR peterwu/rendezvous не подключился" "$BS/warn.log"
+runfn satty_setup
+check "satty: ставятся cargo и dev-пакеты, затем cargo install satty" bash -c 'grep -qx cargo "$0/installed" && grep -qx gtk4-devel "$0/installed" && grep -qx libadwaita-devel "$0/installed" && grep -q "cargo install satty" "$0/calls.log"' "$BS"
+check "satty: после сборки предупреждений нет" bash -c '[ ! -s "$0/warn.log" ]' "$BS"
+check "в блоке .bashrc есть ~/.cargo/bin" grep -q 'HOME/.cargo/bin' "$ROOT/install.sh"
+
+# единое правило согласия: с --yes и без выбора ничего стороннего (Bibata, satty, starship-скрипт)
+NOSTAR='command() { if [ "$1" = -v ] && [ "$2" = starship ]; then return 1; fi; builtin command "$@"; }; '
+runfn "${NOSTAR}YES=1; bibata_setup; satty_setup; starship_setup" 0 starship
+check "--yes без --extras: COPR Bibata, cargo/satty и скрипт starship не запускаются" bash -c '! grep -q "copr\|cargo\|curl" "$0/calls.log"' "$BS"
+check "--yes: про пропущенное сказано с готовой командой для добавления позже" bash -c 'grep -q "extras bibata" "$0/warn.log" && grep -q "extras satty" "$0/warn.log" && grep -q "extras starship" "$0/warn.log"' "$BS"
+runfn "${NOSTAR}YES=1; EXTRAS=telegram; bibata_setup; satty_setup; starship_setup" 0 starship
+check "--extras telegram: Bibata, satty и starship-скрипт не ставятся (выбран только Telegram)" bash -c '! grep -q "copr\|cargo\|curl" "$0/calls.log"' "$BS"
+runfn "${NOSTAR}YES=1; EXTRAS=none; bibata_setup; satty_setup" 0
+check "--extras none: ничего стороннего" bash -c '! grep -q "copr\|cargo\|curl" "$0/calls.log"' "$BS"
+runfn "${NOSTAR}YES=1; EXTRAS=bibata,satty; bibata_setup; satty_setup" 0
+check "--extras bibata,satty: ставятся оба" bash -c 'grep -q "copr enable -y peterwu/rendezvous" "$0/calls.log" && grep -q "cargo install satty" "$0/calls.log"' "$BS"
+runfn "${NOSTAR}YES=1; EXTRAS=all; bibata_setup; satty_setup; starship_setup" 0 starship
+check "--extras all: starship скриптом, когда его нет в dnf" grep -q "curl.*starship.rs" "$BS/calls.log"
+runfn "${NOSTAR}YES=1; EXTRAS=none; starship_setup" 0
+check "starship есть в репозитории Fedora: ставится как обычный пакет райса даже с --extras none, без curl" bash -c 'grep -q "dnf install -y starship" "$0/calls.log" && ! grep -q curl "$0/calls.log"' "$BS"
+python3 - "$ROOT/install.sh" "$BS/valid.sh" <<'PY4'
+import sys
+s = open(sys.argv[1]).read()
+a = s.index('if [ -n "$EXTRAS" ]; then\n  # shellcheck disable=SC2086'); b = s.index("\nfi\n", a) + 4
+open(sys.argv[2], "w").write(s[a:b])
+PY4
+check "--extras bibata,satty,starship принимается" env EXTRAS=bibata,satty,starship bash "$BS/valid.sh"
+check "--extras all и none принимаются" bash -c 'EXTRAS=all bash "$0" && EXTRAS=none bash "$0"' "$BS/valid.sh"
+check "--extras с неизвестным именем bibata1 отвергается (выход с ошибкой)" bash -c '! EXTRAS=bibata1 bash "$0"' "$BS/valid.sh"
+check "--extras: одна опечатка в списке отвергает весь список" bash -c '! EXTRAS=telegram,telegramm bash "$0"' "$BS/valid.sh"
+rm -rf "$BS"
+
+echo "== установщик: необязательные программы, железо, user.lua =="
+XT=$(mktemp -d); mkdir -p "$XT/bin" "$XT/home/.config/hypr" "$XT/sys/class/drm/card0/device" "$XT/sys/class/drm/card1/device" "$XT/proc" "$XT/sys/class/power_supply/BAT0"
+printf '#!/bin/bash\nexec "$@"\n' > "$XT/bin/sudo"
+cat > "$XT/bin/dnf" <<'STUB'
+#!/bin/bash
+echo "dnf $*" >> "$XT/calls.log"
+[ -n "${XT_DNF_FAIL:-}" ] && case "$*" in *"$XT_DNF_FAIL"*) exit 1 ;; esac
+for a in "$@"; do case "$a" in -*|install|group|multimedia|config-manager|setopt|*=*|https://*) ;; *) echo "$a" >> "$XT/installed" ;; esac; done
+case "$*" in *rpmfusion-free-release*) echo rpmfusion-free-release >> "$XT/installed"; echo rpmfusion-nonfree-release >> "$XT/installed" ;; esac
+exit 0
+STUB
+printf '#!/bin/bash\n[ "$1" = -q ] && grep -qx "$2" "$XT/installed" 2>/dev/null\n' > "$XT/bin/rpm"
+printf '#!/bin/bash\necho "flatpak $*" >> "$XT/calls.log"\nexit 0\n' > "$XT/bin/flatpak"
+chmod +x "$XT"/bin/*
+python3 - "$ROOT/install.sh" "$XT/funcs.sh" <<'PY2'
+import sys
+s = open(sys.argv[1]).read()
+a = s.index("have_pkg() {"); b = s.index("packages() {")
+c = s.index('SYSR="'); d = s.index('if [ "$DRY" = 1 ]; then')
+e = s.index("# ---- extras-begin"); f = s.index("# ---- extras-end")
+g = s.index("valid_layout() {"); h = s.index("shell_setup() {"); k = s.index("setdef() {"); l = s.index("gtk_setup() {")
+i = s.index("shell_setup() {"); j = s.index("starship_setup() {")
+pre = 'say() { :; }\nwarn() { echo "WARN: $*" >> "$XT/warn.log"; }\nfail() { echo "FAIL: $*" >> "$XT/warn.log"; }\nask() { return 0; }\nPKGS=1; YES=0; EXTRAS=""; VM=0; LAYOUT=""; VERSION_ID=44\n'
+open(sys.argv[2], "w").write(pre + s[a:b] + s[c:d] + s[e:f] + s[g:h] + s[i:j] + s[k:l])
+PY2
+xrun() { : > "$XT/calls.log"; : > "$XT/warn.log"; : > "$XT/installed"; env XT="$XT" SYS_ROOT="$XT/sys" PROC_ROOT="$XT/proc" HOME="$XT/home" XT_DNF_FAIL="${XT_DNF_FAIL:-}" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; '"$1" "$XT"; }
+echo 0x8086 > "$XT/sys/class/drm/card0/device/vendor"; echo 0x10de > "$XT/sys/class/drm/card1/device/vendor"
+xrun 'EXTRAS=telegram extras_setup'
+check "--extras telegram: ставится только Telegram из Flathub для пользователя" bash -c 'grep -q "flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo" "$0/calls.log" && grep -q "flatpak install --user -y --noninteractive flathub org.telegram.desktop" "$0/calls.log" && ! grep -q "discord\|steam\|ffmpeg" "$0/calls.log"' "$XT"
+xrun 'YES=1; extras_setup'
+check "--yes без --extras: ничего лишнего не ставится (и не подключаются сторонние репозитории)" bash -c '! grep -q "install\|remote-add" "$0/calls.log"' "$XT"
+xrun 'EXTRAS=none; extras_setup'
+check "--extras none: ничего не ставится и не спрашивается" bash -c '! grep -q "install\|remote-add" "$0/calls.log"' "$XT"
+xrun 'PKGS=0; EXTRAS=all; extras_setup'
+check "--no-packages: необязательные программы не ставятся вообще" bash -c '[ ! -s "$0/calls.log" ]' "$XT"
+xrun 'EXTRAS=all; extras_setup'
+check "--extras all: RPM Fusion подключается по ссылкам с номером Fedora" bash -c 'grep -q "rpmfusion-free-release-44.noarch.rpm" "$0/calls.log" && grep -q "rpmfusion-nonfree-release-44.noarch.rpm" "$0/calls.log"' "$XT"
+check "--extras all: кодеки (ffmpeg с заменой ffmpeg-free, группа multimedia, openh264)" bash -c 'grep -q "install -y --allowerasing ffmpeg" "$0/calls.log" && grep -q "group install -y multimedia" "$0/calls.log" && grep -qx gstreamer1-plugin-openh264 "$0/installed"' "$XT"
+check "--extras all: Telegram и Discord из Flatpak, Steam и игровые утилиты из dnf" bash -c 'grep -q "flathub org.telegram.desktop" "$0/calls.log" && grep -q "flathub com.discordapp.Discord" "$0/calls.log" && grep -qx steam "$0/installed" && grep -qx gamemode "$0/installed" && grep -qx gamescope "$0/installed" && grep -qx mangohud "$0/installed"' "$XT"
+check "Intel: ставится intel-media-driver, а драйвера NVIDIA нет нигде (ни одного вызова с nvidia)" bash -c 'grep -qx intel-media-driver "$0/installed" && ! grep -qi "nvidia\|akmod" "$0/calls.log"' "$XT"
+echo 0x1002 > "$XT/sys/class/drm/card0/device/vendor"; rm -rf "$XT/sys/class/drm/card1"
+xrun 'EXTRAS=codecs extras_setup'
+check "AMD: ставится mesa-va-drivers-freeworld" grep -q "mesa-va-drivers-freeworld" "$XT/calls.log"
+XT_DNF_FAIL=rpmfusion xrun 'EXTRAS=codecs,steam extras_setup'
+check "RPM Fusion не подключился: предупреждение, кодеки и Steam пропущены, установка не обрывается" bash -c 'grep -q "RPM Fusion не подключился" "$0/warn.log" && ! grep -q "ffmpeg" "$0/calls.log" && ! grep -qx steam "$0/installed"' "$XT"
+xrun 'rpmfusion_setup; : > "$XT/calls.log"; rpmfusion_setup'
+check "RPM Fusion: если уже подключён, второй раз не ставится" bash -c '! grep -q "rpmfusion" "$0/calls.log"' "$XT"
+printf '#!/bin/bash\nexit 1\n' > "$XT/bin/flatpak"
+xrun 'EXTRAS=telegram extras_setup'
+check "Flathub не подключился: предупреждение, без обрыва" grep -q "Flathub не подключился" "$XT/warn.log"
+printf '#!/bin/bash\necho "flatpak $*" >> "$XT/calls.log"\nexit 0\n' > "$XT/bin/flatpak"
+# железо: гибридная графика, драйвер, Secure Boot, ноутбук
+echo 0x8086 > "$XT/sys/class/drm/card0/device/vendor"; mkdir -p "$XT/sys/class/drm/card1/device"; echo 0x10de > "$XT/sys/class/drm/card1/device/vendor"
+xrun 'gpu_report'
+check "NVIDIA есть, драйвера нет: предупреждение с адресом инструкции, драйвер НЕ ставится" bash -c 'grep -q "docs/laptop.md" "$0/warn.log" && ! grep -q "install" "$0/calls.log"' "$XT"
+mkdir -p "$XT/proc/driver/nvidia"; xrun 'gpu_report'
+check "NVIDIA с загруженным драйвером: предупреждений нет" bash -c '[ ! -s "$0/warn.log" ]' "$XT"
+rmdir "$XT/proc/driver/nvidia"
+xrun 'preflight'
+check "preflight: видит ноутбук и обе видеокарты" bash -c 'env XT="$0" SYS_ROOT="$0/sys" PROC_ROOT="$0/proc" HOME="$0/home" PATH="$0/bin:/usr/bin:/bin" bash -c ". \"$0/funcs.sh\"; preflight" "$0" | grep -q "ноутбук: да.*nvidia"' "$XT" 2>/dev/null || true
+OUT=$(env XT="$XT" SYS_ROOT="$XT/sys" PROC_ROOT="$XT/proc" HOME="$XT/home" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; preflight' "$XT" 2>&1)
+check "preflight: пишет «ноутбук: да» и видеокарты intel и nvidia" bash -c 'echo "$0" | grep -q "ноутбук: да" && echo "$0" | grep -q "intel nvidia"' "$OUT"
+mkdir -p "$XT/sys/firmware/efi/efivars"; printf '\007\000\000\000\001' > "$XT/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+xrun 'secure_boot_on'; check "Secure Boot включён (по efivars)" env XT="$XT" SYS_ROOT="$XT/sys" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; secure_boot_on' "$XT"
+printf '\007\000\000\000\000' > "$XT/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+check "Secure Boot выключен (по efivars)" env XT="$XT" SYS_ROOT="$XT/sys" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; ! secure_boot_on' "$XT"
+# hypr_setup: user.lua создаётся один раз и не перезаписывается, require("user") один
+echo '-- hyprland.lua' > "$XT/home/.config/hypr/hyprland.lua"
+xrun 'YES=1; LAYOUT=us,ru; hypr_setup; echo "-- моё" >> "$HOME/.config/hypr/user.lua"; hypr_setup'
+check "hypr_setup: user.lua создан с примерами (монитор 144 Гц, тачпад)" bash -c 'grep -q "natural_scroll" "$0/home/.config/hypr/user.lua" && grep -q "1920x1080@144" "$0/home/.config/hypr/user.lua"' "$XT"
+check "hypr_setup: повторная установка не трогает user.lua" grep -qx -- "-- моё" "$XT/home/.config/hypr/user.lua"
+check "hyprland.lua: require(\"user\") ровно один, и он последний" bash -c '[ "$(grep -c "pcall(require, \"user\")" "$0/home/.config/hypr/hyprland.lua")" = 1 ] && [ "$(tail -n1 "$0/home/.config/hypr/hyprland.lua")" = "pcall(require, \"user\")" ]' "$XT"
+# .bashrc: каталоги Flatpak попадают в XDG_DATA_DIRS один раз
+mkdir -p "$XT/home/.local/share/flatpak/exports/share"
+xrun 'shell_setup'
+check ".bashrc: экспорт Flatpak добавляется в XDG_DATA_DIRS ровно один раз при повторном чтении" bash -c 'HOME="$0/home" XDG_DATA_DIRS=/usr/share bash -c ". \"\$HOME/.bashrc\"; . \"\$HOME/.bashrc\"; echo \"\$XDG_DATA_DIRS\"" | tr ":" "\n" | grep -c "flatpak/exports/share" | grep -qx 1' "$XT"
+# откат: строка user убирается
+check "uninstall.sh убирает require(\"user\")" grep -q 'pcall(require, "user")' "$ROOT/uninstall.sh"
+# prime-run
+mkdir -p "$XT/pr"; printf '#!/bin/bash\nprintf "%%s|%%s|%%s|%%s\\n" "${__NV_PRIME_RENDER_OFFLOAD:-}" "${__GLX_VENDOR_LIBRARY_NAME:-}" "${DRI_PRIME:-}" "$*"\n' > "$XT/pr/probe"; chmod +x "$XT/pr/probe"
+printf '#!/bin/sh\nexit 0\n' > "$XT/pr/nvidia-smi"; chmod +x "$XT/pr/nvidia-smi"
+check "prime-run с NVIDIA: PRIME render offload и аргументы целы" bash -c '[ "$(PATH="$0/pr:/usr/bin:/bin" bash "$1" probe "a b" c)" = "1|nvidia||a b c" ]' "$XT" "$D/local/bin/prime-run"
+check "prime-run без NVIDIA: DRI_PRIME=1" bash -c '[ "$(PATH="$0/pr2:/usr/bin:/bin" bash "$1" "$0/pr/probe" x)" = "||1|x" ] || [ -d /proc/driver/nvidia ]' "$XT" "$D/local/bin/prime-run"
+check "prime-run без команды: ошибка использования" bash -c '! bash "$0" 2>/dev/null' "$D/local/bin/prime-run"
+# rice-check: частота монитора и драйвер
+mkdir -p "$XT/rc/bin"
+cat > "$XT/rc/bin/hyprctl" <<'STUB'
+#!/bin/bash
+[ "$1" = monitors ] && echo '[{"name":"eDP-1","width":1920,"height":1080,"refreshRate":60.0,"scale":1.0,"availableModes":["1920x1080@60.00Hz","1920x1080@144.00Hz","1280x720@144.00Hz"]}]'
+exit 0
+STUB
+chmod +x "$XT/rc/bin/hyprctl"
+RC=$(env HOME="$XT/home" SYS_ROOT="$XT/sys" HYPRLAND_INSTANCE_SIGNATURE=x PATH="$XT/rc/bin:/usr/bin:/bin" bash "$D/local/bin/rice-check" 2>&1)
+check "rice-check: монитор на 60 Гц при доступных 144 — предупреждение с готовой строкой для user.lua" bash -c 'echo "$0" | grep -q "eDP-1 работает на 60 Гц, а доступно 144" && echo "$0" | grep -q "hl.monitor({ output = \"eDP-1\", mode = \"1920x1080@144\""' "$RC"
+check "rice-check: видит батарею и две видеокарты" bash -c 'echo "$0" | grep -q "ноутбук: батарея найдена" && echo "$0" | grep -q "видеокарты: intel nvidia"' "$RC"
+check "rice-check: NVIDIA без драйвера — предупреждение со ссылкой на docs/laptop.md" bash -c 'echo "$0" | grep -q "драйвер NVIDIA не загружен"' "$RC"
+# редакции Fedora: KDE не должна терять свои приложения по умолчанию
+printf '#!/bin/bash\necho "xdg-mime $*" >> "$XT/calls.log"\n' > "$XT/bin/xdg-mime"; chmod +x "$XT/bin/xdg-mime"
+mkdir -p "$XT/osr"; printf 'ID=fedora\nVARIANT_ID=kde\n' > "$XT/osr/kde"; printf 'ID=fedora\nVARIANT_ID=workstation\n' > "$XT/osr/ws"; printf 'ID=fedora\n' > "$XT/osr/none"
+hd() { env XT="$XT" OS_RELEASE_FILE="$XT/osr/$1" XDG_CURRENT_DESKTOP="${2:-}" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; host_desktop' "$XT"; }
+check "host_desktop: Fedora KDE по VARIANT_ID" bash -c '[ "$(echo "$0")" = kde ]' "$(hd kde)"
+check "host_desktop: Workstation по VARIANT_ID" bash -c '[ "$0" = gnome ]' "$(hd ws)"
+check "host_desktop: без VARIANT_ID берётся XDG_CURRENT_DESKTOP, иначе other" bash -c '[ "$0" = kde ] && [ "$1" = other ]' "$(hd none KDE)" "$(hd none)"
+xrun2() { : > "$XT/calls.log"; env XT="$XT" OS_RELEASE_FILE="$XT/osr/$1" XDG_CURRENT_DESKTOP="" SYS_ROOT="$XT/sys" HOME="$XT/home" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; say() { echo "$*"; }; '"$2" "$XT" 2>&1 </dev/null; }
+OUTK=$(xrun2 kde 'YES=1; mime_setup')
+check "KDE с --yes: программы по умолчанию не назначаются и сказано почему" bash -c 'echo "$0" | grep -q "KDE: программы по умолчанию не трогаю" && ! grep -q xdg-mime "$1/calls.log"' "$OUTK" "$XT"
+xrun2 kde 'YES=0; mime_setup' >/dev/null
+check "KDE без --yes: на вопрос без ответа (пустой ввод) ничего не назначается" bash -c '! grep -q xdg-mime "$0/calls.log"' "$XT"
+mkdir -p "$XT/fakeapps"
+OUTG=$(xrun2 ws 'YES=1; mime_setup')
+check "Workstation: приложения по умолчанию назначаются без вопроса про KDE" bash -c 'echo "$0" | grep -q "Назначаю программы по умолчанию" && ! echo "$0" | grep -q "KDE"' "$OUTG"
+# rice-check: порталы
+mkdir -p "$XT/rp/bin"; printf '#!/bin/bash\ncase "$2" in xdg-desktop-portal-hyprland|xdg-desktop-portal-kde) exit 0 ;; esac\nexit 1\n' > "$XT/rp/bin/rpm"; chmod +x "$XT/rp/bin/rpm"
+RP=$(env HOME="$XT/home" PATH="$XT/rp/bin:/usr/bin:/bin" bash "$D/local/bin/rice-check" 2>&1)
+check "rice-check: порталы KDE и Hyprland без файла выбора — предупреждение с готовым файлом" bash -c 'echo "$0" | grep -q "стоят порталы KDE и Hyprland" && echo "$0" | grep -q "default=hyprland;gtk"' "$RP"
+mkdir -p "$XT/home/.config/xdg-desktop-portal"; printf '[preferred]\ndefault=hyprland;gtk\n' > "$XT/home/.config/xdg-desktop-portal/hyprland-portals.conf"
+RP2=$(env HOME="$XT/home" PATH="$XT/rp/bin:/usr/bin:/bin" bash "$D/local/bin/rice-check" 2>&1)
+check "rice-check: с файлом выбора портала предупреждения про порталы нет" bash -c '! echo "$0" | grep -q "стоят порталы KDE и Hyprland"' "$RP2"
+rm -rf "$XT"
+check "Waybar: модуль battery в modules-right" bash -c 'jq -e ".\"modules-right\" | index(\"battery\")" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
+check "в стиле Waybar есть #battery" grep -q '#battery' "$D/config/themes/templates/waybar-style.css"
+check "docs/laptop.md существует и описывает драйвер видеокарты" bash -c 'grep -q "Драйвер видеокарты" "$0/docs/laptop.md"' "$ROOT"
+
+echo "== резервная копия: первая установка и обновление =="
+BK=$(mktemp -d)
+python3 - "$ROOT/install.sh" "$BK/funcs.sh" <<'PY3'
+import sys
+s = open(sys.argv[1]).read()
+a = s.index("backup() {"); b = s.index("have_pkg() {")
+open(sys.argv[2], "w").write('say() { :; }\nTS=T1\nSTATE_DIR="$HOME/.local/share/fedoraas"\nMANIFEST="$STATE_DIR/manifest"\n' + s[a:b])
+PY3
+bkrun() { rm -rf "$BK/h"; mkdir -p "$BK/h/.config/quickshell" "$BK/h/.local/bin"; echo own > "$BK/h/.config/quickshell/shell.qml"; [ -n "$1" ] && eval "$1"; HOME="$BK/h" bash -c '. "$0/funcs.sh"; backup' "$BK"; ls -a "$BK/h" | grep -o 'rice-[a-z]*-T1.tar.gz'; }
+R1=$(bkrun "")
+R2=$(bkrun 'mkdir -p "$BK/h/.local/share/fedoraas"; : > "$BK/h/.local/share/fedoraas/manifest"')
+R3=$(bkrun 'mkdir -p "$BK/h/.config/themes"; : > "$BK/h/.local/bin/theme"; echo gray > "$BK/h/.config/themes/current"')
+check "первая установка, у пользователя свой shell.qml: копия идёт в ~/.rice-backup-* (к ней откатывает uninstall)" test "$R1" = "rice-backup-T1.tar.gz"
+check "повторная установка по списку файлов: копия идёт в ~/.rice-update-*" test "$R2" = "rice-update-T1.tar.gz"
+check "райс старой версии (без списка, но с theme и current): тоже обновление" test "$R3" = "rice-update-T1.tar.gz"
+rm -rf "$BK"
+
 echo "== раскладка в Waybar =="
 check "hyprland/language в modules-right" bash -c 'jq -e ".\"modules-right\" | index(\"hyprland/language\")" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
 check "в стиле есть #language" grep -q '#language' "$D/config/themes/templates/waybar-style.css"
+
+echo "== остров (клик по часам) =="
+IS=$(mktemp -d)
+cat > "$IS/playerctl" <<'PC'
+#!/bin/bash
+case "$1" in
+  status) [ -f "$(dirname "$0")/noplayer" ] && exit 1; echo Playing ;;
+  metadata) [ -f "$(dirname "$0")/noplayer" ] && exit 1; printf 'Song | Remix\037Artist\n' ;;
+esac
+PC
+printf '#!/bin/bash\necho "Volume: 0.43 [MUTED]"\n' > "$IS/wpctl"
+printf '#!/bin/bash\necho true\n' > "$IS/swaync-client"
+chmod +x "$IS"/*
+ISL="$D/config/quickshell/scripts/island.sh"
+XDG_RUNTIME_DIR="$IS" PATH="$IS:$PATH" bash "$ISL" > "$IS/out1.txt"
+check "island.sh: плеер, название с « | », громкость, mute, dnd" bash -c 'grep -qx "pstatus=Playing" "$0" && grep -qx "title=Song | Remix" "$0" && grep -qx "artist=Artist" "$0" && grep -qx "vol=43" "$0" && grep -qx "muted=yes" "$0" && grep -qx "dnd=true" "$0"' "$IS/out1.txt"
+check "island.sh: лёгкий режим выключен без флага" grep -qx "lite=no" "$IS/out1.txt"
+touch "$IS/perf-lite"; touch "$IS/noplayer"
+XDG_RUNTIME_DIR="$IS" PATH="$IS:$PATH" bash "$ISL" > "$IS/out2.txt"
+check "island.sh: без плеера pstatus=none, с флагом lite=yes" bash -c 'grep -qx "pstatus=none" "$0" && grep -qx "lite=yes" "$0"' "$IS/out2.txt"
+rm -rf "$IS"
+check "часы в Waybar открывают остров по клику" bash -c 'jq -e ".clock.\"on-click\" | test(\"island toggle\")" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
+
+echo "== острова cpu и ram =="
+ST="$D/config/quickshell/scripts/stats.sh"
+SX=$(mktemp -d); mkdir -p "$SX/bin" "$SX/s2" "$SX/proc" "$SX/sys"
+# заглушка /proc: pid ppid utime stime vsize rss; «sleep» заглушки подкладывает второй замер вместо ожидания
+mkstat() { printf '%s (%s) S %s 1 1 0 -1 0 0 0 0 0 %s %s 0 0 20 0 1 0 100 %s %s 0 0\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7"; }
+for d in proc s2; do mkdir -p "$SX/$d/100" "$SX/$d/101" "$SX/$d/102" "$SX/$d/103"; done
+mkstat 100 "Web Content"  1 10 0 5000000 1000 > "$SX/proc/100/stat"; mkstat 100 "Web Content"  1 30 0 5000000 1000 > "$SX/s2/100/stat"
+mkstat 101 "Web Content"  1 20 0 5000000  500 > "$SX/proc/101/stat"; mkstat 101 "Web Content"  1 40 0 5000000  500 > "$SX/s2/101/stat"
+mkstat 102 "a (b) c"      1  5 0 5000000  200 > "$SX/proc/102/stat"; mkstat 102 "a (b) c"      1 10 0 5000000  200 > "$SX/s2/102/stat"
+mkstat 103 "kworker/0:1"  2  0 0       0 9999999 > "$SX/proc/103/stat"; mkstat 103 "kworker/0:1"  2 1000 0     0 9999999 > "$SX/s2/103/stat"
+printf 'cpu  1000 0 500 8000 0 0 0 0 0 0\ncpu0 500 0 250 4000 0 0 0 0 0 0\ncpu1 500 0 250 4000 0 0 0 0 0 0\nintr 1\n' > "$SX/proc/stat"
+printf 'cpu  1050 0 500 8150 0 0 0 0 0 0\ncpu0 550 0 250 4050 0 0 0 0 0 0\ncpu1 500 0 250 4100 0 0 0 0 0 0\nintr 2\n' > "$SX/s2/stat"
+printf 'MemTotal:       16000000 kB\nMemFree:         4000000 kB\nMemAvailable:   10000000 kB\nBuffers:          100000 kB\nCached:          5000000 kB\nSwapTotal:       4000000 kB\nSwapFree:        3000000 kB\n' > "$SX/proc/meminfo"
+printf '0.42 0.38 0.30 3/312 999\n' > "$SX/proc/loadavg"
+printf 'processor\t: 0\nmodel name\t: Intel(R) Core(TM) i7-8550U CPU @ 1.80GHz\ncpu MHz\t\t: 2000.000\nprocessor\t: 1\nmodel name\t: Intel(R) Core(TM) i7-8550U CPU @ 1.80GHz\ncpu MHz\t\t: 3000.000\n' > "$SX/proc/cpuinfo"
+mkdir -p "$SX/sys/class/hwmon/hwmon0" "$SX/sys/devices/system/cpu/cpu0/cpufreq" "$SX/sys/devices/system/cpu/cpu1/cpufreq"
+echo coretemp > "$SX/sys/class/hwmon/hwmon0/name"; echo 47000 > "$SX/sys/class/hwmon/hwmon0/temp1_input"
+echo 3000000 > "$SX/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"; echo 1000000 > "$SX/sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq"
+echo 4000000 > "$SX/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq"; echo 4000000 > "$SX/sys/devices/system/cpu/cpu1/cpufreq/cpuinfo_max_freq"
+cat > "$SX/bin/sleep" <<STUB
+#!/bin/sh
+cp -r "$SX/s2/." "$SX/proc/"
+STUB
+chmod +x "$SX/bin/sleep"
+cp -r "$SX/proc" "$SX/proc1"                                 # исходное состояние: «sleep» меняет proc
+stats() { STATS_PROC="$SX/proc" STATS_SYS="${SYS:-$SX/sys}" PATH="$SX/bin:$PATH" bash "$ST" "$@"; }
+reset() { rm -rf "$SX/proc"; cp -r "$SX/proc1" "$SX/proc"; }
+reset; stats cpu > "$SX/cpu.txt" 2>"$SX/cpu.err"
+check "stats.sh cpu: общая загрузка 25 %, потоки 50 и 0" bash -c 'grep -qx "mode=cpu" "$0" && grep -qx "cpu=25" "$0" && grep -qx "cores=2" "$0" && grep -qx "percore=50,0" "$0"' "$SX/cpu.txt"
+check "stats.sh cpu: топ по именам (два «Web Content» складываются), имя со скобками цело" bash -c 'grep -qxF $'"'"'tc1=Web Content\037''20.0'"'"' "$0" && grep -qxF $'"'"'tc2=a (b) c\037''2.5'"'"' "$0" && ! grep -q "^tc3=" "$0"' "$SX/cpu.txt"
+check "stats.sh cpu: потоки ядра (виртуальная память 0) в топ не попадают" bash -c '! grep -q kworker "$0"' "$SX/cpu.txt"
+check "stats.sh cpu: нагрузка, процессы (без самого скрипта), модель" bash -c 'grep -qx "load=0.42 0.38 0.30" "$0" && grep -qx "running=2" "$0" && grep -qx "procs=312" "$0" && grep -qx "model=Intel Core i7-8550U" "$0"' "$SX/cpu.txt"
+check "stats.sh cpu: частота из cpufreq (среднее), максимум, температура из hwmon" bash -c 'grep -qx "freq=2000" "$0" && grep -qx "fmax=4000" "$0" && grep -qx "temp=47" "$0"' "$SX/cpu.txt"
+check "stats.sh cpu: ни одной ошибки в stderr" bash -c '[ ! -s "$0" ]' "$SX/cpu.err"
+mkdir -p "$SX/nosys"; reset; SYS="$SX/nosys" stats cpu > "$SX/cpu2.txt" 2>/dev/null
+check "stats.sh cpu: без cpufreq частота из cpuinfo (виртуалка), датчика нет — temp=0" bash -c 'grep -qx "freq=2500" "$0" && grep -qx "fmax=0" "$0" && grep -qx "temp=0" "$0"' "$SX/cpu2.txt"
+mkdir -p "$SX/zsys/class/thermal/thermal_zone0" "$SX/zsys/class/thermal/thermal_zone1"
+echo acpitz > "$SX/zsys/class/thermal/thermal_zone0/type"; echo 99000 > "$SX/zsys/class/thermal/thermal_zone0/temp"
+echo x86_pkg_temp > "$SX/zsys/class/thermal/thermal_zone1/type"; echo 55000 > "$SX/zsys/class/thermal/thermal_zone1/temp"
+reset; SYS="$SX/zsys" stats cpu 2>/dev/null | grep -qx "temp=55" && ok "stats.sh cpu: тепловая зона процессора важнее самой горячей" || bad "stats.sh cpu: тепловая зона процессора важнее самой горячей"
+rm -rf "$SX/zsys/class/thermal/thermal_zone1"
+reset; SYS="$SX/zsys" stats cpu 2>/dev/null | grep -qx "temp=55" && bad "stats.sh cpu: без подходящей зоны берётся самая горячая" || { reset; SYS="$SX/zsys" stats cpu 2>/dev/null | grep -qx "temp=99" && ok "stats.sh cpu: без подходящей зоны берётся самая горячая" || bad "stats.sh cpu: без подходящей зоны берётся самая горячая"; }
+reset; stats ram > "$SX/ram.txt" 2>"$SX/ram.err"
+PGS=$(getconf PAGESIZE 2>/dev/null || echo 4096)
+check "stats.sh ram: память и swap в килобайтах" bash -c 'grep -qx "mode=ram" "$0" && grep -qx "memtotal=16000000" "$0" && grep -qx "memfree=4000000" "$0" && grep -qx "memavail=10000000" "$0" && grep -qx "swaptotal=4000000" "$0" && grep -qx "swapfree=3000000" "$0"' "$SX/ram.txt"
+check "stats.sh ram: топ по резидентной памяти, потоки ядра не мешают" bash -c 'grep -qxF $'"'"'tm1=Web Content\037'"'"'"$1" "$0" && grep -qxF $'"'"'tm2=a (b) c\037'"'"'"$2" "$0" && ! grep -q kworker "$0"' "$SX/ram.txt" "$((1500 * PGS / 1024))" "$((200 * PGS / 1024))"
+check "stats.sh ram: ни одной ошибки в stderr" bash -c '[ ! -s "$0" ]' "$SX/ram.err"
+check "stats.sh: неизвестный режим даёт ошибку" bash -c '! bash "$0" bogus' "$ST"
+reset; STATS_PROC="$SX/nothing" STATS_SYS="$SX/nosys" PATH="$SX/bin:$PATH" bash "$ST" cpu </dev/null >"$SX/cpu3.txt" 2>/dev/null
+check "stats.sh cpu: пустой /proc не вешает скрипт и не роняет его" grep -qx "cpu=0" "$SX/cpu3.txt"
+# настоящий /proc этой машины: скрипт отвечает и числа правдоподобны
+STATS_SLEEP=0.2 bash "$ST" cpu > "$SX/real.txt" 2>/dev/null
+check "stats.sh cpu на настоящем /proc: загрузка 0..100 и есть ядра" bash -c 'c=$(sed -n "s/^cpu=//p" "$0"); n=$(sed -n "s/^cores=//p" "$0"); [ "$c" -ge 0 ] && [ "$c" -le 100 ] && [ "$n" -ge 1 ]' "$SX/real.txt"
+bash "$ST" ram > "$SX/real2.txt" 2>/dev/null
+check "stats.sh ram на настоящем /proc: память положительна, топ не пуст" bash -c 'm=$(sed -n "s/^memtotal=//p" "$0"); [ "$m" -gt 0 ] && grep -q "^tm1=" "$0"' "$SX/real2.txt"
+rm -rf "$SX"
+check "в Waybar cpu и ram открывают острова" bash -c 'jq -e ".cpu.\"on-click\" | test(\"island cpu\")" "$0" >/dev/null && jq -e ".memory.\"on-click\" | test(\"island ram\")" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
+check "в стиле Waybar у кликабельных модулей есть наведение" bash -c 'grep -q "#cpu:hover" "$0" && grep -q "#memory:hover" "$0" && grep -q "#clock:hover" "$0"' "$D/config/themes/templates/waybar-style.css"
+for kk in "1 clock" "2 cpu" "3 ram"; do
+  set -- $kk
+  check "SUPER+CTRL+$1 открывает остров $2" grep -qF "hl.bind(mod .. \" + CTRL + $1\", hl.dsp.exec_cmd(\"quickshell ipc call island $2\"))" "$D/config/hypr/monochrome.lua"
+  check "шпаргалка знает SUPER + CTRL + $1" bash -c 'jq -e "[.[].items[].keys] | index(\"SUPER + CTRL + $0\")" "$1" >/dev/null' "$1" "$D/config/quickshell/keybinds.json"
+done
+check "в monochrome.lua нет повторяющихся привязок" bash -c '[ -z "$(grep -ho "^hl\.bind([^,]*" "$0" | sort | uniq -d)" ]' "$D/config/hypr/monochrome.lua"
+check "IPC острова: есть toggle, clock, cpu, ram, dismiss и нет имён show, call, prop" bash -c 'for f in toggle clock cpu ram dismiss; do grep -q "function $f(): void" "$0/Island.qml" || exit 1; done; ! grep -qE "function (show|call|prop)\(" "$0/Island.qml"' "$D/config/quickshell"
+check "Island.qml вызывает stats.sh с режимами cpu и ram" bash -c 'grep -q "stats.sh\", \"cpu\"" "$0/Island.qml" && grep -q "stats.sh\", \"ram\"" "$0/Island.qml"' "$D/config/quickshell"
+check "QML: скобки, qmldir, имена свойств (tests/qmlcheck.py)" python3 "$ROOT/tests/qmlcheck.py"
+if command -v node >/dev/null 2>&1; then
+  check "логика островов: разбор данных, история, память, форматы" node "$ROOT/tests/island_stats/logic.js"
+else echo " [skip] node не установлен"; fi
+
+echo "== игровой режим, скретчпады, микшер, видеокарта =="
+GT=$(mktemp -d); mkdir -p "$GT/bin" "$GT/home/.local/bin" "$GT/home/.config/quickshell/scripts" "$GT/run" "$GT/sys"
+cp "$D/config/quickshell/scripts/power.sh" "$GT/home/.config/quickshell/scripts/"
+cat > "$GT/bin/hyprctl" <<'STUB'
+#!/bin/bash
+echo "hyprctl $*" >> "$GT_LOG"
+case "$1" in
+  clients) cat "$GT_CLIENTS" ;;
+  activewindow) cat "$GT_ACTIVE" ;;
+  getoption) echo "int: 0" ;;
+  version) echo v ;;
+esac
+STUB
+printf '#!/bin/bash\necho "swaync $*" >> "$GT_LOG"; [ "$1" = -D ] && echo false; exit 0\n' > "$GT/bin/swaync-client"
+printf '#!/bin/bash\necho "ppd $*" >> "$GT_LOG"; [ "$1" = get ] && echo balanced; exit 0\n' > "$GT/bin/powerprofilesctl"
+printf '#!/bin/bash\necho "inhibit $*" >> "$GT_LOG"; exec sleep 20\n' > "$GT/bin/systemd-inhibit"
+printf '#!/bin/bash\necho "perf $*" >> "$GT_LOG"\n' > "$GT/home/.local/bin/perf"
+chmod +x "$GT"/bin/* "$GT/home/.local/bin/perf"
+gt() { GT_LOG="$GT/log" GT_CLIENTS="$GT/clients.json" GT_ACTIVE="$GT/active.json" HOME="$GT/home" XDG_CONFIG_HOME="$GT/home/.config" XDG_RUNTIME_DIR="$GT/run" PATH="$GT/bin:$PATH" "$@"; }
+echo '[{"class": "firefox"}]' > "$GT/clients.json"
+GAME="$D/local/bin/game"
+check "game: сначала выключен" test "$(gt bash "$GAME" status)" = off
+gt bash "$GAME" on
+check "game on: режим включён вручную" test "$(gt bash "$GAME" status)" = "on manual"
+check "game on: лёгкий режим, не беспокоить, профиль performance, VRR только для полного экрана, запрет засыпания" bash -c 'grep -q "^perf lite" "$0" && grep -q "^swaync -dn" "$0" && grep -q "^ppd set performance" "$0" && grep -qF "misc = { vrr = 2 }" "$0" && grep -q "^inhibit --what=idle" "$0"' "$GT/log"
+gt bash "$GAME" waybar > "$GT/wb-on.txt"
+check "game waybar: в режиме показывает «game»" grep -q '"text":"game"' "$GT/wb-on.txt"
+: > "$GT/log"; gt bash "$GAME" off
+check "game off: игра отключена, в Waybar модуль пустой" bash -c 'test "$(HOME="$0/home" XDG_RUNTIME_DIR="$0/run" PATH="$0/bin:$PATH" bash "$1" status)" = off && HOME="$0/home" XDG_RUNTIME_DIR="$0/run" PATH="$0/bin:$PATH" bash "$1" waybar | grep -q "\"text\":\"\""' "$GT" "$GAME"
+check "game off: всё возвращено (perf full, dnd выкл., профиль balanced, VRR 0), запрет засыпания снят" bash -c 'grep -q "^perf full" "$0" && grep -q "^swaync -df" "$0" && grep -q "^ppd set balanced" "$0" && grep -qF "misc = { vrr = 0 }" "$0" && ! pgrep -f "sleep 2[0]" >/dev/null' "$GT/log"
+# если лёгкий режим и «не беспокоить» были включены до игры, после игры они остаются
+touch "$GT/run/perf-lite"; printf '#!/bin/bash\necho "swaync $*" >> "$GT_LOG"; [ "$1" = -D ] && echo true; exit 0\n' > "$GT/bin/swaync-client"
+: > "$GT/log"; gt bash "$GAME" on; gt bash "$GAME" off
+check "game: лёгкий режим и «не беспокоить» были включены до игры — не выключаются" bash -c '! grep -q "^perf full" "$0" && ! grep -q "^swaync -df" "$0" && ! grep -q "^perf lite" "$0"' "$GT/log"
+rm -f "$GT/run/perf-lite"; printf '#!/bin/bash\necho "swaync $*" >> "$GT_LOG"; [ "$1" = -D ] && echo false; exit 0\n' > "$GT/bin/swaync-client"
+# демон: сам включает режим, пока открыта игра, и сам выключает
+echo '[{"class": "steam_app_730"},{"class": "firefox"}]' > "$GT/clients.json"
+gkill() { pkill -f "bash $GAME daemon" 2>/dev/null; pkill -f "sleep 2[0]" 2>/dev/null; sleep 0.3; }
+gt bash "$GAME" daemon >/dev/null 2>&1 &
+sleep 1.2
+check "демон: открыта игра Steam, режим включился сам (auto)" test "$(gt bash "$GAME" status)" = "on auto"
+echo '[{"class": "firefox"}]' > "$GT/clients.json"; sleep 3.8
+check "демон: игра закрыта, режим auto выключился сам" test "$(gt bash "$GAME" status)" = off
+echo '[{"class": "steam_app_1"}]' > "$GT/clients.json"; sleep 3.8
+gt bash "$GAME" off; sleep 3.8
+check "демон: выключили руками при открытой игре — сам обратно не включает" test "$(gt bash "$GAME" status)" = off
+echo '[{"class": "gamescope"}]' > "$GT/clients.json"; gt bash "$GAME" on; echo '[]' > "$GT/clients.json"; sleep 3.8
+check "демон: режим, включённый руками, при закрытии игры не гаснет" test "$(gt bash "$GAME" status)" = "on manual"
+gt bash "$GAME" off
+gkill
+mkdir -p "$GT/home/.config/fedoraas"; echo 'my_game_bin' > "$GT/home/.config/fedoraas/game-classes"
+echo '[{"class": "my_game_bin"}]' > "$GT/clients.json"
+gt bash "$GAME" daemon >/dev/null 2>&1 &
+sleep 1.2
+check "демон: свой класс из ~/.config/fedoraas/game-classes тоже считается игрой" test "$(gt bash "$GAME" status)" = "on auto"
+gkill; gt bash "$GAME" off; gkill
+: > "$GT/log"; gt bash "$GAME" tearing on >/dev/null
+check "game tearing on: разрешает тирринг; off убирает" bash -c 'grep -qF "allow_tearing = true" "$0"' "$GT/log"
+gt bash "$GAME" tearing off >/dev/null; rm -f "$GT/run/game-tearing"
+# скретчпады
+SCR="$D/local/bin/scratch"
+: > "$GT/log"; echo '[{"class": "org.telegram.desktop"}]' > "$GT/clients.json"; gt bash "$SCR" tg
+check "scratch tg: окно есть — переключает скрытый стол tg" grep -qF 'hl.dsp.workspace.toggle_special("tg")' "$GT/log"
+: > "$GT/log"; echo '[{"class": "discord"}]' > "$GT/clients.json"; gt bash "$SCR" dc
+check "scratch dc: окно есть — переключает скрытый стол dc" grep -qF 'hl.dsp.workspace.toggle_special("dc")' "$GT/log"
+: > "$GT/log"; echo '{"address": "0x1", "floating": false, "pinned": false}' > "$GT/active.json"; gt bash "$SCR" pin
+check "scratch pin: плавающим и закреплённым" bash -c 'grep -qF "float({ action = \"enable\" })" "$0" && grep -qF "pin({ action = \"enable\" })" "$0"' "$GT/log"
+: > "$GT/log"; echo '{"address": "0x1", "floating": true, "pinned": true}' > "$GT/active.json"; gt bash "$SCR" pin
+check "scratch pin: закреплённое открепляется" grep -qF 'pin({ action = "disable" })' "$GT/log"
+check "scratch: неизвестная команда даёт ошибку" bash -c '! bash "$0" bogus 2>/dev/null' "$SCR"
+# микшер
+cat > "$GT/bin/pactl" <<'STUB'
+#!/bin/bash
+echo "pactl $*" >> "$GT_LOG"
+if [ "$1 $2" = "list sink-inputs" ]; then cat <<'X'
+Sink Input #52
+	Corked: no
+	Mute: no
+	Volume: front-left: 41287 /  63% / -12.04 dB,   front-right: 41287 /  63% / -12.04 dB
+	Properties:
+		media.name = "Playback"
+		application.name = "Firefox"
+		application.process.binary = "firefox"
+Sink Input #60
+	Corked: no
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB
+	Properties:
+		application.name = "WEBRTC VoiceEngine"
+		application.process.binary = "Discord"
+Sink Input #61
+	Corked: yes
+	Mute: no
+	Volume: front-left: 65536 / 100% / 0.00 dB
+	Properties:
+		application.name = "paused"
+Sink Input #70
+	Corked: no
+	Mute: yes
+	Volume: front-left: 32768 /  50% / 0.00 dB
+	Properties:
+		application.name = "hl2_linux"
+X
+fi
+STUB
+printf '#!/bin/bash\ncase "$1 $2" in "get-volume @DEFAULT_AUDIO_SINK@") echo "Volume: 0.43";; "get-volume @DEFAULT_AUDIO_SOURCE@") echo "Volume: 1.00 [MUTED]";; esac\n' > "$GT/bin/wpctl"
+chmod +x "$GT/bin/pactl" "$GT/bin/wpctl"
+MX="$D/config/quickshell/scripts/mixer.sh"
+gt bash "$MX" state > "$GT/mix.txt" 2>"$GT/mix.err"
+check "mixer.sh state: громкость, микрофон выключен, приглушения нет" bash -c 'grep -qx "mode=mixer" "$0" && grep -qx "vol=43" "$0" && grep -qx "muted=no" "$0" && grep -qx "mic=muted" "$0" && grep -qx "duck=no" "$0"' "$GT/mix.txt"
+check "mixer.sh state: приложения (без остановленных), имя Discord берётся из бинарника, чат помечен" bash -c 'grep -qxF $'"'"'app1=52\037Firefox\03763\0370\0370'"'"' "$0" && grep -qxF $'"'"'app2=60\037Discord\037100\0370\0371'"'"' "$0" && grep -qxF $'"'"'app3=70\037hl2_linux\03750\0371\0370'"'"' "$0" && grep -qx "apps=3" "$0" && ! grep -q paused "$0"' "$GT/mix.txt"
+check "mixer.sh state: ни одной ошибки в stderr" bash -c '[ ! -s "$0" ]' "$GT/mix.err"
+: > "$GT/log"; gt bash "$MX" duck
+check "mixer.sh duck: Firefox до 25 %, Discord (чат) и заглушённая игра не тронуты" bash -c 'grep -qx "pactl set-sink-input-volume 52 25%" "$0" && ! grep -q "set-sink-input-volume 60" "$0" && ! grep -q "set-sink-input-volume 70" "$0"' "$GT/log"
+check "mixer.sh state: после приглушения duck=yes" bash -c 'HOME="$0/home" XDG_RUNTIME_DIR="$0/run" PATH="$0/bin:$PATH" GT_LOG="$0/log" bash "$1" state | grep -qx "duck=yes"' "$GT" "$MX"
+: > "$GT/log"; gt bash "$MX" duck
+check "mixer.sh duck повторно: Firefox обратно на 63 %" grep -qx "pactl set-sink-input-volume 52 63%" "$GT/log"
+: > "$GT/log"; gt bash "$MX" vol 52 80; gt bash "$MX" mute 52
+check "mixer.sh vol и mute идут в pactl" bash -c 'grep -qx "pactl set-sink-input-volume 52 80%" "$0" && grep -qx "pactl set-sink-input-mute 52 toggle" "$0"' "$GT/log"
+check "mixer.sh: вредные аргументы (не число) отклоняются" bash -c '! bash "$0" vol "52;rm" 5 2>/dev/null && ! bash "$0" vol 52 "x" 2>/dev/null && ! bash "$0" mute "a b" 2>/dev/null' "$MX"
+# видеокарта
+mkdir -p "$GT/sys/class/drm/card0/device" "$GT/sys/class/drm/card1/device/power" "$GT/sys/class/drm/card0-eDP-1"
+echo 0x8086 > "$GT/sys/class/drm/card0/device/vendor"; echo 0x10de > "$GT/sys/class/drm/card1/device/vendor"; echo active > "$GT/sys/class/drm/card1/device/power/runtime_status"
+printf '#!/bin/sh\ntouch "%s/smi-called"\necho "NVIDIA GeForce RTX 4060 8GB Laptop GPU, 37, 52, 1234, 6144, 41.20, 1500"\n' "$GT" > "$GT/bin/nvidia-smi"; chmod +x "$GT/bin/nvidia-smi"
+STS="$D/config/quickshell/scripts/stats.sh"
+gts() { STATS_SYS="$GT/sys" PATH="$GT/bin:$PATH" XDG_RUNTIME_DIR="$GT/run" bash "$STS" gpu; }
+gts > "$GT/gpu.txt" 2>"$GT/gpu.err"
+check "stats.sh gpu: NVIDIA через nvidia-smi, гибридная графика, разъёмы eDP не считаются картой" bash -c 'grep -qx "mode=gpu" "$0" && grep -qx "gpu_vendor=nvidia" "$0" && grep -qx "gpu_hybrid=1" "$0" && grep -qx "gpu_name=RTX 4060 8GB" "$0" && grep -qx "gpu=37" "$0" && grep -qx "gtemp=52" "$0" && grep -qx "vram_used=1234" "$0" && grep -qx "vram_total=6144" "$0" && grep -qx "gpower=41" "$0" && grep -qx "gclock=1500" "$0" && grep -qx "gpu_state=active" "$0"' "$GT/gpu.txt"
+check "stats.sh gpu: ни одной ошибки в stderr" bash -c '[ ! -s "$0" ]' "$GT/gpu.err"
+rm -f "$GT/smi-called"; echo suspended > "$GT/sys/class/drm/card1/device/power/runtime_status"; gts > "$GT/gpu2.txt" 2>/dev/null
+check "stats.sh gpu: карта спит — nvidia-smi не вызывается (не будим ради цифр), состояние asleep" bash -c 'grep -qx "gpu_state=asleep" "$0" && [ ! -e "$1/smi-called" ]' "$GT/gpu2.txt" "$GT"
+mkdir -p "$GT/amd/class/drm/card0/device/hwmon/hwmon3"
+echo 0x1002 > "$GT/amd/class/drm/card0/device/vendor"; echo 55 > "$GT/amd/class/drm/card0/device/gpu_busy_percent"
+echo 2147483648 > "$GT/amd/class/drm/card0/device/mem_info_vram_used"; echo 8589934592 > "$GT/amd/class/drm/card0/device/mem_info_vram_total"
+echo 66000 > "$GT/amd/class/drm/card0/device/hwmon/hwmon3/temp1_input"; echo 120000000 > "$GT/amd/class/drm/card0/device/hwmon/hwmon3/power1_average"; echo 2100000000 > "$GT/amd/class/drm/card0/device/hwmon/hwmon3/freq1_input"
+STATS_SYS="$GT/amd" bash "$STS" gpu > "$GT/gpu3.txt" 2>/dev/null
+check "stats.sh gpu: AMD из sysfs (загрузка, видеопамять в МиБ, температура, мощность, частота)" bash -c 'grep -qx "gpu_vendor=amd" "$0" && grep -qx "gpu_hybrid=0" "$0" && grep -qx "gpu=55" "$0" && grep -qx "vram_used=2048" "$0" && grep -qx "vram_total=8192" "$0" && grep -qx "gtemp=66" "$0" && grep -qx "gpower=120" "$0" && grep -qx "gclock=2100" "$0"' "$GT/gpu3.txt"
+STATS_SYS="$GT/nothing" bash "$STS" gpu > "$GT/gpu4.txt" 2>/dev/null
+check "stats.sh gpu: видеокарт нет (виртуалка) — gpu_vendor=none, gpu_state=nodata" bash -c 'grep -qx "gpu_vendor=none" "$0" && grep -qx "gpu_state=nodata" "$0"' "$GT/gpu4.txt"
+mkdir -p "$GT/run/game-mode"; echo auto > "$GT/run/game-mode/mode"
+check "stats.sh gpu: отдаёт состояние игрового режима" bash -c 'STATS_SYS="$1/nothing" XDG_RUNTIME_DIR="$1/run" bash "$0" gpu | grep -qx "game=auto"' "$STS" "$GT"
+gkill; rm -rf "$GT"
+# привязки, правила, шпаргалка, Waybar
+ML="$D/config/hypr/monochrome.lua"
+for kk in 'mod .. " + G"|game toggle' 'mod .. " + T"|scratch tg' 'mod .. " + Y"|scratch dc' 'mod .. " + CTRL + P"|scratch pin' '"XF86AudioMicMute"|mixer .. "mic"' 'mod .. " + SHIFT + F4"|mixer .. "mic"' 'mod .. " + SHIFT + D"|mixer .. "duck"' 'mod .. " + CTRL + 4"|island game' 'mod .. " + Tab"|focus({ last = true })'; do
+  check "monochrome.lua: ${kk%%|*} → ${kk##*|}" bash -c 'grep -F "hl.bind(" "$0" | grep -F "$1" | grep -qF "$2"' "$ML" "${kk%%|*}" "${kk##*|}"
+done
+check "monochrome.lua: рискованные вызовы обёрнуты в pcall (ошибка в одном не ломает весь конфиг)" bash -c 'grep -q "pcall(fn)" "$0" && grep -q "safe(\"focus last\"" "$0" && grep -q "local function wrule" "$0"' "$ML"
+check "monochrome.lua: правила окон для игр и скретчпадов" bash -c 'for k in game-opaque game-idle game-immediate "special:tg" "special:dc"; do grep -qF "$k" "$0" || exit 1; done' "$ML"
+for kk in "SUPER + G" "SUPER + Tab" "SUPER + T" "SUPER + Y" "SUPER + CTRL + P" "SUPER + SHIFT + D" "SUPER + CTRL + 4"; do
+  check "шпаргалка знает $kk" bash -c 'jq -e --arg k "$0" "[.[].items[].keys] | index(\$k)" "$1" >/dev/null' "$kk" "$D/config/quickshell/keybinds.json"
+done
+check "Waybar: модуль custom/game с сигналом 9 открывает игровой остров" bash -c 'jq -e ".\"custom/game\".signal == 9 and (.\"custom/game\".\"on-click\" | test(\"island game\")) and (.\"modules-right\" | index(\"custom/game\"))" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
+check "Island.qml: IPC game() и процессы stats.sh gpu и mixer.sh state" bash -c 'grep -q "function game(): void" "$0/Island.qml" && grep -q "stats.sh\", \"gpu\"" "$0/Island.qml" && grep -q "mixer.sh\", \"state\"" "$0/Island.qml"' "$D/config/quickshell"
+check "rice знает службу gamed" bash -c 'grep -q "gamed)" "$0" && grep -q "gamed" "$1"' "$D/local/bin/rice" "$D/local/bin/rice-check"
+check "theme после reload вызывает game reapply" grep -q 'game" reapply' "$D/local/bin/theme"
+
+echo "== режим отрисовки оболочки (rice render) =="
+RH=$(mktemp -d); mkdir -p "$RH/.config/themes"; mkdir -p "$RH/bin"
+python3 - "$D/local/bin/rice" "$RH/funcs.sh" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+a = s.index("render_mode() {"); b = s.index("# корректно останавливает надзор")
+open(sys.argv[2], "w").write(s[a:b])
+PY
+printf '#!/bin/sh\n[ -f "$VMFLAG" ]\n' > "$RH/bin/systemd-detect-virt"; chmod +x "$RH/bin/systemd-detect-virt"
+rmode() { HOME="$RH" PATH="$RH/bin:$PATH" VMFLAG="$RH/vm" bash -c '. "$0/funcs.sh"; render_mode' "$RH"; }
+rm -f "$RH/vm" "$RH/.config/themes/render" "$RH/.config/themes/animated-wall"
+check "не виртуалка: обычный рендер" test "$(rmode)" = auto
+: > "$RH/vm"
+check "виртуалка без видео-обоев: программный рендер" test "$(rmode)" = software
+echo "/x/ролик.gif" > "$RH/.config/themes/animated-wall"
+check "виртуалка с GIF-обоями: программный рендер (GIF на нём играет)" test "$(rmode)" = software
+echo "/x/ролик.webm" > "$RH/.config/themes/animated-wall"
+check "виртуалка с видео-обоями: обычный рендер, иначе видео не играет" test "$(rmode)" = auto
+echo software > "$RH/.config/themes/render"
+check "явный выбор в файле render важнее автоматики" test "$(rmode)" = software
+rm -rf "$RH"
+
+echo "== скрытые окна (winhide) =="
+WSTUB=$(mktemp -d)
+cat > "$WSTUB/hyprctl" <<'HCTL'
+#!/bin/bash
+# заглушка: активное окно и мониторы берутся из файлов, вызовы dispatch пишутся в журнал
+d=$(dirname "$0")
+case "$1" in
+  activewindow) cat "$d/win.json" ;;
+  monitors) cat "$d/mon.json" ;;
+  dispatch) echo "$2" >> "$d/dispatch.log" ;;
+esac
+HCTL
+chmod +x "$WSTUB/hyprctl"
+WH="$D/local/bin/winhide"
+echo '[{"focused": true, "activeWorkspace": {"id": 3, "name": "3"}, "specialWorkspace": {"id": -98, "name": "special:magic"}}]' > "$WSTUB/mon.json"
+echo '{"address": "0xabc", "workspace": {"id": 2, "name": "2"}}' > "$WSTUB/win.json"; : > "$WSTUB/dispatch.log"
+PATH="$WSTUB:$PATH" bash "$WH"
+check "winhide: обычное окно прячется в special:magic" grep -qF 'workspace = "special:magic"' "$WSTUB/dispatch.log"
+echo '{"address": "0xabc", "workspace": {"id": -98, "name": "special:magic"}}' > "$WSTUB/win.json"; : > "$WSTUB/dispatch.log"
+PATH="$WSTUB:$PATH" bash "$WH"
+check "winhide: спрятанное окно возвращается на текущий рабочий стол (3)" grep -qF 'workspace = 3 })' "$WSTUB/dispatch.log"
+check "winhide: после возврата скрытый рабочий стол закрывается" grep -qF 'toggle_special("magic")' "$WSTUB/dispatch.log"
+echo '[{"focused": true, "activeWorkspace": {"id": 3, "name": "3"}, "specialWorkspace": {"id": 0, "name": ""}}]' > "$WSTUB/mon.json"; : > "$WSTUB/dispatch.log"
+PATH="$WSTUB:$PATH" bash "$WH"
+check "winhide: если скрытый стол не открыт, лишнего переключения нет" bash -c '! grep -qF toggle_special "$0"' "$WSTUB/dispatch.log"
+echo '{}' > "$WSTUB/win.json"; : > "$WSTUB/dispatch.log"
+PATH="$WSTUB:$PATH" bash "$WH"
+check "winhide: без активного окна ничего не делает" bash -c '[ ! -s "$0" ]' "$WSTUB/dispatch.log"
+rm -rf "$WSTUB"
+check "monochrome.lua: стандартный SUPER+SHIFT+S снимается до своей привязки" bash -c 'u=$(grep -nF "hl.unbind(mod .. \" + SHIFT + S\")" "$0" | head -1 | cut -d: -f1); b=$(grep -nF "hl.bind(mod .. \" + SHIFT + S\"" "$0" | head -1 | cut -d: -f1); [ -n "$u" ] && [ -n "$b" ] && [ "$u" -lt "$b" ]' "$D/config/hypr/monochrome.lua"
 
 echo "== шейдера и автоблокировки в райсе нет =="
 check "слово shader нигде в dotfiles не встречается" bash -c '! grep -rIli "shader" "$0/dotfiles"' "$ROOT"
@@ -130,9 +722,19 @@ check "supervise не сдаётся после падений" bash -c '
   supervise testfail false >/dev/null 2>&1 &
   sp=$!
   sleep 8
-  if kill -0 "$sp" 2>/dev/null; then r=0; else r=1; fi
-  kill -KILL "$sp" 2>/dev/null
-  exit $r'
+  if kill -0 "$sp" 2>/dev/null; then exit 0; else exit 1; fi' 
+check "supervise по TERM быстро выходит и не оставляет паузу sleep" bash -c '
+  supervise testterm false >/dev/null 2>&1 &
+  sp=$!
+  sleep 8
+  nap=$(pgrep -P "$sp" sleep | head -1)
+  kill -TERM "$sp"
+  for _ in 1 2 3 4 5 6; do kill -0 "$sp" 2>/dev/null || break; sleep 0.5; done
+  kill -0 "$sp" 2>/dev/null && { kill -KILL "$sp"; exit 1; }
+  [ -n "$nap" ] || exit 1
+  kill -0 "$nap" 2>/dev/null && exit 1
+  exit 0'
+pkill -f "supervise testfail" 2>/dev/null; pkill -f "supervise testterm" 2>/dev/null
 
 echo "== калькулятор лаунчера (без eval) =="
 if command -v node >/dev/null 2>&1; then

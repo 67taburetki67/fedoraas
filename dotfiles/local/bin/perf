@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 F="${XDG_RUNTIME_DIR:-/tmp}/perf-lite"
-lite() { hyprctl eval "hl.config({ decoration = { blur = { enabled = false }, shadow = { enabled = false } }, animations = { enabled = false } })" >/dev/null; touch "$F"; }
-full() { hyprctl eval "hl.config({ decoration = { blur = { enabled = true }, shadow = { enabled = true } }, animations = { enabled = true } })" >/dev/null; rm -f "$F"; }
+# анимированные обои ставим на паузу в лёгком режиме (если оболочка запущена)
+wall() { command -v quickshell >/dev/null 2>&1 && timeout 2 quickshell ipc call wall "$1" >/dev/null 2>&1; return 0; }
+lite() { hyprctl eval "hl.config({ decoration = { blur = { enabled = false }, shadow = { enabled = false } }, animations = { enabled = false } })" >/dev/null; touch "$F"; wall pause; }
+full() { hyprctl eval "hl.config({ decoration = { blur = { enabled = true }, shadow = { enabled = true } }, animations = { enabled = true } })" >/dev/null; rm -f "$F"; wall resume; }
 case "$1" in
   lite) lite ;; full) full ;;
   reapply) [ -e "$F" ] && lite ;;   # после hyprctl reload: лёгкий режим сбрасывается, а флаг остаётся

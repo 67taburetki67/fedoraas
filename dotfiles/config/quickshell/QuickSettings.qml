@@ -21,6 +21,8 @@ Scope {
   property string profile: "none"
   property bool airplane: false
   property bool dndOn: false
+  property bool isVm: false
+  property bool hasLock: false
   property int wsig: 0
   property string wrate: ""
   property real rxb: 0
@@ -194,6 +196,8 @@ Scope {
         qk.profile = m.profile || "none";
         qk.airplane = m.airplane === "yes";
         qk.dndOn = m.dnd === "true";
+        qk.isVm = m.vm === "yes";
+        qk.hasLock = m.haslock === "yes";
         qk.wsig = parseInt(m.wsig) || 0;
         qk.wrate = m.wrate || "";
         const now = Date.now();
@@ -763,8 +767,8 @@ Scope {
           Flow {
             width: parent.width
             spacing: 8
-            Pill { label: "заблокировать"; onClicked: { qk.shown = false; qk.run(["sh", "-c", "command -v hyprlock >/dev/null 2>&1 && setsid -f hyprlock || notify-send 'Экран блокировки' 'hyprlock не установлен: ./install.sh --with-lock'"]); } }
-            Pill { label: "сон"; onClicked: { qk.shown = false; qk.run(["systemctl", "suspend"]); } }
+            Pill { label: "заблокировать"; visible: qk.hasLock; onClicked: { qk.shown = false; qk.run(["sh", "-c", "command -v hyprlock >/dev/null 2>&1 && setsid -f hyprlock || notify-send 'Экран блокировки' 'hyprlock не установлен: ./install.sh --with-lock'"]); } }
+            Pill { label: "сон"; visible: !qk.isVm; onClicked: { qk.shown = false; qk.run(["systemctl", "suspend"]); } }
             Pill { label: "выйти"; onClicked: qk.run(["hyprctl", "dispatch", "hl.dsp.exit()"]) }
             Pill { label: qk.confirm === "reboot" ? "точно?" : "перезагрузка"; active: qk.confirm === "reboot"; onClicked: qk.confirmed("reboot", ["systemctl", "reboot"]) }
             Pill { label: qk.confirm === "off" ? "точно?" : "выключить"; active: qk.confirm === "off"; onClicked: qk.confirmed("off", ["systemctl", "poweroff"]) }

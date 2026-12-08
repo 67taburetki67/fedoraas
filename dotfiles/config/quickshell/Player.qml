@@ -19,6 +19,8 @@ Scope {
   property real pos: 0
   property string shuffle: "Off"
   property string loopMode: "None"
+  property bool shuffleOk: false   // плеер умеет shuffle (многие, например браузеры, не умеют)
+  property bool loopOk: false
   property var players: []
   property string sel: ""
   property var bars: []
@@ -125,13 +127,16 @@ Scope {
           const i = l.indexOf("=");
           if (i > 0) m[l.slice(0, i)] = l.slice(i + 1);
         });
+        const same = (m.title || "") === pl.title && (m.artist || "") === pl.artist;
         pl.status = m.status || "none";
         pl.artist = m.artist || "";
         pl.title = m.title || "";
         pl.album = m.album || "";
         pl.art = m.art || "";
         pl.len = (parseFloat(m.len) || 0) / 1000000;
-        pl.pos = parseFloat(m.pos) || 0;
+        pl.pos = Util.mergePos(m.pos, pl.pos, same, pl.status === "Playing");
+        pl.shuffleOk = m.shuffle !== undefined && m.shuffle !== "";
+        pl.loopOk = m.loop !== undefined && m.loop !== "";
         pl.shuffle = m.shuffle || "Off";
         pl.loopMode = m.loop || "None";
         pl.players = (m.players || "").split(",").filter(x => x);
@@ -157,7 +162,7 @@ Scope {
         const i = text.indexOf("##default");
         try {
           const j = JSON.parse(i >= 0 ? text.slice(0, i) : text);
-          pl.sinks = j.map(s => ({ name: s.name, desc: s.description || s.name }));
+          pl.sinks = j.filter(s => Util.realSink(s)).map(s => ({ name: s.name, desc: s.description || s.name }));
         } catch (e) { pl.sinks = []; }
         pl.defSink = i >= 0 ? text.slice(i + 9).trim() : "";
       }
@@ -211,7 +216,9 @@ Scope {
     id: pill
     property string label: ""
     property bool active: false
+    property bool disabled: false
     signal clicked()
+    opacity: disabled ? 0.4 : 1
     width: lbl.implicitWidth + 28
     height: 34
     radius: 13
@@ -225,7 +232,7 @@ Scope {
       font.pixelSize: 13
       color: pill.active ? Theme.bg : Theme.fg
     }
-    MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; onClicked: pill.clicked() }
+    MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; onClicked: { if (!pill.disabled) pill.clicked(); } }
   }
 
   component Sld: Item {
@@ -370,16 +377,16 @@ Scope {
               spacing: 10
               Txt { text: pl.fmt(pl.pos); width: 44; height: 28; verticalAlignment: Text.AlignVCenter; color: Theme.dim; font.pixelSize: 12 }
               Sld { width: parent.width - 108; source: pl.len > 0 ? pl.pos / pl.len : 0; onMoved: v => pl.seekFrac(v) }
-              Txt { text: pl.fmt(pl.len); width: 44; height: 28; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; color: Theme.dim; font.pixelSize: 12 }
+              Txt { text: pl.len > 0 ? pl.fmt(pl.len) : "—"; width: 44; height: 28; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight; color: Theme.dim; font.pixelSize: 12 }
             }
             Flow {
               width: parent.width
               spacing: 10
-              Pill { label: "shuffle"; active: pl.shuffle === "On"; onClicked: pl.pc(["shuffle", "Toggle"]) }
+              Pill { label: pl.shuffleOk ? "shuffle" : "shuffle: нет"; disabled: !pl.shuffleOk; active: pl.shuffle === "On"; onClicked: pl.pc(["shuffle", "Toggle"]) }
               Pill { label: "◀◀"; onClicked: pl.pc(["previous"]) }
               Pill { label: pl.playing ? "||" : "▶"; active: true; onClicked: pl.pc(["play-pause"]) }
               Pill { label: "▶▶"; onClicked: pl.pc(["next"]) }
-              Pill { label: "loop: " + pl.loopMode.toLowerCase(); active: pl.loopMode !== "None"; onClicked: pl.pc(["loop", pl.nextLoop()]) }
+              Pill { label: pl.loopOk ? "loop: " + pl.loopMode.toLowerCase() : "loop: нет"; disabled: !pl.loopOk; active: pl.loopMode !== "None"; onClicked: pl.pc(["loop", pl.nextLoop()]) }
             }
           }
         }
@@ -453,6 +460,7 @@ Scope {
               onClicked: { pl.run(["pactl", "set-default-sink", modelData.name]); pl.defSink = modelData.name; }
             }
           }
+          Txt { visible: pl.sinks.length === 0; text: "нет звукового устройства"; height: 34; verticalAlignment: Text.AlignVCenter; color: Theme.dim; font.pixelSize: 12 }
           Pill {
             visible: pl.players.length > 1
             label: "источник: " + (pl.sel || pl.players[0] || "")

@@ -29,6 +29,12 @@ if [ -n "$B" ]; then
   echo "(по умолчанию берётся копия первой установки, ~/.rice-backup-*: в копиях ~/.rice-update-* уже лежит сам райс)"
 else
   echo "Резервных копий ~/.rice-backup-*.tar.gz нет: удалю файлы райса, а прежние настройки вернуть будет нечем."
+  UPD=$(ls -tr "$HOME"/.rice-update-*.tar.gz 2>/dev/null | head -1)
+  if [ -n "$UPD" ]; then
+    echo "Но есть копии обновлений ~/.rice-update-*: в них уже лежит сам райс, поэтому сами они для отката не подходят."
+    echo "Если твои настройки до райса, возможно, попали в самую раннюю из них, откат можно запустить с ней: ./uninstall.sh $UPD"
+    echo "(проверь её содержимое: tar tzf $UPD | head)"
+  fi
 fi
 if [ ! -f "$MANIFEST" ]; then
   echo "Нет списка установленных файлов ($MANIFEST): райс ставился старой версией install.sh."
@@ -61,7 +67,7 @@ done < "$MANIFEST"
 for rel in .config/waybar/style.css .config/swaync/style.css .config/fuzzel/fuzzel.ini .config/foot/foot.ini .config/kitty/mono.conf \
            .config/hypr/hyprlock.conf .config/hypr/theme.lua .config/hypr/layout.lua .config/hypr/hypridle.conf .config/hypr/shaders/grain.frag \
            .config/gtk-3.0/gtk.css .config/gtk-4.0/gtk.css .config/qt6ct/colors/mono.conf .config/starship.toml .config/btop/themes/mono.theme \
-           .config/themes/shell.sh .config/themes/colors.json .config/themes/current .config/themes/current-wall .config/themes/shader .config/themes/.lock; do
+           .config/themes/shell.sh .config/themes/colors.json .config/themes/current .config/themes/current-wall .config/themes/animated-wall .config/themes/shader .config/themes/.lock; do
   [ -e "$HOME/$rel" ] && act rm -f -- "$HOME/$rel"
 done
 for t in red orange yellow lime mint teal cyan indigo purple magenta pink brown cat; do
@@ -69,6 +75,8 @@ for t in red orange yellow lime mint teal cyan indigo purple magenta pink brown 
 done
 # обои default.png создаёт install.sh для тем без картинок; свои обои (с другими именами) не трогаем
 for f in "$HOME"/.config/themes/wallpapers/*/default.png; do [ -f "$f" ] && act rm -f -- "$f"; done
+# кадры-заставки анимированных обоев создаёт команда theme
+for f in "$HOME"/.config/themes/cache/poster-*.png; do [ -f "$f" ] && act rm -f -- "$f"; done
 # btop.conf install.sh создаёт только если его не было; если ты его не менял, убираем
 if [ -f "$HOME/.config/btop/btop.conf" ] && [ "$(cat "$HOME/.config/btop/btop.conf")" = 'color_theme = "mono"' ]; then
   act rm -f -- "$HOME/.config/btop/btop.conf"
@@ -84,7 +92,7 @@ F="$HOME/.config/hypr/hyprland.lua"
 if [ -f "$F" ]; then
   say "Чищу $F"
   norm() { sed -E 's/^local (terminal|fileManager|menu)[[:space:]]*=.*/local \1 = X/'; }
-  rice_lines() { grep -vxF -e 'require("monochrome")' -e 'pcall(require, "theme")' -e 'pcall(require, "layout")' "$1"; }
+  rice_lines() { grep -vxF -e 'require("monochrome")' -e 'pcall(require, "theme")' -e 'pcall(require, "layout")' -e 'pcall(require, "user")' "$1"; }
   if [ -f "$F.orig-rice" ] && [ "$(rice_lines "$F" | norm)" = "$(norm < "$F.orig-rice")" ]; then
     # после установки файл менялся только строками райса: возвращаем оригинал целиком
     act cp -f -- "$F.orig-rice" "$F"
@@ -94,7 +102,7 @@ if [ -f "$F" ]; then
     if [ "$DRY" = 0 ]; then
       tmp=$(mktemp) && rice_lines "$F" > "$tmp" && cat "$tmp" > "$F"; rm -f "$tmp"
     fi
-    echo "  убраны строки require(\"monochrome\"), theme и layout; файл правился и после установки, поэтому остальное не тронуто"
+    echo "  убраны строки require(\"monochrome\"), theme, layout и user; файл правился и после установки, поэтому остальное не тронуто"
     echo "  (переменные terminal, fileManager, menu установка заменила на foot, thunar и лаунчер; оригинал: $F.orig-rice)"
   fi
 fi
@@ -130,5 +138,6 @@ act rm -f -- "$MANIFEST" "$STATE_DIR/gsettings-prev"
 
 echo
 say "Готово."
-echo "Пакеты, которые ставил install.sh, не удалялись (sudo dnf remove ...), копии ~/.rice-backup-*.tar.gz остались."
+echo "Пакеты и приложения, которые ставил install.sh, не удалялись (sudo dnf remove ..., flatpak uninstall ...), копии ~/.rice-backup-*.tar.gz остались."
+[ -f "$HOME/.config/hypr/user.lua" ] && echo "Твой файл ~/.config/hypr/user.lua остался на месте (удали сам, если не нужен)."
 echo "Открой новый терминал, чтобы пропал алиас hypr и строка starship."

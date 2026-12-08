@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# prime-run КОМАНДА...: запустить программу на дискретной видеокарте (гибридные ноутбуки).
+# В Fedora такой команды нет (она из Arch), поэтому эта своя. Для Steam: в параметрах запуска игры пиши
+#   prime-run %command%
+# NVIDIA с проприетарным драйвером: PRIME render offload. AMD и прочее (Mesa): DRI_PRIME=1.
+# Если драйвера NVIDIA нет, команда честно скажет об этом и запустит программу как есть (на встроенной графике).
+[ $# -gt 0 ] || { echo "использование: prime-run КОМАНДА [аргументы]" >&2; exit 2; }
+if [ -d /proc/driver/nvidia ] || command -v nvidia-smi >/dev/null 2>&1; then
+  export __NV_PRIME_RENDER_OFFLOAD=1
+  export __VK_LAYER_NV_optimus=NVIDIA_only
+  export __GLX_VENDOR_LIBRARY_NAME=nvidia
+else
+  export DRI_PRIME=1
+  if grep -qs '^0x10de' /sys/class/drm/card[0-9]*/device/vendor 2>/dev/null; then
+    echo "prime-run: видеокарта NVIDIA есть, но драйвер NVIDIA не установлен (nouveau медленный); игра пойдёт на том, что есть. Установка драйвера: README, раздел «Драйвер видеокарты»" >&2
+  fi
+fi
+exec "$@"

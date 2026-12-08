@@ -32,6 +32,23 @@
 .widget-title { margin: 8px 14px 0; color: #{{FG}}; font-size: 14px; }
 .widget-title > button { background: #{{SURFACE}}; color: #{{DIM}}; border: 1px solid #{{LINE}}; border-radius: 12px; padding: 2px 12px; transition: all 200ms ease; }
 .widget-title > button:hover { background: #{{LINE}}; color: #{{FG}}; }
-.notification-background { border: 1px solid #{{LINE}}; border-radius: 16px; }
-.notification { border-radius: 16px; }
-.notification, .widget-buttons-grid button { transition: all 200ms ease; }
+/* всплывающие уведомления: свои цвета для всех частей карточки, иначе GTK рисует серую коробку по умолчанию */
+.floating-notifications.background { background: transparent; }
+.notification-row { outline: none; background: transparent; margin: 6px 10px 2px 6px; padding: 0; }
+.notification-row:focus, .notification-row:hover { background: transparent; }
+.notification-background { background: alpha(#{{SURFACE}}, 0.96); border: 1px solid #{{LINE}}; border-radius: 18px; padding: 0; margin: 0; box-shadow: 0 6px 18px alpha(#000000, 0.35); }
+.notification { background: transparent; border: none; border-radius: 18px; padding: 0; margin: 0; }
+.notification-content { background: transparent; padding: 12px 14px 12px 12px; }
+.notification-content > image, .image { border-radius: 12px; margin-right: 12px; min-width: 44px; min-height: 44px; }
+.summary { font-size: 14px; font-weight: bold; color: #{{BRIGHT}}; }
+.time { font-size: 11px; color: #{{MUTED}}; margin-right: 8px; }
+.body { font-size: 12px; color: #{{DIM}}; margin-top: 2px; }
+.close-button { background: #{{SURFACE2}}; color: #{{DIM}}; border: none; border-radius: 50%; min-width: 22px; min-height: 22px; margin: 8px 8px 0 0; padding: 0; }
+.close-button:hover { background: #{{LINE}}; color: #{{FG}}; }
+.notification-default-action, .notification-action { background: transparent; color: #{{FG}}; border: none; border-radius: 18px; padding: 0; margin: 0; box-shadow: none; }
+.notification-default-action:hover { background: alpha(#{{FG}}, 0.05); }
+.notification-action { border-top: 1px solid #{{LINE}}; border-radius: 0; padding: 8px; }
+.notification-action:hover { background: alpha(#{{FG}}, 0.06); }
+.notification-background.critical { border-color: #{{BRIGHT}}; }
+.critical .summary { color: #{{BRIGHT}}; }
+.notification-background, .widget-buttons-grid button { transition: all 200ms ease; }

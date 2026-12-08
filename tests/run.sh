@@ -331,9 +331,15 @@ check "preflight: видит ноутбук и обе видеокарты" bash
 OUT=$(env XT="$XT" SYS_ROOT="$XT/sys" PROC_ROOT="$XT/proc" HOME="$XT/home" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; preflight' "$XT" 2>&1)
 check "preflight: пишет «ноутбук: да» и видеокарты intel и nvidia" bash -c 'echo "$0" | grep -q "ноутбук: да" && echo "$0" | grep -q "intel nvidia"' "$OUT"
 mkdir -p "$XT/sys/firmware/efi/efivars"; printf '\007\000\000\000\001' > "$XT/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
-xrun 'secure_boot_on'; check "Secure Boot включён (по efivars)" env XT="$XT" SYS_ROOT="$XT/sys" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; secure_boot_on' "$XT"
+NOMOK='command() { if [ "$1" = -v ] && [ "$2" = mokutil ]; then return 1; fi; builtin command "$@"; }; '
+check "Secure Boot включён (по efivars, когда mokutil нет)" env XT="$XT" SYS_ROOT="$XT/sys" PATH="$XT/bin:/usr/bin:/bin" bash -c "$NOMOK"'. "$0/funcs.sh"; secure_boot_on' "$XT"
 printf '\007\000\000\000\000' > "$XT/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
-check "Secure Boot выключен (по efivars)" env XT="$XT" SYS_ROOT="$XT/sys" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; ! secure_boot_on' "$XT"
+check "Secure Boot выключен (по efivars, когда mokutil нет)" env XT="$XT" SYS_ROOT="$XT/sys" PATH="$XT/bin:/usr/bin:/bin" bash -c "$NOMOK"'. "$0/funcs.sh"; ! secure_boot_on' "$XT"
+printf '#!/bin/bash\necho "SecureBoot enabled"\n' > "$XT/bin/mokutil"; chmod +x "$XT/bin/mokutil"
+check "Secure Boot: если есть mokutil, берётся его ответ (enabled)" env XT="$XT" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; secure_boot_on' "$XT"
+printf '#!/bin/bash\necho "SecureBoot disabled"\n' > "$XT/bin/mokutil"
+check "Secure Boot: если есть mokutil, берётся его ответ (disabled)" env XT="$XT" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; ! secure_boot_on' "$XT"
+rm -f "$XT/bin/mokutil"
 # hypr_setup: user.lua создаётся один раз и не перезаписывается, require("user") один
 echo '-- hyprland.lua' > "$XT/home/.config/hypr/hyprland.lua"
 xrun 'YES=1; LAYOUT=us,ru; hypr_setup; echo "-- моё" >> "$HOME/.config/hypr/user.lua"; hypr_setup'

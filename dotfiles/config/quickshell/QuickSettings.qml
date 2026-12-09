@@ -34,6 +34,7 @@ Scope {
   property int nightTemp: 3500
   property var nets: []
   property var btList: []
+  property bool btScan: false
   property var sinks: []
   property string defSink: ""
   property int volTarget: 0
@@ -144,6 +145,8 @@ Scope {
   }
   Timer { id: confirmTimer; interval: 3000; onTriggered: qk.confirm = "" }
   Timer { id: msgTimer; interval: 6000; onTriggered: qk.msg = "" }
+  // пока идёт поиск, список обновляется сам, и найденные наушники появляются сразу
+  Timer { interval: 2000; repeat: true; running: qk.page === "bt" && qk.btScan; onTriggered: qk.loadBt() }
   // команды не должны зависать навсегда и блокировать очередь
   Timer { id: actWatch; interval: 45000; onTriggered: { if (act.running) { qk.actTimedOut = true; act.running = false; } } }
 
@@ -159,6 +162,7 @@ Scope {
       if (qk.actTimedOut) m = "команда не ответила за 45 секунд";
       else if (code !== 0) m = "ошибка (код " + code + ")" + (m !== "" ? ": " + m : "");
       qk.msg = m;
+      qk.btScan = false;
       qk.refresh();
       if (qk.page === "wifi") qk.loadWifi();
       if (qk.page === "bt") qk.loadBt();
@@ -256,9 +260,10 @@ Scope {
         const arr = [];
         text.split("\n").forEach(l => {
           const p = l.split("|");
-          if (p.length >= 3 && p[0]) arr.push({ mac: p[0], connected: p[1] === "yes", name: p.slice(2).join("|") });
+          if (p.length >= 5 && p[0]) arr.push({ mac: p[0], connected: p[1] === "yes", paired: p[2] === "yes", icon: p[3], name: p.slice(4).join("|") });
         });
-        arr.sort((a, b) => (b.connected - a.connected));
+        // сначала подключённые, потом уже сопряжённые, потом найденные рядом; внутри группы по имени
+        arr.sort((a, b) => (b.connected - a.connected) || (b.paired - a.paired) || a.name.localeCompare(b.name));
         qk.btList = arr;
       }
     }
@@ -650,9 +655,17 @@ Scope {
             spacing: 8
             Pill { label: "‹ назад"; onClicked: qk.page = "main" }
             Pill { label: qk.btOn ? "выключить" : "включить"; active: qk.btOn; onClicked: qk.run(["bluetoothctl", "power", qk.btOn ? "off" : "on"]) }
-            Pill { label: "поиск"; onClicked: qk.run(["bluetoothctl", "--timeout", "8", "scan", "on"], "ищу устройства…") }
+            Pill {
+              label: qk.btScan ? "ищу…" : "поиск"
+              active: qk.btScan
+              onClicked: {
+                if (qk.btScan || !qk.btOn) return;
+                qk.btScan = true;
+                qk.run(["sh", "-c", "bluetoothctl --timeout 15 scan on >/dev/null 2>&1; echo 'поиск закончен'"], "ищу устройства… переведи наушники в режим сопряжения");
+              }
+            }
           }
-          Txt { text: !qk.btOn ? "Bluetooth выключен" : (qk.btList.length === 0 ? "устройств нет, нажми «поиск»" : "устройства"); color: Theme.dim; font.pixelSize: 12 }
+          Txt { text: !qk.btOn ? "Bluetooth выключен" : (qk.btList.length === 0 ? "устройств нет, нажми «поиск»" : "устройства (безымянные скрыты)"); color: Theme.dim; font.pixelSize: 12 }
           ListView {
             id: btList
             width: parent.width
@@ -663,11 +676,11 @@ Scope {
             delegate: Entry {
               width: btList.width
               title: modelData.name
-              rtext: modelData.connected ? "подключено" : "подключить"
+              rtext: modelData.connected ? "подключено" : (modelData.paired ? "подключить" : "сопрячь")
               active: modelData.connected
               onClicked: {
                 if (modelData.connected) qk.run(["bluetoothctl", "disconnect", modelData.mac], "отключаю…");
-                else qk.run(["sh", "-c", "bluetoothctl pair \"$1\"; bluetoothctl trust \"$1\"; bluetoothctl connect \"$1\"", "sh", modelData.mac], "подключаю " + modelData.name + "…");
+                else qk.run(["sh", "-c", "m=$1; if ! bluetoothctl info \"$m\" 2>/dev/null | grep -q 'Paired: yes'; then timeout 30 bluetoothctl pair \"$m\" >/dev/null 2>&1 || { echo 'не удалось сопрячь: переведи устройство в режим сопряжения и повтори'; exit 1; }; fi; bluetoothctl trust \"$m\" >/dev/null 2>&1; if timeout 20 bluetoothctl connect \"$m\" >/dev/null 2>&1; then echo 'подключено'; else echo 'не удалось подключить'; exit 1; fi", "sh", modelData.mac], "подключаю " + modelData.name + "…");
               }
             }
           }

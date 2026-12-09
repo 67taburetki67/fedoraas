@@ -418,6 +418,38 @@ echo "== раскладка в Waybar =="
 check "hyprland/language в modules-right" bash -c 'jq -e ".\"modules-right\" | index(\"hyprland/language\")" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
 check "в стиле есть #language" grep -q '#language' "$D/config/themes/templates/waybar-style.css"
 
+echo "== Bluetooth: список устройств =="
+BTS=$(mktemp -d)
+cat > "$BTS/bluetoothctl" <<'BTCTL'
+#!/bin/bash
+case "$1" in
+  devices)
+    if [ "$2" = Paired ]; then
+      echo "Device AA:AA:AA:AA:AA:01 Мои наушники"
+      echo "Device AA:AA:AA:AA:AA:03 AA-AA-AA-AA-AA-03"
+    else
+      echo "Device AA:AA:AA:AA:AA:01 Мои наушники"
+      echo "Device AA:AA:AA:AA:AA:02 Колонка"
+      echo "Device 5C:5C:5C:5C:5C:09 5C-5C-5C-5C-5C-09"
+      echo "Device AA:AA:AA:AA:AA:03 AA-AA-AA-AA-AA-03"
+    fi ;;
+  info)
+    case "$2" in
+      AA:AA:AA:AA:AA:01) printf 'Device %s\n\tPaired: yes\n\tIcon: audio-headset\n\tConnected: yes\n' "$2" ;;
+      AA:AA:AA:AA:AA:02) printf 'Device %s\n\tPaired: no\n\tIcon: audio-card\n\tConnected: no\n' "$2" ;;
+      *) printf 'Device %s\n\tPaired: yes\n\tConnected: no\n' "$2" ;;
+    esac ;;
+esac
+BTCTL
+chmod +x "$BTS/bluetoothctl"
+PATH="$BTS:$PATH" bash "$D/config/quickshell/scripts/bt.sh" > "$BTS/out.txt" 2>"$BTS/err.txt"
+check "bt.sh: наушники подключены и сопряжены, значок audio-headset" grep -qxF 'AA:AA:AA:AA:AA:01|yes|yes|audio-headset|Мои наушники' "$BTS/out.txt"
+check "bt.sh: колонка рядом показана как не сопряжённая" grep -qxF 'AA:AA:AA:AA:AA:02|no|no|audio-card|Колонка' "$BTS/out.txt"
+check "bt.sh: безымянное устройство рядом (имя = MAC) скрыто" bash -c '! grep -q "5C:5C:5C" "$0"' "$BTS/out.txt"
+check "bt.sh: сопряжённое безымянное остаётся (показываем MAC)" grep -q '^AA:AA:AA:AA:AA:03|no|yes|' "$BTS/out.txt"
+check "bt.sh: ни одной ошибки в stderr" bash -c '[ ! -s "$0" ]' "$BTS/err.txt"
+rm -rf "$BTS"
+
 echo "== остров (клик по часам) =="
 IS=$(mktemp -d)
 cat > "$IS/playerctl" <<'PC'

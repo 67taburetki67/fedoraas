@@ -3,11 +3,13 @@
 #   stats.sh cpu   загрузка (всего и по потокам), частота, температура, нагрузка, процессы, топ-3 по cpu
 #   stats.sh ram   память и swap, топ-3 по памяти
 #   stats.sh gpu   видеокарта (NVIDIA через nvidia-smi, AMD и Intel через sysfs), состояние игрового режима
+#   stats.sh net   сеть по умолчанию (Wi-Fi или кабель): имя, сигнал, скорость, адрес, счётчики байтов, сети рядом
+#   stats.sh bat   батарея и питание: заряд, статус, мощность, оставшееся время, износ, циклы, профиль питания
 # Загрузка считается по двум замерам с паузой (по умолчанию 0,7 с), поэтому cpu отвечает не мгновенно, а ram сразу.
 # Топ-3 считается по именам процессов: все «Web Content» браузера складываются в одну строку.
-# Для проверок можно подменить: STATS_PROC (/proc), STATS_SYS (/sys), STATS_SLEEP (пауза в секундах).
+# Для проверок можно подменить: STATS_PROC (/proc), STATS_SYS (/sys), STATS_SLEEP (пауза в секундах), STATS_POWER (power.sh).
 mode="${1:-cpu}"
-case "$mode" in cpu|ram|gpu) ;; *) echo "использование: stats.sh cpu|ram|gpu" >&2; exit 1 ;; esac
+case "$mode" in cpu|ram|gpu|net|bat) ;; *) echo "использование: stats.sh cpu|ram|gpu|net|bat" >&2; exit 1 ;; esac
 export LC_ALL=C
 shopt -s nullglob
 P="${STATS_PROC:-/proc}"
@@ -84,6 +86,146 @@ gpu_stats() {
   echo "gpower=$pw"
   echo "gclock=$clk"
 }
+# ---- net: сеть по умолчанию. Скорость здесь не считается: скрипт отдаёт счётчики байтов, разность берёт остров ----
+rd() { local v=""; [ -r "$1" ] && read -r v < "$1" 2>/dev/null; printf '%s' "$v"; }
+net_stats() {
+  local radio=none dev="" typ=none ip="" gw="" line="" t
+  if command -v nmcli >/dev/null 2>&1; then
+    case "$(timeout 3 nmcli radio wifi 2>/dev/null)" in enabled) radio=on ;; disabled) radio=off ;; esac
+  fi
+  if command -v ip >/dev/null 2>&1; then
+    line=$(ip route show default 2>/dev/null | head -n1)
+    gw=$(printf '%s\n' "$line" | awk '{ for (i = 1; i < NF; i++) if ($i == "via") { print $(i + 1); exit } }')
+    dev=$(printf '%s\n' "$line" | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
+    [ -n "$dev" ] && ip=$(ip -4 -o addr show dev "$dev" 2>/dev/null | awk '{ print $4; exit }')
+  fi
+  if [ -n "$dev" ] && command -v nmcli >/dev/null 2>&1; then
+    t=$(timeout 3 nmcli -t -e no -f DEVICE,TYPE dev 2>/dev/null | awk -F: -v d="$dev" '$1 == d { print $2; exit }')
+    case "$t" in wifi|ethernet) typ="$t" ;; ?*) typ=other ;; esac
+  fi
+  echo "net_radio=$radio"
+  echo "net_dev=$dev"
+  echo "net_type=$typ"
+  echo "net_ip=$ip"
+  echo "net_gw=$gw"
+  echo "rxb=$(num "$(rd "$S/class/net/$dev/statistics/rx_bytes")")"
+  echo "txb=$(num "$(rd "$S/class/net/$dev/statistics/tx_bytes")")"
+  # Wi-Fi: SSID идёт последним полем, потому что в нём бывают двоеточия; сети рядом без повторов, по убыванию сигнала
+  local act="ssid=
+signal=
+rate=
+freq=
+sec="
+  if [ "$radio" = on ] && command -v nmcli >/dev/null 2>&1; then
+    act=$(timeout 3 nmcli -t -e no -f IN-USE,SIGNAL,RATE,FREQ,SECURITY,SSID dev wifi list 2>/dev/null | awk -F: '
+      {
+        used = $1; sg = $2 + 0; rt = $3; fq = $4; sc = $5; ss = $6
+        for (i = 7; i <= NF; i++) ss = ss ":" $i
+        gsub(/[^0-9]/, "", fq); sub(/ .*/, "", rt); gsub(/[^0-9.]/, "", rt)
+        if (sc == "--") sc = ""
+        if (used == "*") { a_ss = ss; a_sg = sg; a_rt = rt; a_fq = fq; a_sc = sc; have = 1 }
+        if (ss == "") next
+        if (!(ss in best) || sg > best[ss]) { best[ss] = sg; sec[ss] = sc }
+        if (used == "*") cur[ss] = 1
+      }
+      END {
+        print "ssid=" (have ? a_ss : "")
+        print "signal=" (have ? a_sg : "")
+        print "rate=" (have ? a_rt : "")
+        print "freq=" (have ? a_fq : "")
+        print "sec=" (have ? a_sc : "")
+        for (k = 1; k <= 5; k++) {
+          top = ""; tv = -1
+          for (s in best) if (!(s in taken) && best[s] > tv) { top = s; tv = best[s] }
+          if (tv < 0) break
+          taken[top] = 1
+          printf "nw%d=%s\037%d\037%s\037%d\n", k, top, tv, sec[top], (top in cur) ? 1 : 0
+        }
+      }')
+  fi
+  printf '%s\n' "$act" | sed -E 's/^(ssid|signal|rate|freq|sec)=/net_\1=/'
+}
+
+# ---- bat: батарея и питание (/sys/class/power_supply). Нет батареи (стационарный ПК, виртуалка): bat=none ----
+bat_stats() {
+  local d t n=0 e_now=0 e_full=0 e_des=0 pw=0 volt="" cyc="" tech="" model="" mfr="" lim="" ac=0 capsum=0
+  local st="" st1 s on a b c v cur
+  for d in "$S"/class/power_supply/*; do
+    t=$(rd "$d/type")
+    case "$t" in
+      Battery)
+        [ "$(rd "$d/scope")" = Device ] && continue            # мышь, наушники и прочая периферия — не батарея ноутбука
+        n=$((n + 1))
+        a=$(num "$(rd "$d/energy_now")"); b=$(num "$(rd "$d/energy_full")"); c=$(num "$(rd "$d/energy_full_design")")
+        cur=$(rd "$d/power_now"); cur=$(num "${cur#-}")
+        v=$(num "$(rd "$d/voltage_now")")
+        if [ -z "$a" ] || [ -z "$b" ]; then                    # у части батарей заряд в мкА·ч: переводим в мкВт·ч по напряжению
+          local qa qb qc ia
+          qa=$(num "$(rd "$d/charge_now")"); qb=$(num "$(rd "$d/charge_full")"); qc=$(num "$(rd "$d/charge_full_design")")
+          if [ -n "$v" ] && [ -n "$qa" ] && [ -n "$qb" ]; then
+            a=$((qa * v / 1000000)); b=$((qb * v / 1000000)); c=$(( ${qc:-0} * v / 1000000 ))
+          fi
+          ia=$(rd "$d/current_now"); ia=$(num "${ia#-}")
+          [ -z "$cur" ] && [ -n "$ia" ] && [ -n "$v" ] && cur=$((ia * v / 1000000))
+        fi
+        e_now=$((e_now + ${a:-0})); e_full=$((e_full + ${b:-0})); e_des=$((e_des + ${c:-0})); pw=$((pw + ${cur:-0}))
+        capsum=$((capsum + $(num "$(rd "$d/capacity")" | sed 's/^$/0/')))
+        s=$(rd "$d/status")
+        case "$s" in
+          Discharging) st=Discharging ;;
+          Charging) [ "$st" = Discharging ] || st=Charging ;;
+          Full) case "$st" in Discharging|Charging) ;; *) st=Full ;; esac ;;
+          "Not charging") case "$st" in Discharging|Charging|Full) ;; *) st="Not charging" ;; esac ;;
+        esac
+        if [ "$n" = 1 ]; then
+          st1="$s"; volt="${v:+$((v / 1000))}"
+          cyc=$(num "$(rd "$d/cycle_count")"); tech=$(rd "$d/technology"); model=$(rd "$d/model_name"); mfr=$(rd "$d/manufacturer")
+          lim=$(num "$(rd "$d/charge_control_end_threshold")")
+        fi ;;
+      Mains|USB|USB_C|USB_PD|USB_PD_DRP|USB_CDP|USB_DCP|USB_ACA)
+        on=$(rd "$d/online"); [ "$on" = 1 ] && ac=1 ;;
+    esac
+  done
+  local profile=none ps
+  ps="${STATS_POWER:-$(dirname "$0")/power.sh}"
+  [ -r "$ps" ] && profile=$(timeout 3 bash "$ps" get 2>/dev/null | head -n1)
+  case "$profile" in power-saver|balanced|performance) ;; *) profile=none ;; esac
+  if [ "$n" = 0 ]; then
+    echo "bat=none"; echo "ac=$ac"; echo "profile=$profile"
+    return
+  fi
+  [ -n "$st" ] || st="${st1:-Unknown}"
+  local pct eta=-1 health=0 mw=$((pw / 1000)) mnow=$((e_now / 1000)) mfull=$((e_full / 1000)) mdes=$((e_des / 1000))
+  if [ "$mfull" -gt 0 ]; then pct=$((mnow * 100 / mfull)); else pct=$((capsum / n)); fi
+  [ "$pct" -gt 100 ] && pct=100
+  [ "$mdes" -gt 0 ] && health=$((mfull * 100 / mdes))
+  if [ "$mw" -gt 0 ]; then
+    case "$st" in
+      Discharging) eta=$((mnow * 60 / mw)) ;;
+      Charging) [ "$mfull" -gt "$mnow" ] && eta=$(( (mfull - mnow) * 60 / mw )) ;;
+    esac
+    [ "$eta" -gt 5940 ] && eta=-1                              # больше 99 часов — это не оценка, а шум датчика
+  fi
+  echo "bat=ok"
+  echo "bat_count=$n"
+  echo "bat_pct=$pct"
+  echo "bat_status=$st"
+  echo "bat_mw=$mw"
+  echo "bat_now=$mnow"
+  echo "bat_full=$mfull"
+  echo "bat_design=$mdes"
+  echo "bat_health=$health"
+  echo "bat_eta=$eta"
+  echo "bat_cycles=${cyc:--1}"
+  echo "bat_mv=${volt:--1}"
+  echo "bat_limit=${lim:--1}"
+  echo "bat_tech=$tech"
+  echo "bat_model=$model"
+  echo "bat_mfr=$mfr"
+  echo "ac=$ac"
+  echo "profile=$profile"
+}
+
 if [ "$mode" = gpu ]; then
   gpu_stats
   # состояние игрового режима (его ведёт ~/.local/bin/game)
@@ -91,6 +233,8 @@ if [ "$mode" = gpu ]; then
   echo "game=${gm:-off}"
   exit 0
 fi
+if [ "$mode" = net ]; then net_stats; exit 0; fi
+if [ "$mode" = bat ]; then bat_stats; exit 0; fi
 
 # Всё тяжёлое делает один awk: читает файлы сам (getline), между замерами ждёт.
 # Процессы берутся из /proc/ПИД/stat, поэтому имя с пробелами или скобками разбирается по первой «) состояние ».

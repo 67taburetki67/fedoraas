@@ -3,14 +3,15 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// «Острова»: быстрые выплывашки поверх окон. Их четыре: часы (клик по часам в Waybar или SUPER+CTRL+1),
-// cpu (клик по cpu или SUPER+CTRL+2), ram (клик по ram или SUPER+CTRL+3) и игровой (SUPER+CTRL+4 или клик по «game» в Waybar).
+// «Острова»: быстрые выплывашки поверх окон. Их шесть: часы (клик по часам в Waybar или SUPER+CTRL+1),
+// cpu (клик по cpu или SUPER+CTRL+2), ram (клик по ram или SUPER+CTRL+3) игровой (SUPER+CTRL+4 или клик по «game» в Waybar),
+// сеть (SUPER+CTRL+5 или клик по сети в Waybar) и батарея (SUPER+CTRL+6 или клик по батарее).
 // Открыт всегда не больше одного: другой остров заменяет открытый, повторное нажатие закрывает.
 // Закрывается кликом мимо или Escape. Данные собираются только пока остров открыт.
 Scope {
   id: isl
 
-  property string kind: ""       // какой остров открыт: "" (никакой), "clock", "cpu", "ram", "game"
+  property string kind: ""       // какой остров открыт: "" (никакой), "clock", "cpu", "ram", "game", "wifi", "battery"
   readonly property bool open: kind !== ""
   property bool shown: false     // окно живёт, пока играет анимация закрытия
   property var now: new Date()
@@ -53,6 +54,19 @@ Scope {
   property var mixApps: []
   property string pendingAppId: ""
   property int pendingAppPct: -1
+  // сеть: счётчики байтов приходят от stats.sh net, скорость считаем здесь по разности замеров
+  property var netInfo: Util.netModel({})
+  property real rxSpeed: 0
+  property real txSpeed: 0
+  property var rxHist: []
+  property var txHist: []
+  property real netAt: 0
+  property real prevRx: -1
+  property real prevTx: -1
+  // батарея
+  property var batInfo: Util.batModel({})
+  property var powerHist: []
+  property real batAt: 0
   readonly property string scripts: Quickshell.env("HOME") + "/.config/quickshell/scripts"
 
   function setKind(k) {
@@ -75,6 +89,10 @@ Scope {
       if (!cpuProc.running) cpuProc.running = true;
     } else if (kind === "ram") {
       if (!ramProc.running) ramProc.running = true;
+    } else if (kind === "wifi") {
+      if (!netProc.running) netProc.running = true;
+    } else if (kind === "battery") {
+      if (!batProc.running) batProc.running = true;
     } else if (kind === "game") {
       if (!cpuProc.running) cpuProc.running = true;
       if (!ramProc.running) ramProc.running = true;
@@ -90,6 +108,8 @@ Scope {
     function cpu(): void { isl.toggleKind("cpu"); }
     function ram(): void { isl.toggleKind("ram"); }
     function game(): void { isl.toggleKind("game"); }
+    function wifi(): void { isl.toggleKind("wifi"); }
+    function battery(): void { isl.toggleKind("battery"); }
     function dismiss(): void { isl.setKind(""); }
   }
 
@@ -135,6 +155,16 @@ Scope {
   }
 
   Process {
+    id: netProc
+    command: ["bash", isl.scripts + "/stats.sh", "net"]
+    stdout: StdioCollector { onStreamFinished: isl.applyStats(text) }
+  }
+  Process {
+    id: batProc
+    command: ["bash", isl.scripts + "/stats.sh", "bat"]
+    stdout: StdioCollector { onStreamFinished: isl.applyStats(text) }
+  }
+  Process {
     id: gpuProc
     command: ["bash", isl.scripts + "/stats.sh", "gpu"]
     stdout: StdioCollector { onStreamFinished: isl.applyStats(text) }
@@ -166,6 +196,29 @@ Scope {
       topMem = Util.parseTop(m, "tm", 3);
       memHist = Util.appendHist(memHist, mem.pct, t - memAt > 8000, 60);
       memAt = t;
+    } else if (m.mode === "net") {
+      netInfo = Util.netModel(m);
+      const dt = t - netAt;
+      const rx = Util.speedOf(prevRx, netInfo.rxb, dt);
+      const tx = Util.speedOf(prevTx, netInfo.txb, dt);
+      if (rx >= 0 && tx >= 0) {
+        rxSpeed = rx;
+        txSpeed = tx;
+        rxHist = Util.appendHist(rxHist, rx, false, 60);
+        txHist = Util.appendHist(txHist, tx, false, 60);
+      } else {                         // первый замер после открытия, смена сети или сброс счётчика: график начинается заново
+        rxSpeed = 0;
+        txSpeed = 0;
+        rxHist = [];
+        txHist = [];
+      }
+      prevRx = netInfo.rxb;
+      prevTx = netInfo.txb;
+      netAt = t;
+    } else if (m.mode === "bat") {
+      batInfo = Util.batModel(m);
+      powerHist = Util.appendHist(powerHist, batInfo.mw / 1000, t - batAt > 8000, 60);
+      batAt = t;
     } else if (m.mode === "gpu") {
       gpuInfo = Util.gpuModel(m);
       gameMode = gpuInfo.game;
@@ -299,6 +352,53 @@ Scope {
         cDim: Theme.dim
         cFg: Theme.fg
         cBright: Theme.bright
+      }
+      IslandWifi {
+        anchors.top: parent.top
+        anchors.topMargin: 8
+        anchors.right: parent.right
+        anchors.rightMargin: 12
+        open: isl.kind === "wifi"
+        info: isl.netInfo
+        rxSpeed: isl.rxSpeed
+        txSpeed: isl.txSpeed
+        rxHist: isl.rxHist
+        txHist: isl.txHist
+        cSurface: Theme.surface
+        cSurface2: Theme.surface2
+        cLine: Theme.line
+        cFaint: Theme.faint
+        cMuted: Theme.muted
+        cDim: Theme.dim
+        cFg: Theme.fg
+        cBright: Theme.bright
+        onRadioToggle: isl.run(["nmcli", "radio", "wifi", isl.netInfo.radio === "on" ? "off" : "on"])
+        onOpenSettings: {
+          isl.setKind("");
+          isl.run(["quickshell", "ipc", "call", "quicksettings", "wifi"]);
+        }
+      }
+      IslandBattery {
+        anchors.top: parent.top
+        anchors.topMargin: 8
+        anchors.right: parent.right
+        anchors.rightMargin: 12
+        open: isl.kind === "battery"
+        bat: isl.batInfo
+        powerHist: isl.powerHist
+        cSurface: Theme.surface
+        cSurface2: Theme.surface2
+        cLine: Theme.line
+        cFaint: Theme.faint
+        cMuted: Theme.muted
+        cDim: Theme.dim
+        cFg: Theme.fg
+        cBright: Theme.bright
+        onProfileSet: name => isl.run(["bash", isl.scripts + "/power.sh", "set", name])
+        onOpenSettings: {
+          isl.setKind("");
+          isl.run(["quickshell", "ipc", "call", "quicksettings", "show"]);
+        }
       }
       IslandGame {
         id: gameCard

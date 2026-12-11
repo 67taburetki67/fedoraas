@@ -270,6 +270,11 @@ hypr_setup() {
   grep -q 'require("monochrome")' "$F" || echo 'require("monochrome")' >> "$F"
   grep -q 'pcall(require, "theme")' "$F" || echo 'pcall(require, "theme")' >> "$F"
   grep -q 'pcall(require, "layout")' "$F" || echo 'pcall(require, "layout")' >> "$F"
+  # settings.lua (его собирает rice-settings) должен грузиться перед user.lua: свои правки в user.lua сильнее настроек
+  if ! grep -q 'pcall(require, "settings")' "$F"; then
+    if grep -q 'pcall(require, "user")' "$F"; then sed -i '/pcall(require, "user")/i pcall(require, "settings")' "$F"
+    else echo 'pcall(require, "settings")' >> "$F"; fi
+  fi
   grep -q 'pcall(require, "user")' "$F" || echo 'pcall(require, "user")' >> "$F"
   sed -i 's|^local terminal[[:space:]]*=.*|local terminal    = "foot"|; s|^local fileManager[[:space:]]*=.*|local fileManager = "thunar"|; s|^local menu[[:space:]]*=.*|local menu        = "quickshell ipc call launcher toggle"|' "$F"
   if [ -z "$L" ]; then
@@ -578,6 +583,8 @@ bibata_setup
 satty_setup
 deploy || { echo "Не удалось скопировать конфиги."; exit 1; }
 hypr_setup
+# собранные из настроек файлы (settings.lua, свой конфиг Waybar) пересоздаём поверх свежих баз; применит их перезапуск ниже
+"$HOME/.local/bin/rice-settings" apply --no-reload || warn "не удалось применить сохранённые настройки (rice-settings apply), смотри сообщение выше"
 shell_setup
 starship_setup
 themes_setup

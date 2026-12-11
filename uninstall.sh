@@ -65,9 +65,9 @@ while IFS= read -r rel; do
 done < "$MANIFEST"
 # то, что создают команды theme, theme-gen и install.sh, но чего нет в репозитории
 for rel in .config/waybar/style.css .config/swaync/style.css .config/fuzzel/fuzzel.ini .config/foot/foot.ini .config/kitty/mono.conf \
-           .config/hypr/hyprlock.conf .config/hypr/theme.lua .config/hypr/layout.lua .config/hypr/hypridle.conf .config/hypr/shaders/grain.frag \
+           .config/hypr/hyprlock.conf .config/hypr/theme.lua .config/hypr/layout.lua .config/hypr/settings.lua .config/hypr/hypridle.conf .config/hypr/shaders/grain.frag \
            .config/gtk-3.0/gtk.css .config/gtk-4.0/gtk.css .config/qt6ct/colors/mono.conf .config/starship.toml .config/btop/themes/mono.theme \
-           .config/themes/shell.sh .config/themes/colors.json .config/themes/current .config/themes/current-wall .config/themes/animated-wall .config/themes/shader .config/themes/.lock; do
+           .config/fedoraas/waybar.jsonc .config/themes/shell.sh .config/themes/colors.json .config/themes/current .config/themes/current-wall .config/themes/animated-wall .config/themes/shader .config/themes/.lock; do
   [ -e "$HOME/$rel" ] && act rm -f -- "$HOME/$rel"
 done
 for t in red orange yellow lime mint teal cyan indigo purple magenta pink brown cat; do

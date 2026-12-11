@@ -347,6 +347,7 @@ ShellRoot {
   Island { }
   Player { }
   Cheatsheet { }
+  Settings { }
   NotesView { id: notesView }
 
   IpcHandler {

@@ -7,7 +7,10 @@ up() {
     quickshell)
       if [ "$(render_mode)" = software ]; then start quickshell env QT_QUICK_BACKEND=software quickshell
       else start quickshell quickshell; fi ;;
-    waybar)   start waybar waybar ;;
+    waybar)
+      # набор модулей, собранный в настройках (SUPER+\), лежит отдельным файлом; без него Waybar берёт обычный конфиг
+      if [ -f "$HOME/.config/fedoraas/waybar.jsonc" ]; then start waybar waybar -c "$HOME/.config/fedoraas/waybar.jsonc"
+      else start waybar waybar; fi ;;
     swaync)   start swaync swaync ;;
     wsd)      start wsd "$HOME/.config/waybar/ws-daemon.sh" ;;
     gamed)    start gamed "$HOME/.local/bin/game" daemon ;;

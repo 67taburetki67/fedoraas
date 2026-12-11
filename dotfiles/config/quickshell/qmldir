@@ -17,6 +17,13 @@ IslandBattery 1.0 IslandBattery.qml
 Island 1.0 Island.qml
 Player 1.0 Player.qml
 Cheatsheet 1.0 Cheatsheet.qml
+SettingsRow 1.0 SettingsRow.qml
+SettingsSlider 1.0 SettingsSlider.qml
+SettingsKeyboard 1.0 SettingsKeyboard.qml
+SettingsWindows 1.0 SettingsWindows.qml
+SettingsIslands 1.0 SettingsIslands.qml
+SettingsBar 1.0 SettingsBar.qml
+Settings 1.0 Settings.qml
 NotesView 1.0 NotesView.qml
 Launcher 1.0 Launcher.qml
 WTxt 1.0 WTxt.qml

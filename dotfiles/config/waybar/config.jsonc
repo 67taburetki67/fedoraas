@@ -42,6 +42,11 @@
     "on-click": "quickshell ipc call island battery",
     "on-click-right": "quickshell ipc call quicksettings toggle"
   },
+  "pulseaudio": { "format": "vol {volume}%", "format-muted": "mute", "tooltip": false, "scroll-step": 5, "on-click": "quickshell ipc call quicksettings toggle", "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" },
+  "backlight": { "format": "br {percent}%", "tooltip": false, "on-scroll-up": "brightnessctl -e4 -n2 set 5%+", "on-scroll-down": "brightnessctl -e4 -n2 set 5%-", "on-click": "quickshell ipc call quicksettings toggle" },
+  "temperature": { "format": "{temperatureC}°", "interval": 10, "tooltip": false, "on-click": "quickshell ipc call island cpu" },
+  "disk": { "format": "ssd {percentage_used}%", "path": "/", "interval": 60, "tooltip-format": "{used} из {total}", "on-click": "quickshell ipc call quicksettings toggle" },
+  "tray": { "icon-size": 16, "spacing": 8 },
   "custom/notification": {
     "tooltip": false,
     "format": "{icon}",

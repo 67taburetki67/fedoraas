@@ -36,6 +36,11 @@ QtObject {
     return m;
   }
 
+  // «us,ru» в массив строк; пустая строка даёт пустой массив
+  function csv(s) {
+    return s ? String(s).split(",").filter(x => x !== "") : [];
+  }
+
   // «12,3,0,44» в массив чисел; пустая строка даёт пустой массив
   function parseList(s) {
     if (s === undefined || s === null || String(s).trim() === "") return [];

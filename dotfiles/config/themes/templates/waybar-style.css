@@ -14,8 +14,9 @@ window#waybar { background: transparent; color: @dim; }
   border-radius: 14px;
   padding: 2px 8px;
 }
-#clock, #language, #cpu, #memory, #network, #battery, #custom-notification, #custom-game { padding: 0 10px; transition: color 250ms ease; }
-#clock:hover, #cpu:hover, #memory:hover, #custom-notification:hover, #custom-game:hover { color: @fg; }
+#clock, #language, #cpu, #memory, #network, #battery, #custom-notification, #custom-game, #pulseaudio, #backlight, #temperature, #disk { padding: 0 10px; transition: color 250ms ease; }
+#tray { padding: 0 8px; }
+#clock:hover, #cpu:hover, #memory:hover, #custom-notification:hover, #custom-game:hover, #pulseaudio:hover, #backlight:hover, #temperature:hover, #disk:hover { color: @fg; }
 #custom-game.on { color: @bright; }
 #battery.warning:not(.charging) { color: @fg; }
 #battery.critical:not(.charging) { color: @bright; }

@@ -3,7 +3,9 @@ F="${XDG_RUNTIME_DIR:-/tmp}/perf-lite"
 # анимированные обои ставим на паузу в лёгком режиме (если оболочка запущена)
 wall() { command -v quickshell >/dev/null 2>&1 && timeout 2 quickshell ipc call wall "$1" >/dev/null 2>&1; return 0; }
 lite() { hyprctl eval "hl.config({ decoration = { blur = { enabled = false }, shadow = { enabled = false } }, animations = { enabled = false } })" >/dev/null; touch "$F"; wall pause; }
-full() { hyprctl eval "hl.config({ decoration = { blur = { enabled = true }, shadow = { enabled = true } }, animations = { enabled = true } })" >/dev/null; rm -f "$F"; wall resume; }
+# размытие, которое пользователь выключил в настройках (SUPER+\), полный режим не включает обратно
+blur_on() { grep -qx 'blur=0' "${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}/settings.conf" 2>/dev/null && echo false || echo true; }
+full() { hyprctl eval "hl.config({ decoration = { blur = { enabled = $(blur_on) }, shadow = { enabled = true } }, animations = { enabled = true } })" >/dev/null; rm -f "$F"; wall resume; }
 case "$1" in
   lite) lite ;; full) full ;;
   reapply) [ -e "$F" ] && lite ;;   # после hyprctl reload: лёгкий режим сбрасывается, а флаг остаётся

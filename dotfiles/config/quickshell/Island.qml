@@ -80,7 +80,22 @@ Scope {
     kind = k;
     refresh();
   }
-  function toggleKind(k) { setKind(kind === k ? "" : k); }
+  // какие острова включены: настройки (SUPER+\) лежат в ~/.config/fedoraas/settings.conf, ключ island_<имя>=0 выключает остров
+  property var flags: ({})
+  function enabled(k) { return flags["island_" + k] !== "0"; }
+  FileView {
+    path: Quickshell.env("HOME") + "/.config/fedoraas/settings.conf"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: isl.flags = Util.parseKv(text())
+    onLoadFailed: isl.flags = ({})
+  }
+  // выключенный остров не открывается; уже открытый можно закрыть
+  function toggleKind(k) {
+    if (kind !== k && !enabled(k)) return;
+    setKind(kind === k ? "" : k);
+  }
   function setOpen(v) { setKind(v ? "clock" : ""); }
   function refresh() {
     if (kind === "clock") {

@@ -27,7 +27,9 @@
     "format-wifi": "{essid} {signalStrength}%",
     "format-ethernet": "eth",
     "format-disconnected": "offline",
-    "tooltip-format-wifi": "{essid} · {signalStrength}% · {frequency} GHz · ↓ {bandwidthDownBytes}  ↑ {bandwidthUpBytes}"
+    "tooltip-format-wifi": "{essid} · {signalStrength}% · {frequency} GHz · ↓ {bandwidthDownBytes}  ↑ {bandwidthUpBytes}",
+    "on-click": "quickshell ipc call island wifi",
+    "on-click-right": "quickshell ipc call quicksettings wifi"
   },
   "battery": {
     "format": "{capacity}%",
@@ -37,7 +39,8 @@
     "states": { "warning": 20, "critical": 10 },
     "interval": 20,
     "tooltip-format": "{timeTo}",
-    "on-click": "quickshell ipc call quicksettings toggle"
+    "on-click": "quickshell ipc call island battery",
+    "on-click-right": "quickshell ipc call quicksettings toggle"
   },
   "custom/notification": {
     "tooltip": false,

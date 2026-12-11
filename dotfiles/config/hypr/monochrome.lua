@@ -135,6 +135,8 @@ hl.bind(mod .. " + SHIFT + F4", hl.dsp.exec_cmd(mixer .. "mic"))
 hl.bind(mod .. " + SHIFT + D", hl.dsp.exec_cmd(mixer .. "duck"))
 -- игровой остров
 hl.bind(mod .. " + CTRL + 4", hl.dsp.exec_cmd("quickshell ipc call island game"))
+hl.bind(mod .. " + CTRL + 5", hl.dsp.exec_cmd("quickshell ipc call island wifi"))
+hl.bind(mod .. " + CTRL + 6", hl.dsp.exec_cmd("quickshell ipc call island battery"))
 
 -- правила окон. Каждое правило отдельно: непонятное поле не должно ломать соседние.
 local function wrule(what, t)

@@ -115,4 +115,62 @@ QtObject {
       game: m.game || "off"
     };
   }
+
+  // ---- острова Wi-Fi и батареи (данные из scripts/stats.sh net и stats.sh bat) ----
+
+  // сеть из строк stats.sh net; чего нет, то пустая строка или -1
+  function netModel(m) {
+    const num = v => { const n = parseFloat(v); return isFinite(n) ? n : -1; };
+    const nets = [];
+    for (let i = 1; i <= 5; i++) {
+      const f = String(m["nw" + i] || "").split("\x1f");
+      if (f.length < 4 || f[0] === "") continue;
+      nets.push({ ssid: f[0], signal: Math.max(0, Math.min(100, parseInt(f[1]) || 0)), sec: f[2] || "", cur: f[3] === "1" });
+    }
+    return {
+      radio: m.net_radio || "none",           // on, off или none (нет NetworkManager)
+      dev: m.net_dev || "",
+      type: m.net_type || "none",             // wifi, ethernet, other или none
+      ssid: m.net_ssid || "",
+      signal: Math.max(-1, Math.min(100, num(m.net_signal))),
+      rate: num(m.net_rate),                  // Мбит/с
+      freq: num(m.net_freq),                  // МГц
+      sec: m.net_sec || "",
+      ip: m.net_ip || "",
+      gw: m.net_gw || "",
+      rxb: num(m.rxb),
+      txb: num(m.txb),
+      nets: nets
+    };
+  }
+
+  // Скорость по двум замерам счётчика байтов: -1, если замера нет, прошло слишком много времени или счётчик сбросился
+  function speedOf(prev, cur, dtMs) {
+    if (prev < 0 || cur < 0 || dtMs <= 0 || dtMs > 4000 || cur < prev) return -1;
+    return (cur - prev) * 1000 / dtMs;
+  }
+
+  // батарея из строк stats.sh bat (энергия в мВт·ч, мощность в мВт)
+  function batModel(m) {
+    const num = (v, d) => { const n = parseInt(v); return isNaN(n) ? d : n; };
+    return {
+      present: m.bat === "ok",
+      pct: Math.max(0, Math.min(100, num(m.bat_pct, 0))),
+      status: m.bat_status || "Unknown",     // Charging, Discharging, Full, Not charging, Unknown
+      mw: Math.max(0, num(m.bat_mw, 0)),
+      now: Math.max(0, num(m.bat_now, 0)),
+      full: Math.max(0, num(m.bat_full, 0)),
+      design: Math.max(0, num(m.bat_design, 0)),
+      health: Math.max(0, Math.min(100, num(m.bat_health, 0))),
+      eta: num(m.bat_eta, -1),               // минуты, -1 если неизвестно
+      cycles: num(m.bat_cycles, -1),
+      mv: num(m.bat_mv, -1),
+      limit: num(m.bat_limit, -1),           // ограничение заряда в %, -1 если нет
+      tech: m.bat_tech || "",
+      model: m.bat_model || "",
+      mfr: m.bat_mfr || "",
+      ac: m.ac === "1",
+      profile: m.profile || "none"
+    };
+  }
 }

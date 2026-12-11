@@ -700,6 +700,79 @@ check "Island.qml: IPC game() и процессы stats.sh gpu и mixer.sh state
 check "rice знает службу gamed" bash -c 'grep -q "gamed)" "$0" && grep -q "gamed" "$1"' "$D/local/bin/rice" "$D/local/bin/rice-check"
 check "theme после reload вызывает game reapply" grep -q 'game" reapply' "$D/local/bin/theme"
 
+echo "== острова сети и батареи =="
+STN="$D/config/quickshell/scripts/stats.sh"
+NT=$(mktemp -d); mkdir -p "$NT/bin" "$NT/sys/class/power_supply/"{BAT0,AC,hidpp_battery_0} "$NT/sys/class/net/wlan0/statistics"
+pw="$NT/sys/class/power_supply"
+printf 'Battery\n' > "$pw/BAT0/type"; printf 'Discharging\n' > "$pw/BAT0/status"
+printf '40000000\n' > "$pw/BAT0/energy_now"; printf '60000000\n' > "$pw/BAT0/energy_full"; printf '70000000\n' > "$pw/BAT0/energy_full_design"
+printf '15000000\n' > "$pw/BAT0/power_now"; printf '11500000\n' > "$pw/BAT0/voltage_now"; printf '212\n' > "$pw/BAT0/cycle_count"
+printf 'Li-ion\n' > "$pw/BAT0/technology"; printf 'L23M4PF0\n' > "$pw/BAT0/model_name"; printf 'SMP\n' > "$pw/BAT0/manufacturer"
+printf '66\n' > "$pw/BAT0/capacity"; printf '80\n' > "$pw/BAT0/charge_control_end_threshold"
+printf 'Mains\n' > "$pw/AC/type"; printf '0\n' > "$pw/AC/online"
+printf 'Battery\n' > "$pw/hidpp_battery_0/type"; printf 'Device\n' > "$pw/hidpp_battery_0/scope"; printf '50\n' > "$pw/hidpp_battery_0/capacity"
+printf '#!/bin/bash\necho balanced\n' > "$NT/power.sh"
+bats() { STATS_SYS="${1:-$NT/sys}" STATS_POWER="$NT/power.sh" bash "$STN" bat; }
+bats > "$NT/bat1.txt" 2>"$NT/bat1.err"
+check "stats.sh bat: заряд, статус, мощность, ёмкость и износ" bash -c 'grep -qx "mode=bat" "$0" && grep -qx "bat=ok" "$0" && grep -qx "bat_count=1" "$0" && grep -qx "bat_pct=66" "$0" && grep -qx "bat_status=Discharging" "$0" && grep -qx "bat_mw=15000" "$0" && grep -qx "bat_now=40000" "$0" && grep -qx "bat_full=60000" "$0" && grep -qx "bat_design=70000" "$0" && grep -qx "bat_health=85" "$0"' "$NT/bat1.txt"
+check "stats.sh bat: осталось 160 минут (40 Вт·ч при 15 Вт), циклы, напряжение, лимит заряда, модель, профиль" bash -c 'grep -qx "bat_eta=160" "$0" && grep -qx "bat_cycles=212" "$0" && grep -qx "bat_mv=11500" "$0" && grep -qx "bat_limit=80" "$0" && grep -qx "bat_model=L23M4PF0" "$0" && grep -qx "bat_mfr=SMP" "$0" && grep -qx "bat_tech=Li-ion" "$0" && grep -qx "ac=0" "$0" && grep -qx "profile=balanced" "$0"' "$NT/bat1.txt"
+check "stats.sh bat: периферия (scope=Device) батареей не считается, ошибок в stderr нет" bash -c 'grep -qx "bat_count=1" "$0" && [ ! -s "$1" ]' "$NT/bat1.txt" "$NT/bat1.err"
+printf 'Charging\n' > "$pw/BAT0/status"; printf '1\n' > "$pw/AC/online"
+bats 2>/dev/null | grep -qx "bat_eta=80" && bats | grep -qx "ac=1" && ok "stats.sh bat: при зарядке до полной 80 минут и ac=1" || bad "stats.sh bat: при зарядке до полной 80 минут и ac=1"
+printf 'Full\n' > "$pw/BAT0/status"
+bats | grep -qx "bat_eta=-1" && ok "stats.sh bat: заряжена — времени нет (-1)" || bad "stats.sh bat: заряжена — времени нет (-1)"
+printf 'Discharging\n' > "$pw/BAT0/status"; printf '0\n' > "$pw/BAT0/power_now"
+bats | grep -qx "bat_eta=-1" && ok "stats.sh bat: мощность 0 — времени нет, деления на ноль нет" || bad "stats.sh bat: мощность 0 — времени нет, деления на ноль нет"
+# батарея с зарядом в мкА·ч (charge_*), ток отрицательный (так делают некоторые драйверы)
+mkdir -p "$NT/sys2/class/power_supply/BAT1"; b1="$NT/sys2/class/power_supply/BAT1"
+printf 'Battery\n' > "$b1/type"; printf 'Discharging\n' > "$b1/status"
+printf '2000000\n' > "$b1/charge_now"; printf '4000000\n' > "$b1/charge_full"; printf '5000000\n' > "$b1/charge_full_design"
+printf '%s\n' '-1000000' > "$b1/current_now"; printf '10000000\n' > "$b1/voltage_now"
+bats "$NT/sys2" > "$NT/bat2.txt" 2>/dev/null
+check "stats.sh bat: заряд в мкА·ч пересчитывается в Вт·ч по напряжению (10 В: 20 из 40 Вт·ч), ток по модулю" bash -c 'grep -qx "bat_now=20000" "$0" && grep -qx "bat_full=40000" "$0" && grep -qx "bat_mw=10000" "$0" && grep -qx "bat_pct=50" "$0" && grep -qx "bat_health=80" "$0" && grep -qx "bat_eta=120" "$0"' "$NT/bat2.txt"
+bats "$NT/nothing" > "$NT/bat3.txt" 2>/dev/null
+check "stats.sh bat: батареи нет (ПК, виртуалка) — bat=none, профиль всё равно отдаётся" bash -c 'grep -qx "bat=none" "$0" && grep -qx "ac=0" "$0" && grep -qx "profile=balanced" "$0" && ! grep -q "^bat_pct" "$0"' "$NT/bat3.txt"
+printf '#!/bin/bash\necho bogus\n' > "$NT/power2.sh"
+check "stats.sh bat: неизвестный профиль приводится к none" bash -c 'STATS_SYS="$1/nothing" STATS_POWER="$1/power2.sh" bash "$0" bat | grep -qx "profile=none"' "$STN" "$NT"
+# сеть: заглушки ip и nmcli
+printf '%s\n' '#!/bin/bash' 'case "$*" in' \
+  '  "route show default") echo "default via 192.168.1.1 dev wlan0 proto dhcp metric 600";;' \
+  '  "-4 -o addr show dev wlan0") echo "3: wlan0    inet 192.168.1.23/24 brd 192.168.1.255 scope global dynamic wlan0";;' \
+  'esac' > "$NT/bin/ip"
+printf '%s\n' '#!/bin/bash' 'case "$*" in' \
+  '  "radio wifi") echo "${NM_RADIO:-enabled}";;' \
+  '  "-t -e no -f DEVICE,TYPE dev") printf "wlan0:wifi\nlo:loopback\n";;' \
+  '  "-t -e no -f IN-USE,SIGNAL,RATE,FREQ,SECURITY,SSID dev wifi list") [ -n "$NM_NOLIST" ] && exit 0; printf "*:72:270 Mbit/s:5180 MHz:WPA2:Home: 5G\n :55:130 Mbit/s:2412 MHz:WPA2:Cafe\n :40:130 Mbit/s:2412 MHz:--:Open Net\n :30:65 Mbit/s:2437 MHz:WPA2:Cafe\n :20:65 Mbit/s:2437 MHz:WPA2:\n";;' \
+  'esac' > "$NT/bin/nmcli"
+chmod +x "$NT/bin"/*
+printf '123456\n' > "$NT/sys/class/net/wlan0/statistics/rx_bytes"; printf '7890\n' > "$NT/sys/class/net/wlan0/statistics/tx_bytes"
+nets() { STATS_SYS="$NT/sys" PATH="$NT/bin:$PATH" bash "$STN" net; }
+nets > "$NT/net1.txt" 2>"$NT/net1.err"
+check "stats.sh net: Wi-Fi — сеть с двоеточием в имени цела, сигнал, скорость, диапазон, защита" bash -c 'grep -qx "mode=net" "$0" && grep -qx "net_radio=on" "$0" && grep -qx "net_type=wifi" "$0" && grep -qx "net_dev=wlan0" "$0" && grep -qx "net_ssid=Home: 5G" "$0" && grep -qx "net_signal=72" "$0" && grep -qx "net_rate=270" "$0" && grep -qx "net_freq=5180" "$0" && grep -qx "net_sec=WPA2" "$0"' "$NT/net1.txt"
+check "stats.sh net: адрес, шлюз и счётчики байтов" bash -c 'grep -qx "net_ip=192.168.1.23/24" "$0" && grep -qx "net_gw=192.168.1.1" "$0" && grep -qx "rxb=123456" "$0" && grep -qx "txb=7890" "$0"' "$NT/net1.txt"
+check "stats.sh net: сети рядом без повторов и скрытых, по убыванию сигнала, текущая помечена, открытая без защиты" bash -c 'grep -qxF $'"'"'nw1=Home: 5G\03772\037WPA2\0371'"'"' "$0" && grep -qxF $'"'"'nw2=Cafe\03755\037WPA2\0370'"'"' "$0" && grep -qxF $'"'"'nw3=Open Net\03740\037\0370'"'"' "$0" && ! grep -q "^nw4=" "$0"' "$NT/net1.txt"
+check "stats.sh net: ни одной ошибки в stderr" bash -c '[ ! -s "$0" ]' "$NT/net1.err"
+NM_RADIO=disabled nets > "$NT/net2.txt" 2>/dev/null
+check "stats.sh net: Wi-Fi выключен — net_radio=off, список сетей не запрашивается" bash -c 'grep -qx "net_radio=off" "$0" && grep -qx "net_ssid=" "$0" && ! grep -q "^nw1=" "$0"' "$NT/net2.txt"
+NM_NOLIST=1 nets > "$NT/net3.txt" 2>/dev/null
+check "stats.sh net: нет активной сети — ssid пуст, а скрипт не падает" bash -c 'grep -qx "net_ssid=" "$0" && grep -qx "net_signal=" "$0"' "$NT/net3.txt"
+mkdir -p "$NT/plain"; for t in awk sed head timeout dirname; do ln -sf "$(command -v "$t")" "$NT/plain/$t"; done
+STATS_SYS="$NT/nothing" PATH="$NT/plain" "$(command -v bash)" "$STN" net > "$NT/net4.txt" 2>/dev/null
+check "stats.sh net: без NetworkManager и ip — net_radio=none, net_type=none, скрипт не падает" bash -c 'grep -qx "net_radio=none" "$0" && grep -qx "net_type=none" "$0" && grep -qx "net_dev=" "$0"' "$NT/net4.txt"
+check "stats.sh: неизвестный режим по-прежнему ошибка, а net и bat принимаются" bash -c '! bash "$0" bogus 2>/dev/null && STATS_SYS=/nonexistent bash "$0" bat >/dev/null 2>&1 && STATS_SYS=/nonexistent PATH=/usr/bin:/bin bash "$0" net >/dev/null 2>&1' "$STN"
+rm -rf "$NT"
+check "Waybar: клик по сети открывает остров, правый клик открывает быстрые настройки на странице Wi-Fi" bash -c 'jq -e ".network.\"on-click\" == \"quickshell ipc call island wifi\" and .network.\"on-click-right\" == \"quickshell ipc call quicksettings wifi\"" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
+check "Waybar: клик по батарее открывает остров, правый клик быстрые настройки" bash -c 'jq -e ".battery.\"on-click\" == \"quickshell ipc call island battery\" and .battery.\"on-click-right\" == \"quickshell ipc call quicksettings toggle\"" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
+check "Waybar: у каждого модуля по центру и справа есть on-click (всё кликабельно)" bash -c 'for m in $(jq -r "[.\"modules-center\",.\"modules-right\"] | add | .[]" "$0"); do jq -e --arg m "$m" ".[\$m].\"on-click\" != null" "$0" >/dev/null || { echo "нет on-click: $m"; exit 1; }; done' "$D/config/waybar/config.jsonc"
+for kk in 'mod .. " + CTRL + 5"|island wifi' 'mod .. " + CTRL + 6"|island battery'; do
+  check "monochrome.lua: ${kk%%|*} → ${kk##*|}" bash -c 'grep -F "hl.bind(" "$0" | grep -F "$1" | grep -qF "$2"' "$ML" "${kk%%|*}" "${kk##*|}"
+done
+for kk in "SUPER + CTRL + 5" "SUPER + CTRL + 6"; do
+  check "шпаргалка знает $kk" bash -c 'jq -e --arg k "$0" "[.[].items[].keys] | index(\$k)" "$1" >/dev/null' "$kk" "$D/config/quickshell/keybinds.json"
+done
+check "Island.qml: IPC wifi() и battery(), процессы stats.sh net и bat, действия через nmcli и power.sh" bash -c 'grep -q "function wifi(): void" "$0/Island.qml" && grep -q "function battery(): void" "$0/Island.qml" && grep -q "stats.sh\", \"net\"" "$0/Island.qml" && grep -q "stats.sh\", \"bat\"" "$0/Island.qml" && grep -q "\"nmcli\", \"radio\", \"wifi\"" "$0/Island.qml" && grep -q "power.sh\", \"set\"" "$0/Island.qml"' "$D/config/quickshell"
+check "QuickSettings.qml: IPC wifi() открывает страницу Wi-Fi" bash -c 'grep -q "function wifi(): void" "$0/QuickSettings.qml" && grep -q "openPage(\"wifi\")" "$0/QuickSettings.qml"' "$D/config/quickshell"
+
 echo "== режим отрисовки оболочки (rice render) =="
 RH=$(mktemp -d); mkdir -p "$RH/.config/themes"; mkdir -p "$RH/bin"
 python3 - "$D/local/bin/rice" "$RH/funcs.sh" <<'PY'

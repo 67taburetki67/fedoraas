@@ -1,6 +1,6 @@
 import QtQuick
 
-// Общая рамка островов cpu и ram: таблетка раскрывается в карточку, содержимое проявляется в конце.
+// Общая рамка островов cpu, ram, сети и батареи: таблетка раскрывается в карточку, содержимое проявляется в конце.
 // Устроена как IslandCard у часов, только растёт из правого верхнего угла (под модулями cpu и ram в Waybar).
 // Содержимое кладётся прямо внутрь и рисуется в координатах карточки expandedW x expandedH.
 // Чистый QtQuick: данные и цвета приходят снаружи, поэтому её можно проверять отдельно (tests/island_stats).
@@ -39,6 +39,34 @@ Item {
     if (n >= 1024) return Math.round(n / 1024) + " МиБ";
     return Math.round(n) + " КиБ";
   }
+
+  // «1,2 МБ/с», «340 КБ/с», «0 Б/с» из байтов в секунду
+  function fmtSpeed(b) {
+    const n = Math.max(0, Number(b) || 0);
+    if (n >= 1048576) return (n / 1048576).toFixed(1).replace(".", ",") + " МБ/с";
+    if (n >= 1024) return Math.round(n / 1024) + " КБ/с";
+    return Math.round(n) + " Б/с";
+  }
+
+  // диапазон Wi-Fi по частоте в МГц
+  function band(freq) {
+    if (freq >= 5925) return "6 ГГц";
+    if (freq >= 4900) return "5 ГГц";
+    if (freq >= 2400) return "2,4 ГГц";
+    return "";
+  }
+
+  // «2 ч 05 мин», «40 мин» из минут; отрицательное число (неизвестно) даёт пустую строку
+  function fmtEta(min) {
+    if (min < 0) return "";
+    const h = Math.floor(min / 60);
+    const mm = min % 60;
+    if (h === 0) return mm + " мин";
+    return h + " ч " + (mm < 10 ? "0" : "") + mm + " мин";
+  }
+
+  // «12,5 Вт·ч» из мВт·ч
+  function fmtWh(mwh) { return (Math.max(0, Number(mwh) || 0) / 1000).toFixed(1).replace(".", ",") + " Вт·ч"; }
 
   // «1 поток, 2 потока, 5 потоков»
   function plural(n, one, few, many) {

@@ -12,6 +12,8 @@ IslandCard 1.0 IslandCard.qml
 IslandCpu 1.0 IslandCpu.qml
 IslandRam 1.0 IslandRam.qml
 IslandGame 1.0 IslandGame.qml
+IslandWifi 1.0 IslandWifi.qml
+IslandBattery 1.0 IslandBattery.qml
 Island 1.0 Island.qml
 Player 1.0 Player.qml
 Cheatsheet 1.0 Cheatsheet.qml

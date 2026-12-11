@@ -135,6 +135,7 @@ Scope {
     target: "quicksettings"
     function toggle(): void { qk.shown = !qk.shown }
     function show(): void { qk.shown = true }
+    function wifi(): void { qk.shown = true; qk.openPage("wifi") }   // из острова сети: сразу страница Wi-Fi
     function hide(): void { qk.shown = false }
   }
 

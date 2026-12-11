@@ -14,6 +14,8 @@
     { "keys": "SUPER + CTRL + 2", "desc": "остров: cpu (клик по cpu)" },
     { "keys": "SUPER + CTRL + 3", "desc": "остров: ram (клик по ram)" },
     { "keys": "SUPER + CTRL + 4", "desc": "остров: игровой (режим, видеокарта, микшер)" },
+    { "keys": "SUPER + CTRL + 5", "desc": "остров: сеть (клик по Wi-Fi в Waybar)" },
+    { "keys": "SUPER + CTRL + 6", "desc": "остров: батарея (клик по батарее)" },
     { "keys": "SUPER + /  или  F1", "desc": "эта шпаргалка" },
     { "keys": "Esc", "desc": "закрыть любой оверлей" } ] },
   { "title": "окна", "items": [

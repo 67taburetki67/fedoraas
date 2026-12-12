@@ -7,7 +7,7 @@
 #   rice-settings unset КЛЮЧ              вернуть умолчание
 #   rice-settings bar list|add|rm|move|shift|reset   модули Waybar
 #   rice-settings apply [--no-reload]     пересоздать файлы и применить (--no-reload: только файлы, для установщика)
-#   rice-settings reset [kb|win|islands|bar|wall|all]
+#   rice-settings reset [kb|win|islands|bar|wall|sounds|all]
 #   rice-settings about [--copy]          сведения о системе (--copy: готовый отчёт в буфер обмена, для вопроса в issue)
 #
 # Выбор лежит в ~/.config/fedoraas/settings.conf (строки ключ=значение), обновления райса его не трогают.
@@ -18,6 +18,7 @@
 # Ключи: kb_layouts kb_toggle blur blur_terminal opacity_active opacity_inactive app.КЛАСС (прозрачность окна
 # относительно общей) wall_anim (растекание новых обоев, 0/1) wall_corner (tl tr bl br random)
 # island_clock|cpu|ram|game|wifi|battery hide_clock|cpu|ram|game|wifi|battery (скрытые блоки острова через запятую)
+# sounds_dir sounds_bind sounds_stop_bind (пусто: без бинда) sounds_close sounds_overlap (саундпад, см. `sounds`)
 # bar_left bar_center bar_right.
 DIR="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}"
 CONF="$DIR/settings.conf"
@@ -31,6 +32,8 @@ THEMES_DIR="${RICE_THEMES_DIR:-$HOME/.config/themes}"
 OS_RELEASE="${RICE_OS_RELEASE:-/etc/os-release}"
 PROC="${RICE_PROC:-/proc}"
 XKB_LST="${RICE_XKB_LST:-/usr/share/X11/xkb/rules/evdev.lst}"
+KEYBINDS="${RICE_KEYBINDS:-$HOME/.config/quickshell/keybinds.json}"
+SOUND_BIND="CTRL + slash"
 
 # ---------- справочники ----------
 # модуль|название|подсказка. «ws» — десять кружков рабочих столов (custom/ws1…custom/ws10)
@@ -113,7 +116,10 @@ raw() {
 }
 dflt() {
   case "$1" in
-    blur|blur_terminal|island_*|wall_anim) echo 1 ;;
+    blur|blur_terminal|island_*|wall_anim|sounds_close) echo 1 ;;
+    sounds_dir) echo "~/Sounds" ;;
+    sounds_overlap) echo 0 ;;
+    sounds_bind) echo "$SOUND_BIND" ;;
     wall_corner) echo tl ;;
     opacity_active) echo 0.96 ;;
     opacity_inactive) echo 0.88 ;;
@@ -153,6 +159,35 @@ layout_known() {
 }
 toggle_opt() { printf '%s\n' "$TOGGLES" | awk -F'|' -v t="$1" '$1 == t { print $2; f = 1 } END { exit !f }'; }
 block_has() { printf '%s\n' "$ISLAND_BLOCKS" | awk -F'|' -v i="$1" -v b="$2" '$1 == i && $2 == b { f = 1 } END { exit !f }'; }
+# сочетание клавиш в записи Hyprland: «CTRL + slash», «SUPER + SHIFT + S», «F9» (без модификатора можно только F1–F12)
+bind_ok() {
+  [[ "$1" =~ ^((SUPER|CTRL|ALT|SHIFT)\ \+\ )+(code:[0-9]+|[A-Za-z0-9_]+)$ ]] || [[ "$1" =~ ^F([1-9]|1[0-2])$ ]]
+}
+# сочетание в единый вид «модификаторы:клавиша», чтобы сравнивать с записями шпаргалки (там «SUPER + /»)
+bind_norm() {
+  printf '%s\n' "$1" | awk -v q="'" '
+    { n = split($0, a, " \\+ "); k = tolower(a[n])
+      for (i = 1; i < n; i++) { t = tolower(a[i]); if (t == "mod") t = "super"; m[t] = 1 }
+      s["/"] = "slash"; s["\\"] = "backslash"; s["\\\\"] = "backslash"; s[","] = "comma"; s["."] = "period"; s[";"] = "semicolon"
+      s[q] = "apostrophe"; s["-"] = "minus"; s["="] = "equal"; s["["] = "bracketleft"; s["]"] = "bracketright"; s["`"] = "grave"
+      if (k in s) k = s[k]
+      o = ""; if (m["alt"]) o = o "a"; if (m["ctrl"]) o = o "c"; if (m["shift"]) o = o "s"; if (m["super"]) o = o "u"
+      print o ":" k }'
+}
+# если сочетание уже занято другим биндом райса, печатает его описание (код 0)
+bind_taken() {
+  local want k d alt
+  [ -r "$KEYBINDS" ] || return 1
+  want=$(bind_norm "$1")
+  while IFS='|' read -r k d; do
+    case "$d" in саундпад*) continue ;; esac
+    # в шпаргалке у одного действия может быть два сочетания: «SUPER + /  или  F1»
+    while IFS= read -r alt; do
+      [ "$(bind_norm "$alt")" = "$want" ] && { printf '%s\n' "$d"; return 0; }
+    done < <(printf '%s\n' "${k//  или  /$'\n'}")
+  done < <(sed -n 's/.*"keys": "\([^"]*\)", "desc": "\([^"]*\)".*/\1|\2/p' "$KEYBINDS")
+  return 1
+}
 cat_has() { printf '%s\n' "$CATALOG" | awk -F'|' -v t="$1" '$1 == t { f = 1 } END { exit !f }'; }
 
 # печатает значение в том виде, в каком его надо хранить; код 1 и сообщение, если значение не подходит
@@ -181,6 +216,20 @@ check_value() {
       [[ "${k#app.}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "имя окна: буквы, цифры, точка, дефис и подчёркивание" >&2; return 1; }
       opacity_ok "$v" || { echo "прозрачность: число от 0.30 до 1.00" >&2; return 1; }
       opacity_norm "$v"; echo ;;
+    sounds_close|sounds_overlap)
+      case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
+    sounds_dir)
+      [[ "$v" =~ ^(~|/)[^[:cntrl:]]*$ ]] && [ "${#v}" -le 300 ] || { echo "папка: путь от корня или от ~ (например ~/Sounds), без управляющих символов" >&2; return 1; }
+      printf '%s\n' "$v" ;;
+    sounds_bind|sounds_stop_bind)
+      if [ -z "$v" ]; then
+        [ "$k" = sounds_stop_bind ] || { echo "бинд панели не может быть пустым (вернуть умолчание: unset $k)" >&2; return 1; }
+        echo; return 0
+      fi
+      bind_ok "$v" || { echo "сочетание пишется как в Hyprland: CTRL + slash, SUPER + SHIFT + S, ALT + code:61; без модификатора можно только F1–F12" >&2; return 1; }
+      [ "$v" != "$(getv "$([ "$k" = sounds_bind ] && echo sounds_stop_bind || echo sounds_bind)")" ] || { echo "панель и «стоп» не могут быть на одном сочетании" >&2; return 1; }
+      if l=$(bind_taken "$v"); then echo "сочетание уже занято: $l" >&2; return 1; fi
+      printf '%s\n' "$v" ;;
     hide_clock|hide_cpu|hide_ram|hide_game|hide_wifi|hide_battery)
       local t
       for t in ${v//,/ }; do block_has "${k#hide_}" "$t" || { echo "у острова ${k#hide_} нет блока $t" >&2; return 1; }; done
@@ -313,6 +362,13 @@ lua_gen() {
     if [ "$(getv blur_terminal)" = 0 ]; then
       echo "try(\"терминал без размытия\", function() hl.window_rule({ name = \"rs-terminal-noblur\", match = { class = \"^($TERMS)\$\" }, no_blur = true }) end)"
     fi
+    # саундпад: сочетание можно сменить; прежнее (из monochrome.lua) снимаем, иначе панель открывалась бы двумя клавишами
+    if v=$(raw sounds_bind) && [ "$v" != "$SOUND_BIND" ]; then
+      echo "try(\"бинд саундпада\", function() hl.unbind(\"$SOUND_BIND\"); hl.bind(\"$v\", hl.dsp.exec_cmd(\"quickshell ipc call soundpad toggle\")) end)"
+    fi
+    if v=$(raw sounds_stop_bind) && [ -n "$v" ]; then
+      echo "try(\"бинд «стоп» саундпада\", function() hl.bind(\"$v\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/sounds stop\")) end)"
+    fi
     # прозрачность отдельных приложений: множитель к общей, 1.00 = как у всех
     while IFS='|' read -r k val; do
       [ -n "$k" ] || continue
@@ -350,7 +406,7 @@ apply_bar() {
 }
 apply_for_key() {
   case "$1" in
-    kb_*|blur|blur_terminal|opacity_*|app.*) apply_hypr ;;
+    kb_*|blur|blur_terminal|opacity_*|app.*|sounds_bind|sounds_stop_bind) apply_hypr ;;
     bar_*) apply_bar ;;
     *) ;;   # острова и обои читают файл настроек сами
   esac
@@ -380,6 +436,7 @@ dump() {
     bar_zone_of "$t" >/dev/null || off="${off:+$off,}$t"
   done
   echo "bar_off=$off"
+  for k in sounds_dir sounds_bind sounds_stop_bind sounds_close sounds_overlap; do echo "$k=$(getv "$k")"; done
   for k in clock cpu ram game wifi battery; do
     echo "hide_$k=$(getv "hide_$k")"
     echo "blk.$k=$(printf '%s\n' "$ISLAND_BLOCKS" | awk -F'|' -v i="$k" '$1 == i { print $2 ":" $3 }' | paste -sd, -)"
@@ -491,7 +548,7 @@ case "$cmd" in
     [ $# -ge 1 ] || die "set КЛЮЧ ЗНАЧЕНИЕ"
     k="$1"; v="${2:-}"
     # пустое значение разрешено только у списков модулей (пустая зона), у остальных оно ошибка
-    case "$k" in bar_left|bar_center|bar_right|hide_*) ;; *) [ -n "$v" ] || die "пустое значение: $k (чтобы вернуть умолчание: unset $k)" ;; esac
+    case "$k" in bar_left|bar_center|bar_right|hide_*|sounds_stop_bind) ;; *) [ -n "$v" ] || die "пустое значение: $k (чтобы вернуть умолчание: unset $k)" ;; esac
     lock
     val=$(check_value "$k" "$v") || exit 1
     conf_set "$k" "$val" || die "не записать $CONF"
@@ -527,12 +584,13 @@ case "$cmd" in
       win) for k in blur blur_terminal opacity_active opacity_inactive; do conf_del "$k"; done; conf_del_prefix "app." ;;
       islands) conf_del_prefix "island_"; conf_del_prefix "hide_" ;;
       wall) conf_del wall_anim; conf_del wall_corner ;;
+      sounds) conf_del_prefix "sounds_" ;;
       bar) conf_del bar_left; conf_del bar_center; conf_del bar_right ;;
       all) : > "$CONF" ;;
-      *) die "reset kb | win | islands | bar | wall | all" ;;
+      *) die "reset kb | win | islands | bar | wall | sounds | all" ;;
     esac
     apply_hypr && apply_bar ;;
   *)
-    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|all] | about [--copy|--text]" >&2
+    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|sounds|all] | about [--copy|--text]" >&2
     exit 2 ;;
 esac

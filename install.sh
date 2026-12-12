@@ -14,7 +14,7 @@ usage() { cat <<'U'
   --no-packages   не ставить пакеты, только скопировать конфиги
   --with-lock     поставить hyprlock для ручной блокировки экрана (автоблокировки нет никогда)
   --layout us,ru  раскладки клавиатуры
-  --extras СПИСОК необязательное без вопросов: flathub,codecs,telegram,discord,steam,gaming,bibata,satty,starship или all (none: ни одной из них).
+  --extras СПИСОК необязательное без вопросов: flathub,codecs,telegram,discord,steam,gaming,soundpad,bibata,satty,starship или all (none: ни одной из них).
                   Пакеты самого райса из репозиториев Fedora (в том числе starship) ставятся как обычно, это не --extras.
                   bibata: курсор из COPR; satty: редактор скриншотов, собирается через cargo; starship: установка скриптом с сайта, если нет в dnf.
                   Без этого параметра --yes их не ставит, а без --yes установщик спрашивает про каждую.
@@ -39,7 +39,7 @@ done
 if [ -n "$EXTRAS" ]; then
   # shellcheck disable=SC2086
   for t in ${EXTRAS//,/ }; do
-    case "$t" in all|none|flathub|codecs|telegram|discord|steam|gaming|bibata|satty|starship) ;; *) echo "неизвестная программа в --extras: $t (можно: flathub codecs telegram discord steam gaming bibata satty starship all none)"; exit 1 ;; esac
+    case "$t" in all|none|flathub|codecs|telegram|discord|steam|gaming|soundpad|bibata|satty|starship) ;; *) echo "неизвестная программа в --extras: $t (можно: flathub codecs telegram discord steam gaming soundpad bibata satty starship all none)"; exit 1 ;; esac
   done
 fi
 
@@ -555,6 +555,20 @@ gaming_setup() {
   return 0
 }
 
+# саундпад (панель звуков на Ctrl+/): PWSP из стороннего COPR arabianq/pwsp, его служба и папка ~/Sounds
+soundpad_setup() {
+  say "Саундпад: PWSP (сторонний репозиторий COPR arabianq/pwsp) и папка ~/Sounds"
+  if ! have_pkg pwsp; then
+    sudo dnf copr enable -y arabianq/pwsp || { warn "COPR arabianq/pwsp не подключился (нет сети или для Fedora ${VERSION_ID:-?} нет сборки): панель звуков останется без PWSP; позже: ./install.sh --extras soundpad"; return 0; }
+    dnf_try pwsp
+  fi
+  have_pkg pwsp || { warn "pwsp не установился: панель звуков (Ctrl+/) покажет подсказку, звуки играть не будет"; return 0; }
+  mkdir -p "$HOME/Sounds"
+  systemctl --user enable --now pwsp-daemon >/dev/null 2>&1 || warn "служба pwsp-daemon сейчас не запустилась: она поднимется при первом звуке или командой systemctl --user enable --now pwsp-daemon"
+  echo "  Положи звуки в ~/Sounds и нажми Ctrl+/. В Discord и играх выбери микрофоном pwsp-virtual-mic."
+  return 0
+}
+
 extras_setup() {
   [ "$PKGS" = 1 ] || return 0
   say "Необязательные программы"
@@ -565,6 +579,7 @@ extras_setup() {
   if extra_wanted discord "Discord (Flatpak)?"; then flatpak_app com.discordapp.Discord Discord; any=1; fi
   if extra_wanted steam "Steam (подключит RPM Fusion nonfree)?"; then steam_setup; any=1; fi
   if extra_wanted gaming "Игровые утилиты gamemode, gamescope, mangohud?"; then gaming_setup; any=1; fi
+  if extra_wanted soundpad "Саундпад: PWSP из стороннего COPR arabianq/pwsp (звуки из папки ~/Sounds в микрофон Discord и игр)?"; then soundpad_setup; any=1; fi
   [ "$any" = 1 ] || echo "  пропущено (позже: ./install.sh --extras all)"
   return 0
 }

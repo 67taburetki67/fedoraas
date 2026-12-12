@@ -990,6 +990,72 @@ check "install.sh: версия райса для «О системе» берё
 check "Quickshell: страница «О системе» есть в окне настроек, читает rice-settings about только при открытии, кнопка копирует отчёт" bash -c 'q="$0/dotfiles/config/quickshell"
   grep -q "SettingsAbout 1.0 SettingsAbout.qml" "$q/qmldir" && grep -q "id: \"about\"" "$q/Settings.qml" && grep -q "SettingsAbout {" "$q/Settings.qml" \
   && grep -q "function loadAbout" "$q/Settings.qml" && grep -q "command: \[st.bin, \"about\"\]" "$q/Settings.qml" && grep -q "\"about\", \"--copy\"" "$q/SettingsAbout.qml"' "$ROOT"
+echo "== саундпад (sounds, панель CTRL+/) =="
+SND="$D/local/bin/sounds"
+QSD="$D/config/quickshell"
+check "sounds: список — звуки из папки и подпапок, чужие форматы и имена с табуляцией пропускаются, первая строка про папку" bash -c 'h="$0/snd"; rm -rf "$h"; mkdir -p "$h/home/Sounds/мемы" "$h/bin"; s="$h/home/Sounds"
+  touch "$s/airhorn.mp3" "$s/Boom.WAV" "$s/notes.txt" "$s/мемы/vine boom.ogg" "$s/мемы/a.flac" "$s/$(printf "bad\tname").mp3"
+  printf "#!/bin/sh\nexit 0\n" > "$h/bin/pwsp"; chmod +x "$h/bin/pwsp"
+  o=$(HOME="$h/home" RICE_PWSP_CLI="$h/bin/pwsp" bash "$1" list) || exit 1
+  [ "$(printf "%s\n" "$o" | head -n1)" = "$(printf "dir\t%s\tok" "$s")" ] || exit 2
+  want=$(printf "\tairhorn\t%s/airhorn.mp3\n\tBoom\t%s/Boom.WAV\nмемы\ta\t%s/мемы/a.flac\nмемы\tvine boom\t%s/мемы/vine boom.ogg" "$s" "$s" "$s" "$s")
+  [ "$(printf "%s\n" "$o" | tail -n +2)" = "$want" ] || { printf "%s\n" "$o"; exit 3; }' "$RSH" "$SND"
+check "sounds: play по имени и по пути, чужие файлы не играет, overlap добавляет --concurrent, stop; без PWSP честная ошибка" bash -c 'h="$0/snd2"; rm -rf "$h"; mkdir -p "$h/home/Sounds" "$h/bin" "$h/home/.config/fedoraas"; s="$h/home/Sounds"; touch "$s/airhorn.mp3" "$s/Boom.WAV"
+  printf "#!/bin/sh\necho \"\$@\" >> \"%s/calls\"\nexit 0\n" "$h" > "$h/bin/pwsp"; chmod +x "$h/bin/pwsp"
+  p() { HOME="$h/home" RICE_PWSP_CLI="$h/bin/pwsp" bash "$1" "${@:2}"; }
+  p "$1" play AIRHORN && grep -qx "action play $s/airhorn.mp3" "$h/calls" || exit 1
+  p "$1" play "$s/Boom.WAV" && grep -qx "action play $s/Boom.WAV" "$h/calls" || exit 2
+  ! p "$1" play /etc/passwd 2>/dev/null || exit 3
+  ! p "$1" play nonexistent 2>/dev/null || exit 4
+  echo "sounds_overlap=1" > "$h/home/.config/fedoraas/settings.conf"; p "$1" play airhorn && grep -qx "action play --concurrent $s/airhorn.mp3" "$h/calls" || exit 5
+  p "$1" stop && grep -qx "action stop" "$h/calls" || exit 6
+  e=$(HOME="$h/home" RICE_PWSP_CLI="$h/нет-такого" bash "$1" play airhorn 2>&1) && exit 7
+  printf "%s\n" "$e" | grep -q "PWSP не установлен" || exit 8
+  [ "$(HOME="$h/home" RICE_PWSP_CLI="$h/нет-такого" bash "$1" status)" = no-pwsp ] || exit 9
+  [ "$(p "$1" status)" = ok ] || exit 10' "$RSH" "$SND"
+check "sounds: папка из настроек (~ раскрывается), по умолчанию ~/Sounds, пустая папка создаётся" bash -c 'h="$0/snd3"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas"
+  d() { HOME="$h/home" bash "$1" dir; }
+  [ "$(d "$1")" = "$h/home/Sounds" ] || exit 1
+  echo "sounds_dir=~/Мемы" > "$h/home/.config/fedoraas/settings.conf"; [ "$(d "$1")" = "$h/home/Мемы" ] || exit 2
+  echo "sounds_dir=/srv/zvuki" > "$h/home/.config/fedoraas/settings.conf"; [ "$(d "$1")" = /srv/zvuki ] || exit 3
+  rm -f "$h/home/.config/fedoraas/settings.conf"; HOME="$h/home" RICE_PWSP_CLI="$h/нет" bash "$1" list >/dev/null; [ -d "$h/home/Sounds" ]' "$RSH" "$SND"
+check "rice-settings: сочетания саундпада: проверка формата, занятые райсом отклоняются (в том числе «SUPER + /  или  F1»), панель и стоп не на одном" bash -c 'h="$0/sb"; rm -rf "$h"; mkdir -p "$h/home/.config/quickshell"; cp "$2" "$h/home/.config/quickshell/keybinds.json"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }
+  r "$1" set sounds_bind "CTRL + ALT + code:61" 2>/dev/null || exit 1
+  r "$1" set sounds_bind "SUPER + G" 2>/dev/null && exit 2
+  r "$1" set sounds_bind "SUPER + slash" 2>/dev/null && exit 3
+  r "$1" set sounds_bind F1 2>/dev/null && exit 4
+  r "$1" set sounds_bind F9 2>/dev/null || exit 5
+  r "$1" set sounds_bind "x" 2>/dev/null && exit 6
+  r "$1" set sounds_bind "CTRL + ;;" 2>/dev/null && exit 7
+  r "$1" set sounds_bind "" 2>/dev/null && exit 8
+  r "$1" set sounds_stop_bind F9 2>/dev/null && exit 9
+  r "$1" set sounds_stop_bind "ALT + backslash" 2>/dev/null || exit 10
+  r "$1" set sounds_stop_bind "" 2>/dev/null || exit 11
+  r "$1" set sounds_bind "CTRL + slash" 2>/dev/null || exit 12' "$RSH" "$RS" "$QSD/keybinds.json"
+check "rice-settings: настройки саундпада: папка проверяется, dump отдаёт умолчания, settings.lua снимает прежний бинд и ставит свой, reset sounds возвращает" bash -c 'h="$0/sc"; rm -rf "$h"; mkdir -p "$h/home/.config/quickshell"; cp "$2" "$h/home/.config/quickshell/keybinds.json"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; l="$h/home/.config/hypr/settings.lua"
+  d=$(r "$1" dump); for x in "sounds_dir=~/Sounds" "sounds_bind=CTRL + slash" "sounds_stop_bind=" "sounds_close=1" "sounds_overlap=0"; do printf "%s\n" "$d" | grep -qxF "$x" || { echo "нет $x"; exit 1; }; done
+  r "$1" set sounds_dir relative 2>/dev/null && exit 2
+  r "$1" set sounds_dir "~/Мемы" || exit 3
+  r "$1" set sounds_close 2 2>/dev/null && exit 4
+  r "$1" set sounds_bind "SUPER + SHIFT + F9" && r "$1" set sounds_stop_bind "ALT + backslash" || exit 5
+  r "$1" apply --no-reload; grep -qF "hl.unbind(\"CTRL + slash\"); hl.bind(\"SUPER + SHIFT + F9\", hl.dsp.exec_cmd(\"quickshell ipc call soundpad toggle\"))" "$l" || exit 6
+  grep -qF "hl.bind(\"ALT + backslash\"" "$l" && grep -q "sounds stop" "$l" || exit 7
+  r "$1" reset sounds; r "$1" apply --no-reload; ! grep -q "soundpad\|sounds stop" "$l" || exit 8
+  [ "$(r "$1" get sounds_dir)" = "~/Sounds" ]' "$RSH" "$RS" "$QSD/keybinds.json"
+check "саундпад: бинд по умолчанию в monochrome.lua совпадает с SOUND_BIND в rice-settings, есть блюр слоя и запись в шпаргалке" bash -c 'q="$0/dotfiles/config"
+  b=$(sed -n "s/^SOUND_BIND=\"\(.*\)\"/\1/p" "$0/dotfiles/local/bin/rice-settings"); [ -n "$b" ] || exit 1
+  grep -qF "hl.bind(\"$b\", hl.dsp.exec_cmd(\"quickshell ipc call soundpad toggle\"))" "$q/hypr/monochrome.lua" || exit 2
+  grep -q "namespace = \"soundpad\"" "$q/hypr/monochrome.lua" || exit 3
+  grep -q "\"keys\": \"CTRL + /\", \"desc\": \"саундпад" "$q/quickshell/keybinds.json"' "$ROOT"
+check "саундпад: панель и страница «Звуки» подключены (IPC, shell.qml, qmldir, окно настроек), панель читает список только у sounds" bash -c 'q="$0/dotfiles/config/quickshell"
+  grep -q "target: \"soundpad\"" "$q/SoundPad.qml" && grep -q "^  SoundPad { }" "$q/shell.qml" && grep -q "SoundPad 1.0 SoundPad.qml" "$q/qmldir" && grep -q "SettingsSounds 1.0 SettingsSounds.qml" "$q/qmldir" \
+  && grep -q "SettingsSounds {" "$q/Settings.qml" && grep -q "id: \"sounds\"" "$q/Settings.qml" \
+  && grep -q "\"/.local/bin/sounds\"" "$q/SoundPad.qml" && grep -q "WlrLayershell.namespace: \"soundpad\"" "$q/SoundPad.qml" \
+  && ! grep -q "pwsp-cli" "$q/SoundPad.qml" "$q/SettingsSounds.qml"' "$ROOT"
+check "установщик: --extras soundpad принимается, поставит PWSP из COPR только по явному выбору, README и справка знают" bash -c 'grep -q "soundpad_setup() {" "$0/install.sh" && grep -q "extra_wanted soundpad" "$0/install.sh" && grep -q "|soundpad|" "$0/install.sh" && grep -q "arabianq/pwsp" "$0/install.sh" && grep -q "soundpad" "$0/README.md" \
+  && bash "$0/install.sh" --extras soundpad --help >/dev/null 2>&1; bash "$0/install.sh" --extras nonsense 2>&1 | grep -q "soundpad"' "$ROOT"
 # Waybar: набор модулей
 check "rice-settings bar: пока набор не менялся, своего конфига нет, а по умолчанию набор совпадает с базовым" bash -c 'test ! -e "$0/home/.config/fedoraas/waybar.jsonc" && r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar list | grep -q "^left: ws$" && r "$1" bar list | grep -q "^center: clock$"' "$RSH" "$RS"
 check "rice-settings bar: добавление модуля попадает в свой конфиг Waybar в нужную часть, определение модуля берётся из базового" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar add pulseaudio right 2 && f="$0/home/.config/fedoraas/waybar.jsonc" && grep "\"modules-right\"" "$f" | grep -q "\"custom/game\", \"pulseaudio\", \"hyprland/language\"" && grep -q "\"pulseaudio\":" "$f" && grep "\"modules-left\"" "$f" | grep -q "custom/ws10"' "$RSH" "$RS"

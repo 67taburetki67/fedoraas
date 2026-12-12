@@ -59,6 +59,7 @@ hl.layer_rule({ match = { namespace = "player" },         blur = true, ignore_al
 hl.layer_rule({ match = { namespace = "cheatsheet" },     blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "notes" },          blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "wallpick" },       blur = true, ignore_alpha = 0.3 })
+hl.layer_rule({ match = { namespace = "soundpad" },       blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "waybar" },         animation = "slide top" })
 hl.layer_rule({ match = { namespace = "swaync-.*" },      animation = "slide right" })
 
@@ -142,6 +143,8 @@ hl.bind(mod .. " + CTRL + 6", hl.dsp.exec_cmd("quickshell ipc call island batter
 hl.bind(mod .. " + backslash", hl.dsp.exec_cmd("quickshell ipc call settings toggle"))
 -- выбор обоев: лента из папки текущей темы, новые обои растекаются из угла
 hl.bind(mod .. " + SHIFT + W", hl.dsp.exec_cmd("quickshell ipc call wallpick toggle"))
+-- саундпад: панель звуков из ~/Sounds. Сочетание меняется в настройках (SUPER+\, страница «Звуки»): settings.lua снимает это и ставит своё.
+hl.bind("CTRL + slash", hl.dsp.exec_cmd("quickshell ipc call soundpad toggle"))
 
 -- правила окон. Каждое правило отдельно: непонятное поле не должно ломать соседние.
 local function wrule(what, t)

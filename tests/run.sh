@@ -166,6 +166,21 @@ if [ -n "$IMG" ]; then
   check "битое видео не роняет theme и тоже идёт в animated-wall" grep -q '^c-broken.mp4|c-broken.mp4$' "$TMP/walls.log"
   check "для GIF создан кадр-заставка" bash -c 'ls "$0"/.config/themes/cache/poster-*.png >/dev/null 2>&1' "$HOME"
   check "экран блокировки берёт заставку анимации" bash -c 'THEME_NO_RELOAD=1 theme gray >/dev/null 2>&1; while [ ! -f "$0/.config/themes/animated-wall" ]; do THEME_NO_RELOAD=1 theme wall next >/dev/null 2>&1; done; f=$(basename "$(cat "$0/.config/themes/current-wall")"); case "$f" in *.gif) grep -q "cache/poster-" "$0/.config/hypr/hyprlock.conf" ;; *) true ;; esac' "$HOME"
+  # выбор обоев: первый раз случайный, дальше всегда выбранные пользователем
+  WCH="$HOME/.config/themes/wall-choice/gray"
+  rm -f "$WCH"
+  check "обои: первый выбор сохраняется в wall-choice" bash -c 'THEME_NO_RELOAD=1 theme gray >/dev/null 2>&1; [ -s "$0" ] && [ "$(cat "$0")" = "$(cat "$1")" ]' "$WCH" "$HOME/.config/themes/current-wall"
+  check "обои: смена темы туда и обратно возвращает те же обои, а не случайные" bash -c 'THEME_NO_RELOAD=1 theme gray >/dev/null 2>&1; first=$(cat "$0"); for _ in 1 2 3 4 5 6 7 8; do THEME_NO_RELOAD=1 theme gray >/dev/null 2>&1; [ "$(cat "$0")" = "$first" ] || exit 1; done' "$HOME/.config/themes/current-wall"
+  check "обои: theme wall set выбирает файл и запоминает выбор" bash -c 'THEME_NO_RELOAD=1 theme wall set "b [anim] #1.gif" >/dev/null 2>&1 && [ "$(basename "$(cat "$0")")" = "b [anim] #1.gif" ] && [ "$(basename "$(cat "$1")")" = "b [anim] #1.gif" ] && THEME_NO_RELOAD=1 theme gray >/dev/null 2>&1 && [ "$(basename "$(cat "$0")")" = "b [anim] #1.gif" ]' "$HOME/.config/themes/current-wall" "$WCH"
+  check "обои: theme wall set не принимает путь, выход из папки и несуществующий файл, прежние обои остаются" bash -c 'before=$(cat "$0"); for a in "../x.png" "/etc/passwd" ".hid.png" "нет-такого.png"; do THEME_NO_RELOAD=1 theme wall set "$a" >/dev/null 2>&1 && exit 1; done; [ "$(cat "$0")" = "$before" ]' "$HOME/.config/themes/current-wall"
+  check "обои: theme wall next тоже запоминает выбор" bash -c 'THEME_NO_RELOAD=1 theme wall next >/dev/null 2>&1; [ "$(cat "$0")" = "$(cat "$1")" ]' "$HOME/.config/themes/current-wall" "$WCH"
+  check "обои: если выбранный файл удалили, тема берёт другой и запоминает его" bash -c 'echo "$0/удалён.png" > "$1"; THEME_NO_RELOAD=1 theme gray >/dev/null 2>&1; [ -f "$(cat "$2")" ] && [ "$(cat "$1")" = "$(cat "$2")" ]' "$HOME" "$WCH" "$HOME/.config/themes/current-wall"
+  THEME_NO_RELOAD=1 theme wall set a-static.png >/dev/null 2>&1
+  theme wall list > "$TMP/wlist.txt" 2>/dev/null
+  check "theme wall list: первая строка theme<TAB>тема<TAB>папка" bash -c 'head -1 "$0" | awk -F"\t" "\$1==\"theme\" && \$2==\"gray\" && NF==3 { f=1 } END { exit !f }"' "$TMP/wlist.txt"
+  check "theme wall list: вид обоев still, anim, video и отметка текущих" bash -c 'awk -F"\t" "NR>1 && NF==4" "$0" | grep -q "^1.still.a-static.png" && grep -q "^0.anim.b \[anim\] #1.gif" "$0" && grep -q "^0.video.c-broken.mp4" "$0" && [ "$(awk -F"\t" "NR>1 && \$1==1" "$0" | wc -l)" -eq 1 ]' "$TMP/wlist.txt"
+  check "theme wall list: у картинки превью это сама картинка, у GIF после posters кадр-заставка" bash -c 'awk -F"\t" "\$3==\"a-static.png\" && \$4 ~ /a-static.png\$/ { f=1 } END { exit !f }" "$0" && theme wall posters >/dev/null 2>&1 && theme wall list | awk -F"\t" "\$3 ~ /anim/ && \$4 ~ /poster-.*png\$/ { f=1 } END { exit !f }"' "$TMP/wlist.txt"
+  check "theme wall list и posters не ждут общую блокировку темы" bash -c 'exec 9>"$0/.config/themes/.lock"; flock -n 9 || exit 1; timeout 5 theme wall list >/dev/null 2>&1 && timeout 5 theme wall posters >/dev/null 2>&1' "$HOME"
 else echo " [skip] нет ImageMagick"; fi
 
 echo "== профиль питания и установка пакетов =="
@@ -923,6 +938,15 @@ check "rice: Waybar берёт свой набор модулей, если он
 check "Hyprland: бинд SUPER+\\ открывает окно настроек и он есть в шпаргалке" bash -c 'grep -q "backslash\", hl.dsp.exec_cmd(\"quickshell ipc call settings toggle\")" "$0/dotfiles/config/hypr/monochrome.lua" && grep -q "SUPER + " "$0/dotfiles/config/quickshell/keybinds.json" && grep -q "настройки: раскладки" "$0/dotfiles/config/quickshell/keybinds.json"' "$ROOT"
 check "Quickshell: окно настроек зарегистрировано, есть IPC settings toggle" bash -c 'grep -q "^  Settings { }" "$0/dotfiles/config/quickshell/shell.qml" && grep -q "target: \"settings\"" "$0/dotfiles/config/quickshell/Settings.qml" && grep -q "function toggle" "$0/dotfiles/config/quickshell/Settings.qml"' "$ROOT"
 check "Quickshell: Island.qml читает settings.conf и не открывает выключенный остров" bash -c 'f="$0/dotfiles/config/quickshell/Island.qml"; grep -q "fedoraas/settings.conf" "$f" && grep -q "function enabled" "$f" && grep -q "if (kind !== k && !enabled(k)) return" "$f"' "$ROOT"
+QSD="$D/config/quickshell"
+check "обои: Wallpaper.qml рисует WallStage, читает current-wall и настройки wall_anim, wall_corner" bash -c 'f="$0/Wallpaper.qml"; grep -q "WallStage {" "$f" && grep -q "themes/current-wall" "$f" && grep -q "wall_anim" "$f" && grep -q "wall_corner" "$f"' "$QSD"
+check "обои: на программном рендере растекание выключено (там нет шейдерных эффектов)" grep -q 'QT_QUICK_BACKEND") !== "software"' "$QSD/Wallpaper.qml"
+check "обои: WallMask грузится через Loader (нет QtQuick.Effects: обои просто меняются сразу)" bash -c 'grep -q "import QtQuick.Effects" "$0/WallMask.qml" && ! grep -q "import QtQuick.Effects" "$0/WallStage.qml" && grep -q "WallMask.qml" "$0/WallStage.qml" && grep -q "Loader {" "$0/WallStage.qml"' "$QSD"
+check "обои: WallStage не перезапускает видео после растекания (слоты меняются местами, старый освобождается)" bash -c 'grep -q "topIsB = !topIsB" "$0/WallStage.qml" && grep -q "setTop(\"\")" "$0/WallStage.qml"' "$QSD"
+check "обои: окно выбора WallPicker: IPC wallpick, бинд SUPER+SHIFT+W, шпаргалка, блюр слоя" bash -c 'grep -q "target: \"wallpick\"" "$0/WallPicker.qml" && grep -q "^  WallPicker { }" "$0/shell.qml" && grep -q "SHIFT + W\", hl.dsp.exec_cmd(\"quickshell ipc call wallpick toggle\")" "$0/../hypr/monochrome.lua" && grep -q "namespace = \"wallpick\"" "$0/../hypr/monochrome.lua" && grep -q "SUPER + SHIFT + W" "$0/keybinds.json"' "$QSD"
+check "обои: окно выбора зовёт theme wall list|set|posters и показывает вид обоев эмодзи" bash -c 'grep -q "\"wall\", \"list\"" "$0/WallPicker.qml" && grep -q "\"wall\", \"set\"" "$0/WallPicker.qml" && grep -q "\"wall\", \"posters\"" "$0/WallPicker.qml" && grep -q "video: \"🎬\"" "$0/WallPicker.qml"' "$QSD"
+check "обои: у каждого файла WallStage, WallMask, WallPicker, SettingsWallpaper есть строка в qmldir" bash -c 'for n in WallStage WallMask WallPicker SettingsWallpaper; do grep -q "^$n 1.0 $n.qml$" "$0/qmldir" || exit 1; done' "$QSD"
+check "rice-settings: wall_anim и wall_corner: по умолчанию 1 и tl, значения проверяются, reset wall возвращает" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" dump | grep -qx "wall_anim=1" && r "$1" dump | grep -qx "wall_corner=tl" && r "$1" set wall_corner br && r "$1" set wall_anim 0 && r "$1" dump | grep -qx "wall_corner=br" && r "$1" dump | grep -qx "wall_anim=0" && ! r "$1" set wall_corner centre 2>/dev/null && ! r "$1" set wall_anim 2 2>/dev/null && r "$1" set wall_corner random && r "$1" reset wall && r "$1" dump | grep -qx "wall_corner=tl" && r "$1" dump | grep -qx "wall_anim=1"' "$RSH" "$RS"
 rm -rf "$RSH"
 
 echo

@@ -58,6 +58,7 @@ hl.layer_rule({ match = { namespace = "quick-settings" }, blur = true, ignore_al
 hl.layer_rule({ match = { namespace = "player" },         blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "cheatsheet" },     blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "notes" },          blur = true, ignore_alpha = 0.3 })
+hl.layer_rule({ match = { namespace = "wallpick" },       blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "waybar" },         animation = "slide top" })
 hl.layer_rule({ match = { namespace = "swaync-.*" },      animation = "slide right" })
 
@@ -139,6 +140,8 @@ hl.bind(mod .. " + CTRL + 5", hl.dsp.exec_cmd("quickshell ipc call island wifi")
 hl.bind(mod .. " + CTRL + 6", hl.dsp.exec_cmd("quickshell ipc call island battery"))
 -- окно настроек (раскладки, окна, острова, панель): большая вещь, поэтому не среди островов
 hl.bind(mod .. " + backslash", hl.dsp.exec_cmd("quickshell ipc call settings toggle"))
+-- выбор обоев: лента из папки текущей темы, новые обои растекаются из угла
+hl.bind(mod .. " + SHIFT + W", hl.dsp.exec_cmd("quickshell ipc call wallpick toggle"))
 
 -- правила окон. Каждое правило отдельно: непонятное поле не должно ломать соседние.
 local function wrule(what, t)

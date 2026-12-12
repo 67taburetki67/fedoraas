@@ -15,7 +15,8 @@
 #   ~/.config/fedoraas/waybar.jsonc       конфиг Waybar со своим набором модулей (есть, только если набор менялся)
 #
 # Ключи: kb_layouts kb_toggle blur blur_terminal opacity_active opacity_inactive app.КЛАСС (прозрачность окна
-# относительно общей) island_clock|cpu|ram|game|wifi|battery bar_left bar_center bar_right.
+# относительно общей) wall_anim (растекание новых обоев, 0/1) wall_corner (tl tr bl br random)
+# island_clock|cpu|ram|game|wifi|battery bar_left bar_center bar_right.
 DIR="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}"
 CONF="$DIR/settings.conf"
 HYPR_DIR="${RICE_HYPR_DIR:-$HOME/.config/hypr}"
@@ -67,7 +68,8 @@ raw() {
 }
 dflt() {
   case "$1" in
-    blur|blur_terminal|island_*) echo 1 ;;
+    blur|blur_terminal|island_*|wall_anim) echo 1 ;;
+    wall_corner) echo tl ;;
     opacity_active) echo 0.96 ;;
     opacity_inactive) echo 0.88 ;;
     *) echo "" ;;
@@ -122,7 +124,9 @@ check_value() {
     kb_toggle)
       toggle_opt "$v" >/dev/null || { echo "способ переключения: alt_shift ctrl_shift win_space alt_space caps none" >&2; return 1; }
       printf '%s\n' "$v" ;;
-    blur|blur_terminal|island_clock|island_cpu|island_ram|island_game|island_wifi|island_battery)
+    wall_corner)
+      case "$v" in tl|tr|bl|br|random) printf '%s\n' "$v" ;; *) echo "угол: tl, tr, bl, br или random" >&2; return 1 ;; esac ;;
+    blur|blur_terminal|wall_anim|island_clock|island_cpu|island_ram|island_game|island_wifi|island_battery)
       case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
     opacity_active|opacity_inactive)
       opacity_ok "$v" || { echo "прозрачность: число от 0.30 до 1.00" >&2; return 1; }
@@ -298,7 +302,7 @@ apply_for_key() {
   case "$1" in
     kb_*|blur|blur_terminal|opacity_*|app.*) apply_hypr ;;
     bar_*) apply_bar ;;
-    *) ;;   # острова читают файл настроек сами
+    *) ;;   # острова и обои читают файл настроек сами
   esac
 }
 
@@ -311,7 +315,7 @@ dump() {
   local k z t apps="" kv names off="" l
   echo "kb_layouts=$(cur_layouts)"
   echo "kb_toggle=$(cur_toggle)"
-  for k in blur blur_terminal opacity_active opacity_inactive island_clock island_cpu island_ram island_game island_wifi island_battery; do
+  for k in blur blur_terminal opacity_active opacity_inactive wall_anim wall_corner island_clock island_cpu island_ram island_game island_wifi island_battery; do
     echo "$k=$(getv "$k")"
   done
   while IFS='|' read -r k kv; do
@@ -394,12 +398,13 @@ case "$cmd" in
       kb) conf_del kb_layouts; conf_del kb_toggle ;;
       win) for k in blur blur_terminal opacity_active opacity_inactive; do conf_del "$k"; done; conf_del_prefix "app." ;;
       islands) conf_del_prefix "island_" ;;
+      wall) conf_del wall_anim; conf_del wall_corner ;;
       bar) conf_del bar_left; conf_del bar_center; conf_del bar_right ;;
       all) : > "$CONF" ;;
-      *) die "reset kb | win | islands | bar | all" ;;
+      *) die "reset kb | win | islands | bar | wall | all" ;;
     esac
     apply_hypr && apply_bar ;;
   *)
-    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|all]" >&2
+    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|all]" >&2
     exit 2 ;;
 esac

@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Окно настроек (SUPER+\): раскладки, окна (размытие и прозрачность), острова, панель Waybar.
+// Окно настроек (SUPER+\): раскладки, окна (размытие и прозрачность), острова, обои (смена), панель Waybar.
 // Окно ничего не решает само: данные берёт у `rice-settings dump`, изменения отдаёт командам `rice-settings set|unset|bar|reset`.
 // Так то же самое можно сделать из терминала, а логику проверяют обычные тесты.
 Scope {
@@ -20,6 +20,7 @@ Scope {
     { id: "keyboard", name: "Клавиатура" },
     { id: "windows", name: "Окна" },
     { id: "islands", name: "Острова" },
+    { id: "wallpaper", name: "Обои" },
     { id: "bar", name: "Панель" }
   ]
 
@@ -115,6 +116,7 @@ Scope {
           SettingsKeyboard { anchors.fill: parent; visible: st.page === "keyboard"; info: st.info; onCall: (args) => st.call(args) }
           SettingsWindows { anchors.fill: parent; visible: st.page === "windows"; info: st.info; onCall: (args) => st.call(args); onRefresh: st.reload() }
           SettingsIslands { anchors.fill: parent; visible: st.page === "islands"; info: st.info; onCall: (args) => st.call(args) }
+          SettingsWallpaper { anchors.fill: parent; visible: st.page === "wallpaper"; info: st.info; onCall: (args) => st.call(args) }
           SettingsBar { anchors.fill: parent; visible: st.page === "bar"; info: st.info; onCall: (args) => st.call(args) }
         }
 

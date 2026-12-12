@@ -91,6 +91,11 @@ Scope {
     onLoaded: isl.flags = Util.parseKv(text())
     onLoadFailed: isl.flags = ({})
   }
+  // какие блоки острова k скрыты: ключ hide_<имя>=блок,блок
+  function hideOf(k) {
+    const v = flags["hide_" + k];
+    return v ? String(v).split(",").filter(x => x !== "") : [];
+  }
   // выключенный остров не открывается; уже открытый можно закрыть
   function toggleKind(k) {
     if (kind !== k && !enabled(k)) return;
@@ -308,6 +313,7 @@ Scope {
         anchors.top: parent.top
         anchors.topMargin: 8
         anchors.horizontalCenter: parent.horizontalCenter
+        hidden: isl.hideOf("clock")
         open: isl.kind === "clock"
         timeText: Qt.formatTime(isl.now, "HH:mm")
         dateText: Qt.formatDate(isl.now, "dddd, d MMMM")
@@ -347,6 +353,7 @@ Scope {
         anchors.topMargin: 8
         anchors.right: parent.right
         anchors.rightMargin: 12
+        hidden: isl.hideOf("cpu")
         open: isl.kind === "cpu"
         pct: isl.cpuPct
         cores: isl.cpuCores
@@ -373,6 +380,7 @@ Scope {
         anchors.topMargin: 8
         anchors.right: parent.right
         anchors.rightMargin: 12
+        hidden: isl.hideOf("wifi")
         open: isl.kind === "wifi"
         info: isl.netInfo
         rxSpeed: isl.rxSpeed
@@ -398,6 +406,7 @@ Scope {
         anchors.topMargin: 8
         anchors.right: parent.right
         anchors.rightMargin: 12
+        hidden: isl.hideOf("battery")
         open: isl.kind === "battery"
         bat: isl.batInfo
         powerHist: isl.powerHist
@@ -421,6 +430,7 @@ Scope {
         anchors.topMargin: 8
         anchors.horizontalCenter: parent.horizontalCenter
         fromRight: false
+        hidden: isl.hideOf("game")
         open: isl.kind === "game"
         gameMode: isl.gameMode
         cpuPct: isl.cpuPct
@@ -466,6 +476,7 @@ Scope {
         anchors.topMargin: 8
         anchors.right: parent.right
         anchors.rightMargin: 12
+        hidden: isl.hideOf("ram")
         open: isl.kind === "ram"
         pct: isl.mem.pct
         total: isl.mem.total

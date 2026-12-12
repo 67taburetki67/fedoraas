@@ -30,7 +30,9 @@ Item {
   readonly property real collapsedW: 74
   readonly property real collapsedH: 32
   readonly property real expandedW: 440
-  readonly property real expandedH: 214
+  readonly property real expandedH: 214 - bk.cut
+  property var hidden: []          // ключи скрытых блоков (страница «Острова» окна настроек)
+  IslandBlocks { id: bk; hidden: root.hidden; list: [{ k: "player", h: 64 }, { k: "volume", h: 46 }] }
   property real p: open ? 1 : 0
   readonly property real pc: Math.max(0, Math.min(1, p))   // OutBack на мгновение уходит за 1: для прозрачности ограничиваем
 
@@ -115,107 +117,114 @@ Item {
         }
       }
 
-      Rectangle { x: 24; y: 104; width: root.expandedW - 48; height: 1; color: root.cLine }
+      Item {
+        y: -bk.shift("player")
+        visible: bk.shown("player")
+        Rectangle { x: 24; y: 104; width: root.expandedW - 48; height: 1; color: root.cLine }
 
-      // что играет
-      Text {
-        x: 24; y: 118
-        width: 250
-        elide: Text.ElideRight
-        text: root.hasPlayer ? (root.title !== "" ? root.title : "без названия") : "ничего не играет"
-        color: root.hasPlayer ? root.cFg : root.cMuted
-        font.family: root.fontFamily
-        font.pixelSize: 14
-        renderType: Text.NativeRendering
-      }
-      Text {
-        x: 24; y: 140
-        width: 250
-        visible: root.hasPlayer
-        elide: Text.ElideRight
-        text: root.artist
-        color: root.cDim
-        font.family: root.fontFamily
-        font.pixelSize: 12
-        renderType: Text.NativeRendering
-      }
-      Row {
-        x: root.expandedW - 24 - width
-        y: 118
-        spacing: 8
-        visible: root.hasPlayer
-        Repeater {
-          model: [
-            { t: "◀◀", s: "prev" },
-            { t: root.playing ? "||" : "▶", s: "play" },
-            { t: "▶▶", s: "next" }
-          ]
-          Rectangle {
-            required property var modelData
-            width: 44; height: 34; radius: 17; antialiasing: true
-            color: modelData.s === "play" ? (ma.containsMouse ? "#ffffff" : root.cBright) : (ma.containsMouse ? root.cFaint : root.cSurface2)
-            border.width: 1; border.color: root.cLine
-            Text { anchors.centerIn: parent; text: modelData.t; color: modelData.s === "play" ? root.cSurface : root.cFg; font.family: root.fontFamily; font.pixelSize: 12; renderType: Text.NativeRendering }
-            MouseArea {
-              id: ma
-              anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-              onClicked: { if (modelData.s === "prev") root.previous(); else if (modelData.s === "next") root.next(); else root.playPause(); }
+        // что играет
+        Text {
+          x: 24; y: 118
+          width: 250
+          elide: Text.ElideRight
+          text: root.hasPlayer ? (root.title !== "" ? root.title : "без названия") : "ничего не играет"
+          color: root.hasPlayer ? root.cFg : root.cMuted
+          font.family: root.fontFamily
+          font.pixelSize: 14
+          renderType: Text.NativeRendering
+        }
+        Text {
+          x: 24; y: 140
+          width: 250
+          visible: root.hasPlayer
+          elide: Text.ElideRight
+          text: root.artist
+          color: root.cDim
+          font.family: root.fontFamily
+          font.pixelSize: 12
+          renderType: Text.NativeRendering
+        }
+        Row {
+          x: root.expandedW - 24 - width
+          y: 118
+          spacing: 8
+          visible: root.hasPlayer
+          Repeater {
+            model: [
+              { t: "◀◀", s: "prev" },
+              { t: root.playing ? "||" : "▶", s: "play" },
+              { t: "▶▶", s: "next" }
+            ]
+            Rectangle {
+              required property var modelData
+              width: 44; height: 34; radius: 17; antialiasing: true
+              color: modelData.s === "play" ? (ma.containsMouse ? "#ffffff" : root.cBright) : (ma.containsMouse ? root.cFaint : root.cSurface2)
+              border.width: 1; border.color: root.cLine
+              Text { anchors.centerIn: parent; text: modelData.t; color: modelData.s === "play" ? root.cSurface : root.cFg; font.family: root.fontFamily; font.pixelSize: 12; renderType: Text.NativeRendering }
+              MouseArea {
+                id: ma
+                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: { if (modelData.s === "prev") root.previous(); else if (modelData.s === "next") root.next(); else root.playPause(); }
+              }
             }
           }
         }
       }
-
-      // громкость
-      Rectangle {
-        x: 24; y: 168
-        width: 34; height: 34; radius: 17; antialiasing: true
-        color: muteArea.containsMouse ? root.cFaint : root.cSurface2
-        border.width: 1; border.color: root.cLine
-        Repeater {
-          model: 4
+      Item {
+        y: -bk.shift("volume")
+        visible: bk.shown("volume")
+        // громкость
+        Rectangle {
+          x: 24; y: 168
+          width: 34; height: 34; radius: 17; antialiasing: true
+          color: muteArea.containsMouse ? root.cFaint : root.cSurface2
+          border.width: 1; border.color: root.cLine
+          Repeater {
+            model: 4
+            Rectangle {
+              required property int index
+              x: 9 + index * 4.5; width: 3; height: 5 + index * 3; radius: 1.5
+              y: 24 - height
+              antialiasing: true
+              color: (!root.muted && root.volume > index * 25) ? root.cBright : root.cFaint
+            }
+          }
+          Rectangle { visible: root.muted; anchors.centerIn: parent; width: 24; height: 2.5; radius: 1.2; rotation: -40; color: root.cBright; antialiasing: true }
+          MouseArea { id: muteArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.muteToggle() }
+        }
+        Item {
+          id: volSlider
+          x: 70; y: 168
+          width: root.expandedW - 70 - 24 - 52
+          height: 34
+          Rectangle { id: vtrack; width: parent.width; height: 8; radius: 4; antialiasing: true; anchors.verticalCenter: parent.verticalCenter; color: root.cFaint }
           Rectangle {
-            required property int index
-            x: 9 + index * 4.5; width: 3; height: 5 + index * 3; radius: 1.5
-            y: 24 - height
-            antialiasing: true
-            color: (!root.muted && root.volume > index * 25) ? root.cBright : root.cFaint
+            height: 8; radius: 4; antialiasing: true; anchors.verticalCenter: parent.verticalCenter
+            width: (root.muted || root.volume <= 0) ? 0 : Math.max(8, vtrack.width * root.volume / 100)
+            color: volArea.pressed || volArea.containsMouse ? root.cBright : root.cFg
+          }
+          Rectangle {
+            width: volArea.pressed || volArea.containsMouse ? 18 : 14; height: width; radius: width / 2; antialiasing: true
+            anchors.verticalCenter: parent.verticalCenter
+            x: Math.max(0, Math.min(vtrack.width - width, (root.muted ? 0 : vtrack.width * root.volume / 100) - width / 2))
+            color: root.cBright
+            border.width: 3; border.color: Qt.rgba(root.cSurface.r, root.cSurface.g, root.cSurface.b, 1)
+          }
+          MouseArea {
+            id: volArea
+            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+            onPressed: mouse => root.volumeSet(root.clampPct(mouse.x / width * 100))
+            onPositionChanged: mouse => { if (pressed) root.volumeSet(root.clampPct(mouse.x / width * 100)); }
           }
         }
-        Rectangle { visible: root.muted; anchors.centerIn: parent; width: 24; height: 2.5; radius: 1.2; rotation: -40; color: root.cBright; antialiasing: true }
-        MouseArea { id: muteArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.muteToggle() }
-      }
-      Item {
-        id: volSlider
-        x: 70; y: 168
-        width: root.expandedW - 70 - 24 - 52
-        height: 34
-        Rectangle { id: vtrack; width: parent.width; height: 8; radius: 4; antialiasing: true; anchors.verticalCenter: parent.verticalCenter; color: root.cFaint }
-        Rectangle {
-          height: 8; radius: 4; antialiasing: true; anchors.verticalCenter: parent.verticalCenter
-          width: (root.muted || root.volume <= 0) ? 0 : Math.max(8, vtrack.width * root.volume / 100)
-          color: volArea.pressed || volArea.containsMouse ? root.cBright : root.cFg
+        Text {
+          x: root.expandedW - 24 - 44; y: 168; width: 44; height: 34
+          horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
+          text: root.muted ? "—" : root.volume + "%"
+          color: root.muted ? root.cDim : root.cBright
+          font.family: root.fontFamily; font.pixelSize: 14
+          renderType: Text.NativeRendering
         }
-        Rectangle {
-          width: volArea.pressed || volArea.containsMouse ? 18 : 14; height: width; radius: width / 2; antialiasing: true
-          anchors.verticalCenter: parent.verticalCenter
-          x: Math.max(0, Math.min(vtrack.width - width, (root.muted ? 0 : vtrack.width * root.volume / 100) - width / 2))
-          color: root.cBright
-          border.width: 3; border.color: Qt.rgba(root.cSurface.r, root.cSurface.g, root.cSurface.b, 1)
-        }
-        MouseArea {
-          id: volArea
-          anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-          onPressed: mouse => root.volumeSet(root.clampPct(mouse.x / width * 100))
-          onPositionChanged: mouse => { if (pressed) root.volumeSet(root.clampPct(mouse.x / width * 100)); }
-        }
-      }
-      Text {
-        x: root.expandedW - 24 - 44; y: 168; width: 44; height: 34
-        horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
-        text: root.muted ? "—" : root.volume + "%"
-        color: root.muted ? root.cDim : root.cBright
-        font.family: root.fontFamily; font.pixelSize: 14
-        renderType: Text.NativeRendering
       }
     }
   }

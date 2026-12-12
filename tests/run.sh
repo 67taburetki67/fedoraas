@@ -906,6 +906,90 @@ if command -v luac >/dev/null 2>&1 || command -v luac5.4 >/dev/null 2>&1; then
   check "rice-settings: settings.lua проходит luac" bash -c 'l=$(command -v luac || command -v luac5.4); "$l" -p "$0/home/.config/hypr/settings.lua"' "$RSH"
 fi
 check "rice-settings: острова: выключение пишет island_x=0, reset islands возвращает" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" set island_wifi 0 && grep -qx "island_wifi=0" "$0/home/.config/fedoraas/settings.conf" && r "$1" dump | grep -qx "island_wifi=0" && r "$1" reset islands && r "$1" dump | grep -qx "island_wifi=1"' "$RSH" "$RS"
+check "rice-settings: блоки островов: hide_* пишется, проверяется по каталогу, dump отдаёт список блоков, reset islands возвращает" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; c="$0/home/.config/fedoraas/settings.conf"
+  r "$1" set hide_cpu graph,top && grep -qx "hide_cpu=graph,top" "$c" && r "$1" dump | grep -qx "hide_cpu=graph,top" || exit 1
+  r "$1" dump | grep -qx "blk.cpu=graph:График за минуту,cores:Нагрузка по потокам,stats:Нагрузка, процессы, среднее,top:Топ процессов" || exit 2
+  r "$1" dump | grep -qx "hide_ram=" || exit 3
+  ! r "$1" set hide_cpu nope 2>/dev/null || exit 4
+  ! r "$1" set hide_cpu swap 2>/dev/null || exit 5
+  ! r "$1" set hide_foo graph 2>/dev/null || exit 6
+  r "$1" set hide_cpu "" && r "$1" dump | grep -qx "hide_cpu=" || exit 7
+  r "$1" set hide_wifi nearby && r "$1" set island_wifi 0 && r "$1" reset islands && ! grep -q "^hide_\|^island_" "$c"' "$RSH" "$RS"
+check "острова: у каждого списка блоков в QML те же ключи, что в каталоге rice-settings, и каждый блок обёрнут в bk.shift/bk.shown" python3 - "$ROOT" <<'PY'
+import re, sys, pathlib
+root = pathlib.Path(sys.argv[1])
+cat = {}
+src = (root / "dotfiles/local/bin/rice-settings").read_text(encoding="utf-8")
+body = re.search(r"ISLAND_BLOCKS='(.*?)'\n", src, re.S).group(1)
+for line in body.splitlines():
+    i, b, _ = line.split("|")
+    cat.setdefault(i, []).append(b)
+files = {"clock": "IslandCard.qml", "cpu": "IslandCpu.qml", "ram": "IslandRam.qml", "game": "IslandGame.qml", "wifi": "IslandWifi.qml", "battery": "IslandBattery.qml"}
+qd = root / "dotfiles/config/quickshell"
+bad = []
+for isl, f in files.items():
+    t = (qd / f).read_text(encoding="utf-8")
+    m = re.search(r"IslandBlocks \{[^\n]*list: \[(.*?)\] \}", t)
+    if not m:
+        bad.append(f + ": нет IslandBlocks"); continue
+    keys = re.findall(r'k: "(\w+)"', m.group(1))
+    if keys != cat.get(isl):
+        bad.append("%s: QML %s, каталог %s" % (f, keys, cat.get(isl)))
+    for k in keys:
+        if 'bk.shown("%s")' % k not in t or 'bk.shift("%s")' % k not in t:
+            bad.append("%s: блок %s не обёрнут" % (f, k))
+    if "bk.cut" not in t or "property var hidden" not in t:
+        bad.append(f + ": нет bk.cut или hidden")
+isl = (qd / "Island.qml").read_text(encoding="utf-8")
+for k in files:
+    if 'hidden: isl.hideOf("%s")' % k not in isl:
+        bad.append("Island.qml: нет hidden для " + k)
+if "IslandBlocks 1.0 IslandBlocks.qml" not in (qd / "qmldir").read_text(encoding="utf-8"):
+    bad.append("qmldir: нет IslandBlocks")
+if bad:
+    print("\n".join(bad)); sys.exit(1)
+PY
+check "острова: IslandBlocks считает сдвиг и высоту (сдвиг блока = сумма скрытых выше, cut = сумма всех скрытых)" node -e '
+const src = require("fs").readFileSync(process.argv[1], "utf8");
+const fn = (hidden, list) => { const o = { hidden, list };
+  o.shown = k => (o.hidden || []).indexOf(k) < 0;
+  o.shift = k => { let s = 0; for (const b of o.list) { if (b.k === k) break; if (!o.shown(b.k)) s += b.h; } return s; };
+  o.cut = o.list.reduce((s, b) => s + (o.shown(b.k) ? 0 : b.h), 0); return o; };
+if (!/function shift\(k\)/.test(src) || !/readonly property real cut/.test(src)) process.exit(2);
+const l = [{ k: "a", h: 10 }, { k: "b", h: 20 }, { k: "c", h: 30 }];
+const o = fn(["a", "c"], l);
+if (o.shift("a") !== 0 || o.shift("b") !== 10 || o.shift("c") !== 10 || o.cut !== 40 || o.shown("b") !== true || o.shown("a") !== false) process.exit(1);
+if (fn([], l).cut !== 0 || fn(undefined, l).shift("c") !== 0) process.exit(3);
+' "$ROOT/dotfiles/config/quickshell/IslandBlocks.qml"
+check "rice-settings about: сведения собираются из системы (заглушки lspci, hyprctl, quickshell, waybar), пустое не выводится в отчёт" bash -c 'h="$0/ab"; rm -rf "$h"; mkdir -p "$h/bin" "$h/proc/driver/nvidia" "$h/home/.config/themes" "$h/state"
+  printf "%s\n" "#!/bin/sh" "cat <<X" "00:02.0 \"VGA compatible controller\" \"Intel Corporation\" \"Test Graphics A\" -r04" "01:00.0 \"3D controller\" \"NVIDIA Corporation\" \"AD1 [Test GPU 9]\" -ra1" "00:1f.3 \"Audio device\" \"Intel Corporation\" \"Audio\" -r01" "X" > "$h/bin/lspci"
+  printf "%s\n" "#!/bin/sh" "case \$1 in version) echo \"Hyprland 9.9.9 built from branch main\";; monitors) printf \"Monitor eDP-1 (ID 0):\n\t2560x1600@165.00400 at 0x0\nMonitor HDMI-A-1 (ID 1):\n\t1920x1080@59.94000 at 0x0\n\";; esac" > "$h/bin/hyprctl"
+  printf "#!/bin/sh\necho \"quickshell 9.9, revision x\"\n" > "$h/bin/quickshell"; printf "#!/bin/sh\necho \"Waybar v9.9\"\n" > "$h/bin/waybar"; chmod +x "$h/bin/"*
+  echo "NVRM version: NVIDIA UNIX x86_64 Kernel Module  580.1.2  Tue" > "$h/proc/driver/nvidia/version"
+  printf "model name\t: Test CPU\nprocessor\t: 0\nprocessor\t: 1\n" > "$h/proc/cpuinfo"; echo "MemTotal: 16384000 kB" > "$h/proc/meminfo"; echo "93784.5 1.0" > "$h/proc/uptime"
+  printf "PRETTY_NAME=\"Fedora Linux 45 (Test)\"\n" > "$h/os"; echo graphite > "$h/home/.config/themes/current"; echo "1.2.1+" > "$h/state/version"
+  a() { HOME="$h/home" PATH="$h/bin:$PATH" RICE_PROC="$h/proc" RICE_OS_RELEASE="$h/os" RICE_STATE_DIR="$h/state" XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_TYPE=wayland bash "$1" about "${@:2}"; }
+  o=$(a "$1") || exit 1
+  for l in "about.rice=1.2.1+" "about.theme=graphite" "about.os=Fedora Linux 45 (Test)" "about.session=Hyprland / wayland" "about.uptime=1 д 2 ч 3 мин" "about.cpu=Test CPU, потоков: 2" "about.ram=15.6 ГБ" "about.gpu=Intel Test Graphics A; NVIDIA Test GPU 9" "about.driver=580.1.2" "about.screens=eDP-1 2560x1600@165; HDMI-A-1 1920x1080@60" "about.hypr=Hyprland 9.9.9" "about.qs=quickshell 9.9" "about.waybar=Waybar v9.9" "about_label.gpu=Видеокарта"; do printf "%s\n" "$o" | grep -qxF "$l" || { echo "нет строки: $l"; exit 2; }; done
+  printf "%s\n" "$o" | grep -q "^about_order=rice,theme,os," || exit 3
+  t=$(a "$1" --text) && printf "%s\n" "$t" | grep -qx "Драйвер NVIDIA: 580.1.2" || exit 4
+  rm -f "$h/proc/driver/nvidia/version"; PATH="$h/bin:/usr/bin:/bin" t=$(a "$1" --text); printf "%s\n" "$t" | grep -q "Драйвер NVIDIA" && exit 5; exit 0' "$RSH" "$RS"
+check "rice-settings about --copy: кладёт отчёт в wl-copy и сообщает об этом в stderr; без wl-copy честная ошибка" bash -c 'h="$0/abc"; rm -rf "$h"; mkdir -p "$h/bin" "$h/home"
+  printf "#!/bin/sh\ncat > \"%s/clip\"\n" "$h" > "$h/bin/wl-copy"; chmod +x "$h/bin/wl-copy"
+  msg=$(HOME="$h/home" PATH="$h/bin:$PATH" bash "$1" about --copy 2>&1 >/dev/null) || exit 1
+  printf "%s\n" "$msg" | grep -q "скопирован" || exit 2
+  grep -q "^fedoraas: сведения о системе" "$h/clip" || exit 3
+  rm -f "$h/bin/wl-copy"; ! HOME="$h/home" PATH="$h/bin:/usr/bin:/bin" bash "$1" about --copy 2>/dev/null || { command -v wl-copy >/dev/null && exit 0; exit 4; }' "$RSH" "$RS"
+check "install.sh: версия райса для «О системе» берётся из CHANGELOG (с плюсом, если есть невыпущенные правки), uninstall её убирает" bash -c 'h="$0/ver"; rm -rf "$h"; mkdir -p "$h"
+  f=$(sed -n "/^version_write() {/,/^}/p" "$1/install.sh"); [ -n "$f" ] || exit 1
+  printf "# x\n\n## Не выпущено\n\n- что-то новое\n\n## 1.4.2 (2026-01-01)\n- а\n" > "$h/CHANGELOG.md"
+  ROOT="$h" STATE_DIR="$h/s" bash -c "$f; version_write" && [ "$(cat "$h/s/version")" = "1.4.2+" ] || exit 2
+  printf "# x\n\n## Не выпущено\n\n## 1.4.2 (2026-01-01)\n- а\n" > "$h/CHANGELOG.md"
+  ROOT="$h" STATE_DIR="$h/s" bash -c "$f; version_write" && [ "$(cat "$h/s/version")" = "1.4.2" ] || exit 3
+  grep -q "^version_write$" "$1/install.sh" && grep -q "STATE_DIR/version" "$1/uninstall.sh"' "$RSH" "$ROOT"
+check "Quickshell: страница «О системе» есть в окне настроек, читает rice-settings about только при открытии, кнопка копирует отчёт" bash -c 'q="$0/dotfiles/config/quickshell"
+  grep -q "SettingsAbout 1.0 SettingsAbout.qml" "$q/qmldir" && grep -q "id: \"about\"" "$q/Settings.qml" && grep -q "SettingsAbout {" "$q/Settings.qml" \
+  && grep -q "function loadAbout" "$q/Settings.qml" && grep -q "command: \[st.bin, \"about\"\]" "$q/Settings.qml" && grep -q "\"about\", \"--copy\"" "$q/SettingsAbout.qml"' "$ROOT"
 # Waybar: набор модулей
 check "rice-settings bar: пока набор не менялся, своего конфига нет, а по умолчанию набор совпадает с базовым" bash -c 'test ! -e "$0/home/.config/fedoraas/waybar.jsonc" && r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar list | grep -q "^left: ws$" && r "$1" bar list | grep -q "^center: clock$"' "$RSH" "$RS"
 check "rice-settings bar: добавление модуля попадает в свой конфиг Waybar в нужную часть, определение модуля берётся из базового" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar add pulseaudio right 2 && f="$0/home/.config/fedoraas/waybar.jsonc" && grep "\"modules-right\"" "$f" | grep -q "\"custom/game\", \"pulseaudio\", \"hyprland/language\"" && grep -q "\"pulseaudio\":" "$f" && grep "\"modules-left\"" "$f" | grep -q "custom/ws10"' "$RSH" "$RS"

@@ -230,6 +230,16 @@ src_files() {
   (cd "$SRC/local/bin" && find . -type f -printf '.local/bin/%P\n')
 }
 
+# версия райса для страницы «О системе»: первая запись с номером в CHANGELOG, с плюсом, если над ней есть невыпущенные правки
+version_write() {
+  local f="$ROOT/CHANGELOG.md" v
+  [ -f "$f" ] || return 0
+  v=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' "$f" | head -n1)
+  [ -n "$v" ] || return 0
+  awk '/^## Не выпущено/ { u = 1; next } /^## / { exit } u && /^[-*] / { n++ } END { exit !n }' "$f" && v="$v+"
+  mkdir -p "$STATE_DIR" && printf '%s\n' "$v" > "$STATE_DIR/version"
+}
+
 deploy() {
   say "Копирую конфиги и скрипты"
   mkdir -p "$HOME/.config" "$HOME/.local/bin" "$STATE_DIR"
@@ -583,6 +593,7 @@ bibata_setup
 satty_setup
 deploy || { echo "Не удалось скопировать конфиги."; exit 1; }
 hypr_setup
+version_write
 # собранные из настроек файлы (settings.lua, свой конфиг Waybar) пересоздаём поверх свежих баз; применит их перезапуск ниже
 "$HOME/.local/bin/rice-settings" apply --no-reload || warn "не удалось применить сохранённые настройки (rice-settings apply), смотри сообщение выше"
 shell_setup

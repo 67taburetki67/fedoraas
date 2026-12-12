@@ -10,6 +10,7 @@ WallMask 1.0 WallMask.qml
 WallPicker 1.0 WallPicker.qml
 IslandText 1.0 IslandText.qml
 IslandFrame 1.0 IslandFrame.qml
+IslandBlocks 1.0 IslandBlocks.qml
 IslandGraph 1.0 IslandGraph.qml
 IslandCard 1.0 IslandCard.qml
 IslandCpu 1.0 IslandCpu.qml
@@ -27,6 +28,7 @@ SettingsWindows 1.0 SettingsWindows.qml
 SettingsIslands 1.0 SettingsIslands.qml
 SettingsWallpaper 1.0 SettingsWallpaper.qml
 SettingsBar 1.0 SettingsBar.qml
+SettingsAbout 1.0 SettingsAbout.qml
 Settings 1.0 Settings.qml
 NotesView 1.0 NotesView.qml
 Launcher 1.0 Launcher.qml

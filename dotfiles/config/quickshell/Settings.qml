@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Окно настроек (SUPER+\): раскладки, окна (размытие и прозрачность), острова, обои (смена), панель Waybar.
+// Окно настроек (SUPER+\): раскладки, окна (размытие и прозрачность), острова и их блоки, обои (смена), панель Waybar, сведения о системе.
 // Окно ничего не решает само: данные берёт у `rice-settings dump`, изменения отдаёт командам `rice-settings set|unset|bar|reset`.
 // Так то же самое можно сделать из терминала, а логику проверяют обычные тесты.
 Scope {
@@ -12,6 +12,7 @@ Scope {
   property bool shown: false
   property string page: "keyboard"
   property var info: ({})
+  property var aboutInfo: ({})
   property string msg: ""
   property var queue: []
   readonly property string bin: Quickshell.env("HOME") + "/.local/bin/rice-settings"
@@ -21,10 +22,14 @@ Scope {
     { id: "windows", name: "Окна" },
     { id: "islands", name: "Острова" },
     { id: "wallpaper", name: "Обои" },
-    { id: "bar", name: "Панель" }
+    { id: "bar", name: "Панель" },
+    { id: "about", name: "О системе" }
   ]
 
   function reload() { if (!dump.running) dump.running = true; }
+  // сведения о системе собираются дольше остальных (lspci, hyprctl), поэтому только при открытии страницы
+  function loadAbout() { if (!aboutProc.running) aboutProc.running = true; }
+  onPageChanged: { if (shown && page === "about") loadAbout(); }
   // команды выполняются по одной, по порядку; когда очередь пуста, настройки перечитываются
   function call(args) { queue.push(args); pump(); }
   function pump() {
@@ -34,7 +39,7 @@ Scope {
     act.command = [bin].concat(a);
     act.running = true;
   }
-  onShownChanged: { if (shown) reload(); }
+  onShownChanged: { if (shown) { reload(); if (page === "about") loadAbout(); } }
 
   IpcHandler {
     target: "settings"
@@ -47,6 +52,11 @@ Scope {
     id: dump
     command: [st.bin, "dump"]
     stdout: StdioCollector { onStreamFinished: st.info = Util.parseKv(text) }
+  }
+  Process {
+    id: aboutProc
+    command: [st.bin, "about"]
+    stdout: StdioCollector { onStreamFinished: st.aboutInfo = Util.parseKv(text) }
   }
   Process {
     id: act
@@ -118,6 +128,7 @@ Scope {
           SettingsIslands { anchors.fill: parent; visible: st.page === "islands"; info: st.info; onCall: (args) => st.call(args) }
           SettingsWallpaper { anchors.fill: parent; visible: st.page === "wallpaper"; info: st.info; onCall: (args) => st.call(args) }
           SettingsBar { anchors.fill: parent; visible: st.page === "bar"; info: st.info; onCall: (args) => st.call(args) }
+          SettingsAbout { anchors.fill: parent; visible: st.page === "about"; about: st.aboutInfo; onCall: (args) => st.call(args) }
         }
 
         WTxt {

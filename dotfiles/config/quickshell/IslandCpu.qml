@@ -39,7 +39,9 @@ IslandFrame {
   }
 
   expandedW: 460
-  expandedH: 374
+  expandedH: 374 - bk.cut
+  property var hidden: []          // ключи скрытых блоков (страница «Острова» окна настроек)
+  IslandBlocks { id: bk; hidden: root.hidden; list: [{ k: "graph", h: 64 }, { k: "cores", h: 52 }, { k: "stats", h: 40 }, { k: "top", h: 106 }] }
 
   // шапка
   IslandText { x: 26; y: 16; text: "cpu"; color: root.cDim }
@@ -67,99 +69,112 @@ IslandFrame {
     color: root.cDim
   }
 
-  // график за минуту
-  IslandGraph {
-    x: 24; y: 112
-    width: root.expandedW - 48
-    height: 56
-    values: root.history
-    lineColor: root.cBright
-    fillColor: root.cFg
-    gridColor: root.cLine
-    dotColor: root.cBright
-  }
-  IslandText { x: 32; y: 116; text: "60 с"; color: root.cMuted; font.pixelSize: 10 }
-
-  // нагрузка каждого потока: чем выше и ярче столбик, тем больше занят поток
-  IslandText { x: 26; y: 176; text: "по потокам"; color: root.cMuted; font.pixelSize: 10 }
   Item {
-    id: coreBars
-    x: 24; y: 192
-    width: root.expandedW - 48
-    height: 24
-    readonly property int n: Math.min(64, (root.cores || []).length)
-    readonly property real gap: n > 32 ? 2 : 3
-    readonly property real bw: n > 0 ? Math.max(2, Math.min(26, (width - (n - 1) * gap) / n)) : 0
-    Repeater {
-      model: coreBars.n
-      Rectangle {
-        id: bar
-        required property int index
-        readonly property real v: (root.cores || [])[index] || 0
-        x: index * (coreBars.bw + coreBars.gap)
-        width: coreBars.bw
-        height: coreBars.height
-        radius: Math.min(3, width / 2)
-        antialiasing: true
-        color: root.cSurface2
+    y: -bk.shift("graph")
+    visible: bk.shown("graph")
+    // график за минуту
+    IslandGraph {
+      x: 24; y: 112
+      width: root.expandedW - 48
+      height: 56
+      values: root.history
+      lineColor: root.cBright
+      fillColor: root.cFg
+      gridColor: root.cLine
+      dotColor: root.cBright
+    }
+    IslandText { x: 32; y: 116; text: "60 с"; color: root.cMuted; font.pixelSize: 10 }
+  }
+  Item {
+    y: -bk.shift("cores")
+    visible: bk.shown("cores")
+    // нагрузка каждого потока: чем выше и ярче столбик, тем больше занят поток
+    IslandText { x: 26; y: 176; text: "по потокам"; color: root.cMuted; font.pixelSize: 10 }
+    Item {
+      id: coreBars
+      x: 24; y: 192
+      width: root.expandedW - 48
+      height: 24
+      readonly property int n: Math.min(64, (root.cores || []).length)
+      readonly property real gap: n > 32 ? 2 : 3
+      readonly property real bw: n > 0 ? Math.max(2, Math.min(26, (width - (n - 1) * gap) / n)) : 0
+      Repeater {
+        model: coreBars.n
         Rectangle {
-          anchors.bottom: parent.bottom
-          width: parent.width
-          height: bar.v > 0 ? Math.max(2, parent.height * bar.v / 100) : 0
-          radius: parent.radius
+          id: bar
+          required property int index
+          readonly property real v: (root.cores || [])[index] || 0
+          x: index * (coreBars.bw + coreBars.gap)
+          width: coreBars.bw
+          height: coreBars.height
+          radius: Math.min(3, width / 2)
           antialiasing: true
-          color: Qt.rgba(root.cFg.r, root.cFg.g, root.cFg.b, 0.4 + 0.6 * bar.v / 100)
-          Behavior on height { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+          color: root.cSurface2
+          Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: bar.v > 0 ? Math.max(2, parent.height * bar.v / 100) : 0
+            radius: parent.radius
+            antialiasing: true
+            color: Qt.rgba(root.cFg.r, root.cFg.g, root.cFg.b, 0.4 + 0.6 * bar.v / 100)
+            Behavior on height { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+          }
         }
       }
     }
   }
-
-  // три показателя в ряд
-  Repeater {
-    model: [
-      { l: "нагрузка", t: root.load !== "" ? root.load : "—" },
-      { l: "процессы", t: root.procs > 0 ? root.procs + " (" + root.procsRun + " активн.)" : "—" },
-      { l: "за 60 с", t: root.history.length > 1 ? "ср " + Math.round(root.histAvg) + "% · пик " + Math.round(root.histMax) + "%" : "—" }
-    ]
-    Item {
-      required property int index
-      required property var modelData
-      x: 24 + index * 141; y: 228
-      width: 134; height: 30
-      IslandText { y: 0; text: modelData.l; color: root.cMuted; font.pixelSize: 10 }
-      IslandText { y: 14; width: parent.width; elide: Text.ElideRight; text: modelData.t; color: root.cFg; font.pixelSize: 12 }
+  Item {
+    y: -bk.shift("stats")
+    visible: bk.shown("stats")
+    // три показателя в ряд
+    Repeater {
+      model: [
+        { l: "нагрузка", t: root.load !== "" ? root.load : "—" },
+        { l: "процессы", t: root.procs > 0 ? root.procs + " (" + root.procsRun + " активн.)" : "—" },
+        { l: "за 60 с", t: root.history.length > 1 ? "ср " + Math.round(root.histAvg) + "% · пик " + Math.round(root.histMax) + "%" : "—" }
+      ]
+      Item {
+        required property int index
+        required property var modelData
+        x: 24 + index * 141; y: 228
+        width: 134; height: 30
+        IslandText { y: 0; text: modelData.l; color: root.cMuted; font.pixelSize: 10 }
+        IslandText { y: 14; width: parent.width; elide: Text.ElideRight; text: modelData.t; color: root.cFg; font.pixelSize: 12 }
+      }
     }
   }
+  Item {
+    y: -bk.shift("top")
+    visible: bk.shown("top")
+    Rectangle { x: 24; y: 268; width: root.expandedW - 48; height: 1; color: root.cLine }
 
-  Rectangle { x: 24; y: 268; width: root.expandedW - 48; height: 1; color: root.cLine }
-
-  // три самых жадных процесса
-  IslandText { x: 26; y: 274; text: "топ процессов"; color: root.cMuted; font.pixelSize: 10 }
-  IslandText { visible: root.topList.length === 0; x: 24; y: 296; text: "процессор простаивает"; color: root.cMuted }
-  Repeater {
-    model: 3
-    Item {
-      required property int index
-      readonly property var e: (root.topList || [])[index]
-      visible: e !== undefined
-      x: 24; y: 290 + index * 24
-      width: root.expandedW - 48; height: 24
-      IslandText { y: 4; width: 150; elide: Text.ElideRight; text: e ? e.name : ""; color: root.cFg }
-      Rectangle {
-        x: 160; y: 9; width: 184; height: 6; radius: 3; antialiasing: true
-        color: root.cFaint
+    // три самых жадных процесса
+    IslandText { x: 26; y: 274; text: "топ процессов"; color: root.cMuted; font.pixelSize: 10 }
+    IslandText { visible: root.topList.length === 0; x: 24; y: 296; text: "процессор простаивает"; color: root.cMuted }
+    Repeater {
+      model: 3
+      Item {
+        required property int index
+        readonly property var e: (root.topList || [])[index]
+        visible: e !== undefined
+        x: 24; y: 290 + index * 24
+        width: root.expandedW - 48; height: 24
+        IslandText { y: 4; width: 150; elide: Text.ElideRight; text: e ? e.name : ""; color: root.cFg }
         Rectangle {
-          width: e ? Math.max(6, Math.min(parent.width, parent.width * e.v / root.topScale)) : 0
-          height: 6; radius: 3; antialiasing: true
-          color: root.cFg
+          x: 160; y: 9; width: 184; height: 6; radius: 3; antialiasing: true
+          color: root.cFaint
+          Rectangle {
+            width: e ? Math.max(6, Math.min(parent.width, parent.width * e.v / root.topScale)) : 0
+            height: 6; radius: 3; antialiasing: true
+            color: root.cFg
+          }
         }
-      }
-      IslandText {
-        x: 352; y: 4; width: 60
-        horizontalAlignment: Text.AlignRight
-        text: e ? (e.v >= 10 ? Math.round(e.v) + "%" : e.v.toFixed(1) + "%") : ""
-        color: root.cBright
+        IslandText {
+          x: 352; y: 4; width: 60
+          horizontalAlignment: Text.AlignRight
+          text: e ? (e.v >= 10 ? Math.round(e.v) + "%" : e.v.toFixed(1) + "%") : ""
+          color: root.cBright
+        }
       }
     }
   }

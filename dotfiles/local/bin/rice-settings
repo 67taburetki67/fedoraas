@@ -7,7 +7,8 @@
 #   rice-settings unset КЛЮЧ              вернуть умолчание
 #   rice-settings bar list|add|rm|move|shift|reset   модули Waybar
 #   rice-settings apply [--no-reload]     пересоздать файлы и применить (--no-reload: только файлы, для установщика)
-#   rice-settings reset [kb|win|islands|bar|all]
+#   rice-settings reset [kb|win|islands|bar|wall|all]
+#   rice-settings about [--copy]          сведения о системе (--copy: готовый отчёт в буфер обмена, для вопроса в issue)
 #
 # Выбор лежит в ~/.config/fedoraas/settings.conf (строки ключ=значение), обновления райса его не трогают.
 # Из него собираются два файла, руками их править не надо:
@@ -16,7 +17,8 @@
 #
 # Ключи: kb_layouts kb_toggle blur blur_terminal opacity_active opacity_inactive app.КЛАСС (прозрачность окна
 # относительно общей) wall_anim (растекание новых обоев, 0/1) wall_corner (tl tr bl br random)
-# island_clock|cpu|ram|game|wifi|battery bar_left bar_center bar_right.
+# island_clock|cpu|ram|game|wifi|battery hide_clock|cpu|ram|game|wifi|battery (скрытые блоки острова через запятую)
+# bar_left bar_center bar_right.
 DIR="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}"
 CONF="$DIR/settings.conf"
 HYPR_DIR="${RICE_HYPR_DIR:-$HOME/.config/hypr}"
@@ -24,6 +26,10 @@ HYPR_LUA="$HYPR_DIR/settings.lua"
 BAR_BASE="${RICE_BAR_BASE:-$HOME/.config/waybar/config.jsonc}"
 BAR_USER="$DIR/waybar.jsonc"
 BIN="${RICE_BIN:-$HOME/.local/bin}"
+STATE_DIR="${RICE_STATE_DIR:-$HOME/.local/share/fedoraas}"
+THEMES_DIR="${RICE_THEMES_DIR:-$HOME/.config/themes}"
+OS_RELEASE="${RICE_OS_RELEASE:-/etc/os-release}"
+PROC="${RICE_PROC:-/proc}"
 XKB_LST="${RICE_XKB_LST:-/usr/share/X11/xkb/rules/evdev.lst}"
 
 # ---------- справочники ----------
@@ -42,6 +48,28 @@ backlight|Яркость|колесо меняет яркость экрана
 temperature|Температура|клик открывает остров процессора
 disk|Диск|занято на корневом разделе
 tray|Трей|значки программ (Steam, Discord и другие)'
+# блоки островов, которые можно скрыть: остров|блок|название (порядок как в самом острове, сверху вниз)
+ISLAND_BLOCKS='clock|player|Плеер
+clock|volume|Громкость
+cpu|graph|График за минуту
+cpu|cores|Нагрузка по потокам
+cpu|stats|Нагрузка, процессы, среднее
+cpu|top|Топ процессов
+ram|mix|Из чего складывается память
+ram|graph|График за минуту
+ram|swap|Swap
+ram|top|Топ процессов
+game|metrics|Показатели
+game|graphs|Графики cpu и gpu
+game|sound|Звук и микшер
+wifi|signal|Сила сигнала
+wifi|speed|Скорость и графики
+wifi|addr|Адреса
+wifi|nearby|Сети рядом
+battery|charge|Заряд
+battery|power|Мощность за минуту
+battery|state|Состояние батареи
+battery|profile|Профиль питания'
 ZONES="left center right"
 DEF_LEFT="ws"
 DEF_CENTER="clock"
@@ -57,6 +85,23 @@ caps|grp:caps_toggle|Caps Lock
 none||только кликом по значку в Waybar'
 # классы окон-терминалов, у которых отключается размытие
 TERMS='kitty|foot|footclient|Alacritty|alacritty|org\\.wezfurlong\\.wezterm|com\\.mitchellh\\.ghostty|org\\.kde\\.konsole|konsole|xterm|XTerm|org\\.gnome\\.Terminal|gnome-terminal-server|org\\.gnome\\.Ptyxis|ptyxis'
+
+# сведения для страницы «О системе»: ключ|название (порядок как на странице)
+ABOUT='rice|Версия райса
+theme|Тема
+os|Система
+kernel|Ядро
+session|Сессия
+uptime|Работает
+cpu|Процессор
+ram|Память
+gpu|Видеокарта
+driver|Драйвер NVIDIA
+disk|Диск /
+screens|Мониторы
+hypr|Hyprland
+qs|Quickshell
+waybar|Waybar'
 
 die() { echo "rice-settings: $*" >&2; exit 1; }
 
@@ -107,6 +152,7 @@ layout_known() {
   awk -v l="$1" '/^! / { s = ($2 == "layout") } s && $1 == l { f = 1 } END { exit !f }' "$XKB_LST"
 }
 toggle_opt() { printf '%s\n' "$TOGGLES" | awk -F'|' -v t="$1" '$1 == t { print $2; f = 1 } END { exit !f }'; }
+block_has() { printf '%s\n' "$ISLAND_BLOCKS" | awk -F'|' -v i="$1" -v b="$2" '$1 == i && $2 == b { f = 1 } END { exit !f }'; }
 cat_has() { printf '%s\n' "$CATALOG" | awk -F'|' -v t="$1" '$1 == t { f = 1 } END { exit !f }'; }
 
 # печатает значение в том виде, в каком его надо хранить; код 1 и сообщение, если значение не подходит
@@ -135,6 +181,10 @@ check_value() {
       [[ "${k#app.}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "имя окна: буквы, цифры, точка, дефис и подчёркивание" >&2; return 1; }
       opacity_ok "$v" || { echo "прозрачность: число от 0.30 до 1.00" >&2; return 1; }
       opacity_norm "$v"; echo ;;
+    hide_clock|hide_cpu|hide_ram|hide_game|hide_wifi|hide_battery)
+      local t
+      for t in ${v//,/ }; do block_has "${k#hide_}" "$t" || { echo "у острова ${k#hide_} нет блока $t" >&2; return 1; }; done
+      printf '%s\n' "$v" ;;
     bar_left|bar_center|bar_right)
       local t
       for t in ${v//,/ }; do cat_has "$t" || { echo "нет такого модуля: $t" >&2; return 1; }; done
@@ -330,6 +380,10 @@ dump() {
     bar_zone_of "$t" >/dev/null || off="${off:+$off,}$t"
   done
   echo "bar_off=$off"
+  for k in clock cpu ram game wifi battery; do
+    echo "hide_$k=$(getv "hide_$k")"
+    echo "blk.$k=$(printf '%s\n' "$ISLAND_BLOCKS" | awk -F'|' -v i="$k" '$1 == i { print $2 ":" $3 }' | paste -sd, -)"
+  done
   printf '%s\n' "$CATALOG" | awk -F'|' '{ print "mod." $1 "=" $2; print "hint." $1 "=" $3 }'
   echo "lay_order=$(printf '%s' "$LAYOUTS" | tr ';' '\n' | awk -F: '{ print $1 }' | paste -sd, -)"
   printf '%s' "$LAYOUTS" | tr ';' '\n' | awk -F: '{ print "lay." $1 "=" $2 }'
@@ -337,6 +391,73 @@ dump() {
   printf '%s\n' "$TOGGLES" | awk -F'|' '{ print "toggle." $1 "=" $3 }'
   l=$(raw kb_layouts >/dev/null && echo 1 || echo 0)
   echo "kb_custom=$l"
+}
+
+# ---------- о системе ----------
+# значение одной строки сведений; пусто, если узнать нечем (такие строки окно не показывает)
+about_val() {
+  case "$1" in
+    rice) head -n1 "$STATE_DIR/version" 2>/dev/null ;;
+    theme) head -n1 "$THEMES_DIR/current" 2>/dev/null ;;
+    os) sed -n 's/^PRETTY_NAME=//p' "$OS_RELEASE" 2>/dev/null | head -n1 | tr -d '"' ;;
+    kernel) uname -r 2>/dev/null ;;
+    session) [ -n "${XDG_CURRENT_DESKTOP:-}${XDG_SESSION_TYPE:-}" ] && echo "${XDG_CURRENT_DESKTOP:-?} / ${XDG_SESSION_TYPE:-?}" ;;
+    uptime) awk '{ s = int($1); d = int(s / 86400); h = int((s % 86400) / 3600); m = int((s % 3600) / 60); o = ""; if (d) o = d " д "; if (d || h) o = o h " ч "; print o m " мин" }' "$PROC/uptime" 2>/dev/null ;;
+    cpu)
+      awk -F': *' '/^model name/ && !m { m = $2 } /^processor/ { n++ } END { if (m != "") print m ", потоков: " n }' "$PROC/cpuinfo" 2>/dev/null ;;
+    ram) awk '/^MemTotal:/ { printf "%.1f ГБ\n", $2 / 1048576 }' "$PROC/meminfo" 2>/dev/null ;;
+    gpu)
+      command -v lspci >/dev/null 2>&1 || return 0
+      lspci -mm 2>/dev/null | awk -F'"' '
+        $2 ~ /VGA|3D|Display/ {
+          d = $6; if (match(d, /\[[^]]*\]/)) d = substr(d, RSTART + 1, RLENGTH - 2)
+          v = $4; if (match(v, /\[[^]]*\]/)) v = substr(v, RSTART + 1, RLENGTH - 2); else sub(/,? (Corporation|Inc\.)$/, "", v)
+          o = o (o != "" ? "; " : "") v " " d
+        }
+        END { print o }' ;;
+    driver)
+      if [ -r "$PROC/driver/nvidia/version" ]; then
+        sed -n 's/.*Kernel Module[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$PROC/driver/nvidia/version" | head -n1
+      elif command -v nvidia-smi >/dev/null 2>&1; then
+        nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1
+      fi ;;
+    disk) df -hP / 2>/dev/null | awk 'NR == 2 { print $3 " из " $2 " (" $5 ")" }' ;;
+    screens)
+      command -v hyprctl >/dev/null 2>&1 || return 0
+      hyprctl monitors 2>/dev/null | awk '
+        /^Monitor / { n = $2 }
+        /^[[:space:]]+[0-9]+x[0-9]+@/ { split($1, a, "@"); o = o (o != "" ? "; " : "") n " " a[1] "@" sprintf("%d", a[2] + 0.5) }
+        END { print o }' ;;
+    hypr) command -v hyprctl >/dev/null 2>&1 && hyprctl version 2>/dev/null | awk 'NR == 1 { sub(/ built.*/, ""); print }' ;;
+    qs) command -v quickshell >/dev/null 2>&1 && quickshell --version 2>/dev/null | awk 'NR == 1 { sub(/,.*/, ""); print }' ;;
+    waybar) command -v waybar >/dev/null 2>&1 && waybar --version 2>/dev/null | head -n1 ;;
+    *) ;;
+  esac
+}
+# одна строка без служебных символов; команды внутри не читают стандартный ввод цикла
+about_one() { about_val "$1" </dev/null | head -n1 | tr -d '\r\t' | sed 's/^ *//; s/ *$//'; }
+about_dump() {
+  local k label
+  echo "about_order=$(printf '%s\n' "$ABOUT" | awk -F'|' '{ print $1 }' | paste -sd, -)"
+  while IFS='|' read -r k label; do
+    echo "about.$k=$(about_one "$k")"
+    echo "about_label.$k=$label"
+  done < <(printf '%s\n' "$ABOUT")
+}
+about_text() {
+  local k label val
+  echo "fedoraas: сведения о системе"
+  while IFS='|' read -r k label; do
+    val=$(about_one "$k")
+    [ -n "$val" ] && printf '%s: %s\n' "$label" "$val"
+  done < <(printf '%s\n' "$ABOUT")
+  return 0
+}
+about_copy() {
+  command -v wl-copy >/dev/null 2>&1 || die "нет wl-copy (пакет wl-clipboard), скопировать нечем"
+  # wl-copy остаётся жить, пока в буфере его данные: без этого перенаправления окно ждало бы закрытия труб
+  about_text | wl-copy >/dev/null 2>&1 9>&- || die "не удалось скопировать в буфер обмена"
+  echo "отчёт о системе скопирован, его можно вставить в вопрос на GitHub" >&2
 }
 
 # ---------- команды ----------
@@ -351,6 +472,13 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   dump) dump ;;
+  about)
+    case "${1:-}" in
+      "") about_dump ;;
+      --copy) about_copy ;;
+      --text) about_text ;;
+      *) die "about [--copy|--text]" ;;
+    esac ;;
   get)
     [ -n "${1:-}" ] || die "get КЛЮЧ"
     case "$1" in
@@ -363,7 +491,7 @@ case "$cmd" in
     [ $# -ge 1 ] || die "set КЛЮЧ ЗНАЧЕНИЕ"
     k="$1"; v="${2:-}"
     # пустое значение разрешено только у списков модулей (пустая зона), у остальных оно ошибка
-    case "$k" in bar_left|bar_center|bar_right) ;; *) [ -n "$v" ] || die "пустое значение: $k (чтобы вернуть умолчание: unset $k)" ;; esac
+    case "$k" in bar_left|bar_center|bar_right|hide_*) ;; *) [ -n "$v" ] || die "пустое значение: $k (чтобы вернуть умолчание: unset $k)" ;; esac
     lock
     val=$(check_value "$k" "$v") || exit 1
     conf_set "$k" "$val" || die "не записать $CONF"
@@ -397,7 +525,7 @@ case "$cmd" in
     case "${1:-all}" in
       kb) conf_del kb_layouts; conf_del kb_toggle ;;
       win) for k in blur blur_terminal opacity_active opacity_inactive; do conf_del "$k"; done; conf_del_prefix "app." ;;
-      islands) conf_del_prefix "island_" ;;
+      islands) conf_del_prefix "island_"; conf_del_prefix "hide_" ;;
       wall) conf_del wall_anim; conf_del wall_corner ;;
       bar) conf_del bar_left; conf_del bar_center; conf_del bar_right ;;
       all) : > "$CONF" ;;
@@ -405,6 +533,6 @@ case "$cmd" in
     esac
     apply_hypr && apply_bar ;;
   *)
-    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|all]" >&2
+    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|all] | about [--copy|--text]" >&2
     exit 2 ;;
 esac

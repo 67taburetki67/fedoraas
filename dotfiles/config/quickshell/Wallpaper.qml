@@ -3,16 +3,20 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Анимированные обои (GIF, WebP, видео). Окно лежит на слое Bottom: выше статичных обоев swaybg
-// и ниже окон и панелей. Если оболочка не запущена, остаётся статичный кадр-заставка от swaybg.
-// Что играть, решает команда theme: она пишет путь в ~/.config/themes/animated-wall (пустой файл или его отсутствие
-// значит «обычные обои»). Пауза включается вместе с лёгким режимом (SUPER+SHIFT+P) и командой theme wall pause.
+// Обои на весь экран: картинки, GIF, WebP и видео. Окно лежит на слое Bottom: выше статичных обоев swaybg
+// и ниже окон и панелей. Если оболочка не запущена (или этот файл не загрузился), остаётся статичная картинка от swaybg.
+// Что показывать, решает команда theme: она пишет путь в ~/.config/themes/current-wall. Новые обои растекаются
+// кругом из угла (WallStage); настройки wall_anim и wall_corner лежат в ~/.config/fedoraas/settings.conf (SUPER+\).
+// Пауза включается вместе с лёгким режимом (SUPER+SHIFT+P) и командой theme wall pause; на паузе обои меняются сразу.
 Scope {
   id: wp
 
   property string path: ""
   property bool paused: false
-  readonly property string listFile: Quickshell.env("HOME") + "/.config/themes/animated-wall"
+  property var flags: ({})
+  readonly property string listFile: Quickshell.env("HOME") + "/.config/themes/current-wall"
+  // на программном рендере шейдерных эффектов нет: без них вместо растекания была бы пустота, поэтому там обои меняются сразу
+  readonly property bool canReveal: Quickshell.env("QT_QUICK_BACKEND") !== "software"
   readonly property string liteFlag: Quickshell.env("XDG_RUNTIME_DIR") + "/perf-lite"
   readonly property bool isVideo: /\.(mp4|webm|mkv|mov|avi)$/i.test(path)
   property bool warned: false
@@ -27,6 +31,15 @@ Scope {
   Process {
     id: softwareWarn
     command: ["notify-send", "Видео-обои не играют", "Оболочка запущена на программном рендере. В терминале выполни: rice render auto"]
+  }
+
+  FileView {
+    path: Quickshell.env("HOME") + "/.config/fedoraas/settings.conf"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: wp.flags = Util.parseKv(text())
+    onLoadFailed: wp.flags = ({})
   }
 
   FileView {
@@ -70,11 +83,13 @@ Scope {
       WlrLayershell.layer: WlrLayer.Bottom
       WlrLayershell.namespace: "wallpaper-anim"
 
-      AnimatedWall {
+      WallStage {
         anchors.fill: parent
-        source: Util.fileUrl(wp.path)
-        isVideo: wp.isVideo
+        source: wp.path
         paused: wp.paused
+        reveal: wp.flags["wall_anim"] !== "0"
+        canReveal: wp.canReveal
+        corner: wp.flags["wall_corner"] || "tl"
       }
     }
   }

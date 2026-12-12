@@ -77,6 +77,7 @@ done
 for f in "$HOME"/.config/themes/wallpapers/*/default.png; do [ -f "$f" ] && act rm -f -- "$f"; done
 # кадры-заставки анимированных обоев создаёт команда theme
 for f in "$HOME"/.config/themes/cache/poster-*.png; do [ -f "$f" ] && act rm -f -- "$f"; done
+for f in "$HOME"/.config/themes/wall-choice/*; do [ -f "$f" ] && act rm -f -- "$f"; done
 # btop.conf install.sh создаёт только если его не было; если ты его не менял, убираем
 if [ -f "$HOME/.config/btop/btop.conf" ] && [ "$(cat "$HOME/.config/btop/btop.conf")" = 'color_theme = "mono"' ]; then
   act rm -f -- "$HOME/.config/btop/btop.conf"

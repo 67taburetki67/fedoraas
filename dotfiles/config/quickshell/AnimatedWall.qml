@@ -9,6 +9,8 @@ Item {
   property bool isVideo: false
   property bool paused: false
   readonly property bool videoMissing: vl.status === Loader.Error   // нет QtMultimedia
+  // кадр загружен и его можно показывать (для видео: плеер создан, первый кадр придёт чуть позже)
+  readonly property bool ready: source !== "" && (isVideo ? vl.status === Loader.Ready : still.status === Image.Ready)
   readonly property int frame: still.currentFrame
   readonly property bool playing: isVideo ? (vl.item ? vl.item.playing : false) : (still.playing && still.status === Image.Ready)
 

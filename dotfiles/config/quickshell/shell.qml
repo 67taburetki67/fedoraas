@@ -344,6 +344,7 @@ ShellRoot {
   Launcher { }
   OSD { }
   Wallpaper { }
+  WallPicker { }
   Island { }
   Player { }
   Cheatsheet { }

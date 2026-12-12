@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# theme <имя> | list | current | wall next|random|apply
+# theme <имя> | list | current | wall next|random|apply|set ФАЙЛ|list|posters
 # Тема применяется «всё или ничего»: сначала всё готовится во временной папке, и только потом файлы заменяются.
 T="$HOME/.config/themes"
 H="$HOME/.config"
-mkdir -p "$T"; exec 9>"$T/.lock"; flock -w 15 9 || { echo "theme уже выполняется" >&2; exit 1; }
+mkdir -p "$T"
+# список обоев для выбора и заставки только читают: ждать из-за них применения темы (и наоборот) незачем
+case "${1:-}:${2:-}" in
+  wall:list|wall:posters) ;;
+  *) exec 9>"$T/.lock"; flock -w 15 9 || { echo "theme уже выполняется" >&2; exit 1; } ;;
+esac
 
 NAME_RE='^[A-Za-z0-9_-]+$'
 COLOR_VARS=(BG BG2 SURFACE SURFACE2 LINE FAINT MUTED DIM FG BRIGHT ACCENT C0 C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15)
@@ -48,12 +53,24 @@ load_env() {
   return 0
 }
 
+# файлы обоев темы (картинки, GIF, WebP, видео) по алфавиту; что положишь в папку темы, то и листается
+wall_files() {
+  find "$1" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.webm' -o -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.mov' \) 2>/dev/null | sort
+}
+
+# обои, выбранные пользователем для темы: первый раз выбор случайный, дальше тема всегда возвращается к ним
+save_choice() {
+  mkdir -p "$T/wall-choice" && printf '%s\n' "$2" > "$T/wall-choice/$1.tmp" && mv -f "$T/wall-choice/$1.tmp" "$T/wall-choice/$1"
+}
+
 # выбор обоев: ничего не запускает, результат в PICK (пусто, если картинок нет)
+#   keep: текущие, next: следующие по кругу, saved: выбранные ранее (нет такого выбора: случайные),
+#   file: файл WALL_FILE из папки темы, иначе случайные
 pick_wall() {
   local mode="$1" name="$2" dir files=() f cur i n
   PICK=""
   dir="$T/wallpapers/$name"
-  mapfile -t files < <(find "$dir" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.webm' -o -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.mov' \) 2>/dev/null | sort)
+  mapfile -t files < <(wall_files "$dir")
   n=${#files[@]}
   if [ "$n" -eq 0 ]; then
     echo "в $dir нет картинок: положи туда обои под эту тему" >&2
@@ -63,6 +80,12 @@ pick_wall() {
   case "$mode" in
     keep) for f in "${files[@]}"; do [ "$f" = "$cur" ] && PICK="$f"; done ;;
     next) for i in "${!files[@]}"; do [ "${files[$i]}" = "$cur" ] && PICK="${files[$(( (i + 1) % n ))]}"; done ;;
+    saved)
+      cur=$(cat "$T/wall-choice/$name" 2>/dev/null)
+      for f in "${files[@]}"; do [ "$f" = "$cur" ] && PICK="$f"; done ;;
+    file)
+      for f in "${files[@]}"; do [ "$f" = "${WALL_FILE:-}" ] && PICK="$f"; done
+      [ -n "$PICK" ] || { echo "в папке темы нет файла ${WALL_FILE##*/}" >&2; return 1; } ;;
   esac
   [ -n "$PICK" ] || PICK="${files[$((RANDOM % n))]}"
   return 0
@@ -72,11 +95,11 @@ pick_wall() {
 is_anim() { [[ "${1,,}" =~ \.(gif|webp|webm|mp4|mkv|mov)$ ]]; }
 
 # кадр-заставка для анимации (первый кадр); результат это путь к png, пусто если сделать не удалось
+poster_of() { printf '%s/cache/poster-%s.png' "$T" "$(printf '%s' "$1|$(stat -c %Y "$1" 2>/dev/null)" | sha1sum | cut -c1-12)"; }
 make_poster() {
-  local f="$1" key out tmp ext im
+  local f="$1" out tmp ext im
   mkdir -p "$T/cache"
-  key=$(printf '%s' "$f|$(stat -c %Y "$f" 2>/dev/null)" | sha1sum | cut -c1-12)
-  out="$T/cache/poster-$key.png"
+  out=$(poster_of "$f")
   if [ ! -s "$out" ]; then
     ext="${f##*.}"; ext="${ext,,}"
     case "$ext" in
@@ -227,7 +250,9 @@ apply() {
   load_env "$f" || return 1
   : "${ACCENT:=$FG}" "${PAWS:=false}"
   FG_RGB=$(rgb "$FG"); BRIGHT_RGB=$(rgb "$BRIGHT"); DIM_RGB=$(rgb "$DIM"); MUTED_RGB=$(rgb "$MUTED"); FAINT_RGB=$(rgb "$FAINT")
-  pick_wall "$wallmode" "$name"
+  # явно названный файл, которого нет, не должен молча заменяться случайным
+  if ! pick_wall "$wallmode" "$name" && [ "$wallmode" = file ]; then return 1; fi
+  [ -n "$PICK" ] && save_choice "$name" "$PICK"
   STATIC=""; [ -n "$PICK" ] && [ -f "$PICK" ] && STATIC=$(static_of "$PICK")
   if [ -n "$STATIC" ] && [ -f "$STATIC" ]; then LOCKBG="path = $STATIC"; else LOCKBG="color = rgba(${BG}ff)"; fi
   SEDARGS=()
@@ -270,19 +295,49 @@ apply() {
   echo "тема: $name"
 }
 
+# список для окна выбора обоев: строка «theme<TAB>тема<TAB>папка», дальше по строке на файл:
+# «текущие(1/0)<TAB>still|anim|video<TAB>имя файла<TAB>превью или -»
+wall_list() {
+  local name dir cur f kind thumb now
+  name=$(current); dir="$T/wallpapers/$name"
+  cur=$(cat "$T/current-wall" 2>/dev/null)
+  printf 'theme\t%s\t%s\n' "$name" "$dir"
+  while IFS= read -r f; do
+    now=0; [ "$f" = "$cur" ] && now=1
+    if ! is_anim "$f"; then kind=still; thumb="$f"
+    else
+      if [[ "${f,,}" =~ \.(gif|webp)$ ]]; then kind=anim; else kind=video; fi
+      thumb=$(poster_of "$f"); [ -s "$thumb" ] || thumb="-"
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$now" "$kind" "${f##*/}" "$thumb"
+  done < <(wall_files "$dir")
+}
+# кадры-заставки для анимированных обоев темы (превью в окне выбора): долго, поэтому отдельно и без общей блокировки
+wall_posters() {
+  local f
+  exec 8>"$T/.posters.lock"; flock -n 8 || return 0
+  while IFS= read -r f; do is_anim "$f" && make_poster "$f" >/dev/null 2>&1; done < <(wall_files "$T/wallpapers/$(current)")
+  return 0
+}
+
 case "${1:-}" in
   list) list ;;
   current) current ;;
   wall)
     case "${2:-random}" in
       apply) pick_wall keep "$(current)"; start_wall "$PICK" "$(static_of "$PICK")" ;;
+      set)
+        case "${3:-}" in ''|*/*|.*) echo "theme wall set ИМЯ_ФАЙЛА (файл из папки текущей темы, без пути)" >&2; exit 1 ;; esac
+        WALL_FILE="$T/wallpapers/$(current)/$3" apply "$(current)" file 0 ;;
+      list) wall_list ;;
+      posters) wall_posters ;;
       pause|resume|toggle)
         command -v quickshell >/dev/null 2>&1 || { echo "quickshell не найден" >&2; exit 1; }
         timeout 2 quickshell ipc call wall "$2" 9>&- ;;
       next) apply "$(current)" next 0 ;;
       random) apply "$(current)" random 0 ;;
-      *) echo "theme wall next|random|apply|pause|resume|toggle" >&2; exit 1 ;;
+      *) echo "theme wall next|random|apply|set ФАЙЛ|list|posters|pause|resume|toggle" >&2; exit 1 ;;
     esac ;;
   "") echo "использование: theme <имя> | theme list | theme current | theme wall next|random|apply"; list ;;
-  *) apply "$1" random 1 ;;
+  *) apply "$1" saved 1 ;;
 esac

@@ -5,6 +5,9 @@ OSD 1.0 OSD.qml
 OSDCard 1.0 OSDCard.qml
 AnimatedWall 1.0 AnimatedWall.qml
 Wallpaper 1.0 Wallpaper.qml
+WallStage 1.0 WallStage.qml
+WallMask 1.0 WallMask.qml
+WallPicker 1.0 WallPicker.qml
 IslandText 1.0 IslandText.qml
 IslandFrame 1.0 IslandFrame.qml
 IslandGraph 1.0 IslandGraph.qml
@@ -22,6 +25,7 @@ SettingsSlider 1.0 SettingsSlider.qml
 SettingsKeyboard 1.0 SettingsKeyboard.qml
 SettingsWindows 1.0 SettingsWindows.qml
 SettingsIslands 1.0 SettingsIslands.qml
+SettingsWallpaper 1.0 SettingsWallpaper.qml
 SettingsBar 1.0 SettingsBar.qml
 Settings 1.0 Settings.qml
 NotesView 1.0 NotesView.qml

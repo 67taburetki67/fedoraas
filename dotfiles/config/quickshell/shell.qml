@@ -349,6 +349,7 @@ ShellRoot {
   Player { }
   Cheatsheet { }
   Settings { }
+  SoundPad { }
   NotesView { id: notesView }
 
   IpcHandler {

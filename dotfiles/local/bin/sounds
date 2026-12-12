@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# sounds: саундпад райса поверх PWSP (PipeWire Soundpad). Бросил звук в папку (по умолчанию ~/Sounds) и пользуйся:
+# панель открывается на Ctrl+/ (бинд меняется в окне настроек SUPER+\, страница «Звуки»), звук уходит в виртуальный
+# микрофон pwsp-virtual-mic, его выбирают микрофоном в Discord и в играх.
+#
+#   sounds list            папка и звуки для панели: «dir<TAB>папка<TAB>состояние», дальше «группа<TAB>имя<TAB>путь»
+#   sounds play ЗВУК       проиграть: путь к файлу в папке или имя без расширения (так можно вешать звуки на свои бинды)
+#   sounds stop            остановить всё, что играет
+#   sounds status          ok | no-pwsp | no-daemon
+#   sounds dir             путь к папке со звуками
+#   sounds open            открыть папку в файловом менеджере
+#
+# Форматы, которые умеет PWSP: mp3 wav ogg flac mp4 aac. Подпапки (на один уровень) становятся группами в панели.
+# Настройки лежат в ~/.config/fedoraas/settings.conf: sounds_dir, sounds_overlap (играть поверх уже играющих).
+CONF="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}/settings.conf"
+EXTS='mp3|wav|ogg|flac|mp4|aac'
+PWSP_CLI="${RICE_PWSP_CLI:-pwsp-cli}"   # другое имя нужно только тестам
+
+die() { echo "sounds: $*" >&2; exit 1; }
+
+cfg() { # ключ значение_по_умолчанию
+  local v=""
+  [ -f "$CONF" ] && v=$(awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$CONF")
+  printf '%s\n' "${v:-$2}"
+}
+sdir() {
+  local d
+  d=$(cfg sounds_dir "$HOME/Sounds")
+  case "$d" in "~") d="$HOME" ;; "~/"*) d="$HOME/${d#\~/}" ;; esac
+  printf '%s\n' "$d"
+}
+
+have_cli() { command -v "$PWSP_CLI" >/dev/null 2>&1; }
+daemon_up() { timeout 2 "$PWSP_CLI" action ping >/dev/null 2>&1; }
+ensure_daemon() {
+  local i
+  have_cli || return 1
+  daemon_up && return 0
+  # пакет кладёт пользовательскую службу; без неё запускаем демон напрямую
+  systemctl --user start pwsp-daemon >/dev/null 2>&1 || { command -v pwsp-daemon >/dev/null 2>&1 && setsid -f pwsp-daemon >/dev/null 2>&1 </dev/null; }
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    daemon_up && return 0
+    sleep 0.15
+  done
+  return 1
+}
+state() {
+  have_cli || { echo no-pwsp; return; }
+  if daemon_up; then echo ok; else echo no-daemon; fi
+}
+
+# «группа<TAB>имя<TAB>путь», по порядку: сначала файлы из самой папки, потом группы по алфавиту
+list_files() {
+  local d="$1" rel g f n us=$'\001'
+  [ -d "$d" ] || return 0
+  # имена с табуляцией в список не берём: ими нечем разделить поля; промежуточный разделитель не пробельный,
+  # иначе пустая группа «схлопнулась» бы
+  find -L "$d" -maxdepth 2 -type f -regextype posix-extended -iregex ".*\.($EXTS)" -printf '%P\n' 2>/dev/null \
+    | LC_ALL=C.UTF-8 sort -f \
+    | awk -F/ -v u="$us" '
+        /\t/ { next }
+        NF == 1 { print "0" u u $0; next }
+        NF == 2 { print "1" u $1 u $2 }' \
+    | LC_ALL=C.UTF-8 sort -t"$us" -k1,1 -k2,2f -k3,3f \
+    | while IFS="$us" read -r _ g f; do
+        n="${f%.*}"
+        if [ -n "$g" ]; then printf '%s\t%s\t%s\n' "$g" "$n" "$d/$g/$f"; else printf '\t%s\t%s\n' "$n" "$d/$f"; fi
+      done
+}
+
+resolve() { # путь или имя звука -> путь файла в папке
+  local d="$1" want="$2" real root g n p
+  root=$(realpath -m -- "$d")
+  if [ -f "$want" ]; then
+    real=$(realpath -- "$want")
+    case "$real" in "$root"/*) printf '%s\n' "$real"; return 0 ;; *) die "файл не из папки звуков ($d)" ;; esac
+  fi
+  while IFS=$'\t' read -r g n p; do
+    # у файла из самой папки группа пуста, и табуляции в начале строки read съедает: тогда имя приходит в g
+    if [ -z "$p" ]; then p="$n"; n="$g"; fi
+    [ "${n,,}" = "${want,,}" ] && { printf '%s\n' "$p"; return 0; }
+  done < <(list_files "$d")
+  die "нет звука «$want» в $d (список: sounds list)"
+}
+
+cmd="${1:-}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+  dir) sdir ;;
+  status) state ;;
+  list)
+    d=$(sdir)
+    mkdir -p "$d" 2>/dev/null
+    st=$(state)
+    # демон поднимаем заранее, пока панель открыта: первый звук не ждёт его запуска
+    [ "$st" = no-daemon ] && { ensure_daemon >/dev/null 2>&1 & }
+    printf 'dir\t%s\t%s\n' "$d" "$st"
+    list_files "$d" ;;
+  play)
+    [ -n "${1:-}" ] || die "play ЗВУК"
+    have_cli || die "PWSP не установлен: ./install.sh --extras soundpad или sudo dnf copr enable arabianq/pwsp && sudo dnf install pwsp"
+    f=$(resolve "$(sdir)" "$1") || exit 1
+    ensure_daemon || die "демон PWSP не запустился: systemctl --user status pwsp-daemon"
+    args=(action play)
+    [ "$(cfg sounds_overlap 0)" = 1 ] && args+=(--concurrent)
+    "$PWSP_CLI" "${args[@]}" "$f" >/dev/null 2>&1 || die "не удалось проиграть $f"
+    ;;
+  stop)
+    have_cli || die "PWSP не установлен"
+    daemon_up || exit 0
+    "$PWSP_CLI" action stop >/dev/null 2>&1 ;;
+  open)
+    d=$(sdir)
+    mkdir -p "$d" 2>/dev/null
+    command -v xdg-open >/dev/null 2>&1 || die "нет xdg-open: открой $d сам"
+    setsid -f xdg-open "$d" >/dev/null 2>&1 </dev/null ;;
+  *)
+    echo "sounds list | play ЗВУК | stop | status | dir | open" >&2
+    exit 2 ;;
+esac

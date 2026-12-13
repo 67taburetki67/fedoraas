@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Окно настроек (SUPER+\): раскладки, окна (размытие и прозрачность), острова и их блоки, обои (смена), панель Waybar, автозапуск программ, Wi-Fi и Bluetooth (известные сети и устройства), питание (крышка, экран, ночной режим), звуки (саундпад), сведения о системе.
+// Окно настроек (SUPER+\): раскладки, окна (размытие и прозрачность), острова и их блоки, обои (смена), панель Waybar, автозапуск программ, Wi-Fi и Bluetooth (известные сети и устройства), питание (крышка, экран, ночной режим), звуки (саундпад), здоровье системы, сведения о системе.
 // Окно ничего не решает само: данные берёт у `rice-settings dump`, изменения отдаёт командам `rice-settings set|unset|bar|reset`.
 // Так то же самое можно сделать из терминала, а логику проверяют обычные тесты.
 Scope {
@@ -28,6 +28,7 @@ Scope {
     { id: "bluetooth", name: "Bluetooth" },
     { id: "power", name: "Питание" },
     { id: "sounds", name: "Звуки" },
+    { id: "health", name: "Здоровье" },
     { id: "about", name: "О системе" }
   ]
 
@@ -138,6 +139,7 @@ Scope {
           SettingsBluetooth { anchors.fill: parent; visible: st.page === "bluetooth"; info: st.info; onCall: (args) => st.call(args) }
           SettingsPower { anchors.fill: parent; visible: st.page === "power"; info: st.info; onCall: (args) => st.call(args) }
           SettingsSounds { anchors.fill: parent; visible: st.page === "sounds"; info: st.info; onCall: (args) => st.call(args) }
+          SettingsHealth { anchors.fill: parent; visible: st.page === "health"; info: st.info; onCall: (args) => st.call(args) }
           SettingsAbout { anchors.fill: parent; visible: st.page === "about"; about: st.aboutInfo; onCall: (args) => st.call(args) }
         }
 

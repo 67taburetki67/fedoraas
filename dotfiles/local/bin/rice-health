@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# rice-health: «здоровье системы» для окна настроек (SUPER+\, страница «Здоровье»): место на диске, температуры,
+# драйвер NVIDIA после обновления ядра, нужна ли перезагрузка, упавшие службы, износ батареи, службы райса.
+# Ничего не меняет и не требует прав root.
+#
+#   rice-health status     блоки «== Заголовок» и строки «состояние|название|текст» (ok, warn, bad, info)
+#   rice-health updates    есть ли обновления пакетов (dnf check-update, нужна сеть, до двух минут); одна строка итога
+#
+# Для проверок: RICE_HWMON, RICE_PS (power_supply), RICE_PCI (bus/pci/devices), RICE_NVIDIA_PROC (/proc/driver/nvidia/version).
+HWMON="${RICE_HWMON:-/sys/class/hwmon}"
+PS="${RICE_PS:-/sys/class/power_supply}"
+PCI="${RICE_PCI:-/sys/bus/pci/devices}"
+NVPROC="${RICE_NVIDIA_PROC:-/proc/driver/nvidia/version}"
+RUN="${XDG_RUNTIME_DIR:-/tmp}"
+
+row() { printf '%s|%s|%s\n' "$1" "$2" "$3"; }
+head_() { printf '== %s\n' "$1"; }
+num() { [[ "$1" =~ ^[0-9]+$ ]]; }
+gib() { awk -v b="$1" 'BEGIN { printf "%.0f", b / 1073741824 }'; }
+
+# самое новое установленное ядро (Fedora); пусто, если rpm нет
+newest_kernel() {
+  command -v rpm >/dev/null 2>&1 || return 0
+  rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' 2>/dev/null | grep -E '^[0-9]' | sort -V | tail -1
+}
+
+disk() {
+  head_ "Диск"
+  local seen=" " m dev size avail pct used
+  for m in / /home; do
+    mountpoint -q "$m" 2>/dev/null || [ "$m" = / ] || continue
+    read -r dev size avail pct < <(df -P -B1 "$m" 2>/dev/null | awk 'NR == 2 { print $1, $2, $4, $5 }')
+    [ -n "$dev" ] || continue
+    case "$seen" in *" $dev "*) continue ;; esac
+    seen="$seen$dev "
+    pct=${pct%\%}
+    num "$pct" || continue
+    local st=ok
+    [ "$pct" -ge 85 ] && st=warn
+    [ "$pct" -ge 95 ] && st=bad
+    row "$st" "$m" "свободно $(gib "$avail") ГБ из $(gib "$size") ГБ (занято $pct%)"
+  done
+}
+
+temp_row() { # состояние по порогам: warn bad
+  local t=$(( $3 / 1000 )) st=ok
+  [ "$t" -ge "$4" ] && st=warn
+  [ "$t" -ge "$5" ] && st=bad
+  row "$st" "$1" "$t °C"
+}
+
+temps() {
+  head_ "Температуры"
+  local n=0 h name f lbl
+  for h in "$HWMON"/hwmon*; do
+    [ -r "$h/name" ] || continue
+    name=$(cat "$h/name" 2>/dev/null)
+    case "$name" in
+      coretemp)
+        f="$h/temp1_input"
+        for lbl in "$h"/temp*_label; do [ -r "$lbl" ] && grep -q "^Package" "$lbl" && f="${lbl%_label}_input" && break; done
+        [ -r "$f" ] && num "$(cat "$f")" && { temp_row "процессор" "" "$(cat "$f")" 85 95; n=$((n + 1)); } ;;
+      k10temp)
+        [ -r "$h/temp1_input" ] && num "$(cat "$h/temp1_input")" && { temp_row "процессор" "" "$(cat "$h/temp1_input")" 85 95; n=$((n + 1)); } ;;
+      nvme)
+        f="$h/temp1_input"
+        [ -r "$f" ] && num "$(cat "$f")" && { temp_row "накопитель NVMe" "" "$(cat "$f")" 70 80; n=$((n + 1)); } ;;
+      amdgpu)
+        [ -r "$h/temp1_input" ] && num "$(cat "$h/temp1_input")" && { temp_row "видеокарта AMD" "" "$(cat "$h/temp1_input")" 85 95; n=$((n + 1)); } ;;
+    esac
+  done
+  [ "$n" -gt 0 ] || row info "датчики" "ядро не показывает температур"
+}
+
+# видеокарта NVIDIA: есть ли она, не спит ли, цела ли связка «ядро + драйвер»
+nvidia() {
+  local d have=0 state=""
+  for d in "$PCI"/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+    case "$(cat "$d/class" 2>/dev/null)" in 0x03*) have=1; state=$(cat "$d/power/runtime_status" 2>/dev/null) ;; esac
+  done
+  [ "$have" = 1 ] || return 0
+  head_ "Видеокарта NVIDIA"
+  local ver run newest mod
+  if [ -r "$NVPROC" ]; then
+    ver=$(grep -m1 NVRM "$NVPROC" | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1)
+    row ok "драйвер" "загружен${ver:+, версия $ver}"
+  else
+    row bad "драйвер" "модуль nvidia не загружен: игры пойдут на встроенной графике. Проверь: lsmod | grep nvidia"
+  fi
+  # температура: только когда карта не спит, чтобы не будить её ради цифры (на ноутбуке это заряд батареи)
+  if [ "$state" = suspended ]; then
+    row info "видеокарта" "спит (экономит заряд), температуру не спрашиваю"
+  elif command -v nvidia-smi >/dev/null 2>&1; then
+    local t; t=$(timeout 5 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ')
+    num "$t" && temp_row "температура" "" "$((t * 1000))" 80 90
+  fi
+  run=$(uname -r)
+  newest=$(newest_kernel)
+  if [ -n "$newest" ] && [ "$newest" != "$run" ]; then
+    mod=$(modinfo -k "$newest" -F version nvidia 2>/dev/null | head -1)
+    if [ -n "$mod" ]; then
+      row ok "новое ядро $newest" "модуль NVIDIA для него собран (версия $mod): можно перезагружаться"
+    elif pgrep -f 'akmods' >/dev/null 2>&1; then
+      row warn "новое ядро $newest" "модуль NVIDIA сейчас собирается: подожди и проверь снова, потом перезагружайся"
+    else
+      row bad "новое ядро $newest" "модуля NVIDIA для него нет: не перезагружайся, пока не соберётся (sudo akmods --kernels $newest --force, потом modinfo -k $newest nvidia)"
+    fi
+  fi
+}
+
+system() {
+  head_ "Система"
+  local run newest
+  run=$(uname -r)
+  newest=$(newest_kernel)
+  if [ -n "$newest" ] && [ "$newest" != "$run" ]; then
+    row warn "ядро" "работает $run, установлено новее: $newest. Перезагрузись, когда удобно"
+  else
+    row ok "ядро" "$run"
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    local f u names=""
+    f=$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{ print $1 }')
+    u=$(systemctl --user --failed --no-legend --plain 2>/dev/null | awk '{ print $1 }')
+    names=$(printf '%s\n%s\n' "$f" "$u" | grep . | tr '\n' ' ' | sed 's/ $//')
+    if [ -z "$names" ]; then row ok "службы системы" "упавших нет"
+    else row warn "службы системы" "упали: $names (подробности: systemctl --failed)"; fi
+  fi
+}
+
+battery() {
+  local b full design cyc st
+  for b in "$PS"/BAT*; do
+    [ -d "$b" ] || continue
+    full=$(cat "$b/energy_full" 2>/dev/null || cat "$b/charge_full" 2>/dev/null)
+    design=$(cat "$b/energy_full_design" 2>/dev/null || cat "$b/charge_full_design" 2>/dev/null)
+    num "$full" && num "$design" && [ "$design" -gt 0 ] || continue
+    head_ "Батарея"
+    local pct=$(( full * 100 / design ))
+    st=ok; [ "$pct" -lt 80 ] && st=warn; [ "$pct" -lt 60 ] && st=bad
+    row "$st" "ёмкость" "$pct% от заводской"
+    cyc=$(cat "$b/cycle_count" 2>/dev/null)
+    num "$cyc" && [ "$cyc" -gt 0 ] && row info "циклов зарядки" "$cyc"
+    return 0
+  done
+}
+
+services() {
+  head_ "Службы райса"
+  local n alive=0 dead="" pf pid
+  for n in wsd gamed waybar swaync quickshell; do
+    pf="$RUN/supervise-$n.pid"
+    pid=$(cat "$pf" 2>/dev/null)
+    if [ -n "$pid" ] && grep -aq supervise "/proc/$pid/cmdline" 2>/dev/null; then alive=$((alive + 1)); else dead="$dead $n"; fi
+  done
+  if [ "$alive" -eq 0 ]; then row warn "службы" "не вижу ни одной (райс запущен в этом сеансе?)"
+  elif [ -n "$dead" ]; then row bad "службы" "не работают:$dead (rice restart$dead)"
+  else row ok "службы" "все работают"; fi
+}
+
+updates() {
+  command -v dnf >/dev/null 2>&1 || { echo "dnf не найден"; exit 1; }
+  local out rc n
+  out=$(timeout 120 dnf check-update -q 2>/dev/null); rc=$?
+  case $rc in
+    0) echo "обновлений нет" ;;
+    100)
+      # считаются строки «пакет.архитектура версия репозиторий»; раздел «Obsoleting Packages» не считается
+      n=$(awk '/^Obsoleting/ { exit } NF >= 3 && $1 ~ /\.(x86_64|noarch|i686|aarch64|src)$/ { c++ } END { print c + 0 }' <<<"$out")
+      local note=""
+      grep -qE '^(kernel|akmod-nvidia|xorg-x11-drv-nvidia|nvidia)' <<<"$out" && note=" (среди них ядро или драйвер NVIDIA: после установки не перезагружайся, пока не соберётся модуль)"
+      echo "доступно обновлений: $n$note" ;;
+    124) echo "dnf не ответил за две минуты (нет сети?)"; exit 1 ;;
+    *) echo "dnf: ошибка проверки (код $rc), нет сети?"; exit 1 ;;
+  esac
+}
+
+case "${1:-}" in
+  status) disk; temps; nvidia; system; battery; services ;;
+  updates) updates ;;
+  ""|-h|--help|help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "rice-health: неизвестная команда: $1" >&2; exit 1 ;;
+esac

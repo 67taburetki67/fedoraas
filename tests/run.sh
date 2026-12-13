@@ -1501,8 +1501,137 @@ check "rice up autostart: зовёт autostart run только если ком�
 check "Quickshell: страница «Автозапуск» зовёт autostart list|apps|add|remove|on|off|delay|quiet; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "\"list\"" "\"apps\"" "\"add\"" "\"remove\"" "\"delay\"" "\"quiet\"" "\"off\" : \"on\"" ".local/bin/autostart"; do grep -q -- "$w" "$q/SettingsAutostart.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsAutostart 1.0 SettingsAutostart.qml" "$q/qmldir" && grep -q "id: \"autostart\"" "$q/Settings.qml" && grep -q "SettingsAutostart {" "$q/Settings.qml" || exit 2
-  grep -q "одиннадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
+  grep -q "двенадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
 rm -rf "$AT"
+
+echo "== здоровье системы (rice-health, страница «Здоровье») =="
+RHB="$D/local/bin/rice-health"
+HT=$(mktemp -d)
+mkdir -p "$HT/bin" "$HT/hw/hwmon0" "$HT/hw/hwmon1" "$HT/ps/BAT0" "$HT/pci/0000:01:00.0" "$HT/run"
+# заглушки команд: ответы лежат в файлах рядом, проверки их меняют
+cat > "$HT/bin/uname" <<EOF
+#!/bin/sh
+cat "$HT/running"
+EOF
+cat > "$HT/bin/rpm" <<EOF
+#!/bin/sh
+cat "$HT/kernels"
+EOF
+cat > "$HT/bin/modinfo" <<EOF
+#!/bin/sh
+[ "\$2" = "\$(cat "$HT/mod_for")" ] && cat "$HT/modver"
+EOF
+cat > "$HT/bin/systemctl" <<EOF
+#!/bin/sh
+case " \$* " in *" --user "*) cat "$HT/failed_user" ;; *) cat "$HT/failed" ;; esac
+EOF
+cat > "$HT/bin/nvidia-smi" <<EOF
+#!/bin/sh
+echo called >> "$HT/smi.log"; cat "$HT/gputemp"
+EOF
+cat > "$HT/bin/df" <<EOF
+#!/bin/sh
+printf 'Filesystem 1-blocks Used Available Capacity Mounted\n/dev/x 1000000000000 100 400000000000 %s /\n' "\$(cat "$HT/pcent")"
+EOF
+cat > "$HT/bin/pgrep" <<EOF
+#!/bin/sh
+exit \$(cat "$HT/pgrep_rc")
+EOF
+cat > "$HT/bin/dnf" <<EOF
+#!/bin/sh
+cat "$HT/dnf_out"; exit \$(cat "$HT/dnf_rc")
+EOF
+chmod +x "$HT/bin/uname" "$HT/bin/rpm" "$HT/bin/modinfo" "$HT/bin/systemctl" "$HT/bin/nvidia-smi" "$HT/bin/df" "$HT/bin/pgrep" "$HT/bin/dnf"
+printf '6.1.0-1.fc45.x86_64\n' > "$HT/running"; printf '6.1.0-1.fc45.x86_64\n' > "$HT/kernels"
+printf '' > "$HT/failed"; printf '' > "$HT/failed_user"; printf '40%%\n' > "$HT/pcent"; printf '1\n' > "$HT/pgrep_rc"
+printf 'x\n' > "$HT/mod_for"; printf '620.1\n' > "$HT/modver"; printf '50\n' > "$HT/gputemp"
+check "rice-health: диск: до 85% ок, с 85% предупреждение, с 95% ошибка; в тексте свободно и занято" bash -c '
+  S="$1"; rh() { RICE_HWMON="$0/hw" RICE_PS="$0/ps" RICE_PCI="$0/pci" XDG_RUNTIME_DIR="$0/run" PATH="$0/bin:$PATH" bash "$S" "$@"; }
+  printf "40%%\n" > "$0/pcent"; rh status | grep -qx "ok|/|свободно 373 ГБ из 931 ГБ (занято 40%)" || exit 1
+  printf "85%%\n" > "$0/pcent"; rh status | grep -q "^warn|/|" || exit 2
+  printf "95%%\n" > "$0/pcent"; rh status | grep -q "^bad|/|" || exit 3
+  printf "40%%\n" > "$0/pcent"' "$HT" "$RHB"
+check "rice-health: температуры: coretemp берёт Package, NVMe 80 °C и выше это ошибка, без датчиков строка info" bash -c '
+  S="$1"; rh() { RICE_HWMON="$0/hw" RICE_PS="$0/ps" RICE_PCI="$0/pci" XDG_RUNTIME_DIR="$0/run" PATH="$0/bin:$PATH" bash "$S" "$@"; }
+  rh status | grep -qx "info|датчики|ядро не показывает температур" || exit 1
+  H="$0/hw/hwmon0"; echo coretemp > "$H/name"; echo 30000 > "$H/temp1_input"; echo "Core 0" > "$H/temp1_label"; echo 52000 > "$H/temp2_input"; echo "Package id 0" > "$H/temp2_label"
+  rh status | grep -qx "ok|процессор|52 °C" || exit 2
+  echo 90000 > "$H/temp2_input"; rh status | grep -qx "warn|процессор|90 °C" || exit 3
+  echo 96000 > "$H/temp2_input"; rh status | grep -qx "bad|процессор|96 °C" || exit 4
+  H="$0/hw/hwmon1"; echo nvme > "$H/name"; echo 71000 > "$H/temp1_input"
+  rh status | grep -qx "warn|накопитель NVMe|71 °C" || exit 5
+  echo 83000 > "$H/temp1_input"; rh status | grep -qx "bad|накопитель NVMe|83 °C" || exit 6
+  echo 100 > "$H/temp1_input"; echo k10temp > "$0/hw/hwmon0/name"; echo 61000 > "$0/hw/hwmon0/temp1_input"
+  rh status | grep -qx "ok|процессор|61 °C"' "$HT" "$RHB"
+check "rice-health: NVIDIA: без видеокарты NVIDIA блока нет; нет драйвера это ошибка; спящую карту температурой не будят" bash -c '
+  S="$1"; rh() { RICE_HWMON="$0/hw" RICE_PS="$0/ps" RICE_PCI="$0/pci" RICE_NVIDIA_PROC="$0/nvproc" XDG_RUNTIME_DIR="$0/run" PATH="$0/bin:$PATH" bash "$S" "$@"; }
+  rm -f "$0/smi.log" "$0/nvproc"; P="$0/pci/0000:01:00.0"
+  rh status | grep -q "NVIDIA" && exit 1
+  echo 0x10de > "$P/vendor"; echo 0x030200 > "$P/class"; mkdir -p "$P/power"; echo suspended > "$P/power/runtime_status"
+  rh status | grep -q "^bad|драйвер|модуль nvidia не загружен" || exit 2
+  printf "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.40.01  Release Build\n" > "$0/nvproc"
+  rh status | grep -qx "ok|драйвер|загружен, версия 620.40.01" || exit 3
+  rh status | grep -q "^info|видеокарта|спит" || exit 4
+  [ ! -e "$0/smi.log" ] || exit 5
+  echo active > "$P/power/runtime_status"; echo 91 > "$0/gputemp"
+  rh status | grep -qx "bad|температура|91 °C" && [ -e "$0/smi.log" ] || exit 6
+  echo 0x0c0330 > "$P/class"; rh status | grep -q "NVIDIA" && exit 7; echo 0x030200 > "$P/class"; exit 0' "$HT" "$RHB"
+check "rice-health: после обновления ядра: модуль собран ок, собирается предупреждение, нет модуля ошибка с командой; то же ядро строк не добавляет" bash -c '
+  S="$1"; rh() { RICE_HWMON="$0/hw" RICE_PS="$0/ps" RICE_PCI="$0/pci" RICE_NVIDIA_PROC="$0/nvproc" XDG_RUNTIME_DIR="$0/run" PATH="$0/bin:$PATH" bash "$S" "$@"; }
+  rh status | grep -q "новое ядро" && exit 1
+  printf "6.1.0-1.fc45.x86_64\n6.10.0-3.fc45.x86_64\n6.2.0-1.fc45.x86_64\n" > "$0/kernels"
+  echo 6.10.0-3.fc45.x86_64 > "$0/mod_for"
+  rh status | grep -q "^ok|новое ядро 6.10.0-3.fc45.x86_64|модуль NVIDIA для него собран (версия 620.1)" || exit 2   # sort -V: 6.10 новее 6.2
+  echo none > "$0/mod_for"; echo 0 > "$0/pgrep_rc"
+  rh status | grep -q "^warn|новое ядро 6.10.0-3.fc45.x86_64|модуль NVIDIA сейчас собирается" || exit 3
+  echo 1 > "$0/pgrep_rc"
+  rh status | grep "^bad|новое ядро" | grep -q "akmods --kernels 6.10.0-3.fc45.x86_64 --force" || exit 4
+  rh status | grep -q "^warn|ядро|работает 6.1.0-1.fc45.x86_64, установлено новее: 6.10.0-3.fc45.x86_64" || exit 5
+  printf "6.1.0-1.fc45.x86_64\n" > "$0/kernels"; rh status | grep -qx "ok|ядро|6.1.0-1.fc45.x86_64"' "$HT" "$RHB"
+check "rice-health: упавшие службы (системные и пользовательские) называются по имени, без упавших ок" bash -c '
+  S="$1"; rh() { RICE_HWMON="$0/hw" RICE_PS="$0/ps" RICE_PCI="$0/pci" XDG_RUNTIME_DIR="$0/run" PATH="$0/bin:$PATH" bash "$S" "$@"; }
+  rh status | grep -qx "ok|службы системы|упавших нет" || exit 1
+  printf "foo.service loaded failed failed Foo\n" > "$0/failed"; printf "bar.service loaded failed failed Bar\n" > "$0/failed_user"
+  rh status | grep -q "^warn|службы системы|упали: foo.service bar.service" || exit 2
+  : > "$0/failed"; : > "$0/failed_user"' "$HT" "$RHB"
+check "rice-health: батарея: износ считается от заводской ёмкости (80% и больше ок, ниже предупреждение, ниже 60 ошибка), циклы показываются; без батареи блока нет" bash -c '
+  S="$1"; rh() { RICE_HWMON="$0/hw" RICE_PS="$0/ps" RICE_PCI="$0/pci" XDG_RUNTIME_DIR="$0/run" PATH="$0/bin:$PATH" bash "$S" "$@"; }
+  rh status | grep -q "Батарея" && exit 1
+  B="$0/ps/BAT0"; echo 50000000 > "$B/energy_full_design"
+  echo 45000000 > "$B/energy_full"; echo 212 > "$B/cycle_count"
+  rh status | grep -qx "ok|ёмкость|90% от заводской" && rh status | grep -qx "info|циклов зарядки|212" || exit 2
+  echo 30000000 > "$B/energy_full"; rh status | grep -qx "warn|ёмкость|60% от заводской" || exit 3
+  echo 20000000 > "$B/energy_full"; rh status | grep -qx "bad|ёмкость|40% от заводской" || exit 4
+  rm -f "$B/energy_full" "$B/energy_full_design" "$B/cycle_count"; echo 4000 > "$B/charge_full"; echo 5000 > "$B/charge_full_design"
+  rh status | grep -qx "ok|ёмкость|80% от заводской" || exit 5
+  rm -f "$B/charge_full" "$B/charge_full_design"; exit 0' "$HT" "$RHB"
+check "rice-health: службы райса: ни одной не видно это предупреждение, не хватает одной ошибка с именем, все ок" bash -c '
+  S="$1"; rh() { RICE_HWMON="$0/hw" RICE_PS="$0/ps" RICE_PCI="$0/pci" XDG_RUNTIME_DIR="$0/run" PATH="$0/bin:$PATH" bash "$S" "$@"; }
+  rh status | grep -q "^warn|службы|не вижу ни одной" || exit 1
+  pids=""
+  for n in wsd gamed waybar swaync quickshell; do (exec -a supervise sleep 30) </dev/null >/dev/null 2>&1 & echo $! > "$0/run/supervise-$n.pid"; pids="$pids $!"; done
+  sleep 0.3
+  rh status | grep -qx "ok|службы|все работают"; r=$?
+  kill "$(cat "$0/run/supervise-waybar.pid")"; sleep 0.2
+  rh status | grep -q "^bad|службы|не работают: waybar (rice restart waybar)"; r2=$?
+  kill $pids 2>/dev/null
+  for n in wsd gamed waybar swaync quickshell; do rm -f "$0/run/supervise-$n.pid"; done
+  [ $r = 0 ] && [ $r2 = 0 ]' "$HT" "$RHB"
+check "rice-health updates: нет обновлений, есть (считает пакеты, предупреждает про ядро и NVIDIA), ошибка dnf, неизвестная команда" bash -c '
+  S="$1"; rh() { PATH="$0/bin:$PATH" bash "$S" "$@"; }
+  printf "" > "$0/dnf_out"; echo 0 > "$0/dnf_rc"; [ "$(rh updates)" = "обновлений нет" ] || exit 1
+  printf "\nfoo.x86_64   1.2   updates\nbar.noarch   3.4   updates\n\nObsoleting Packages\nold.x86_64   1   updates\n" > "$0/dnf_out"; echo 100 > "$0/dnf_rc"
+  [ "$(rh updates)" = "доступно обновлений: 2" ] || exit 2
+  printf "kernel.x86_64  6.2  updates\nfoo.x86_64  1  updates\n" > "$0/dnf_out"
+  rh updates | grep -q "доступно обновлений: 2 (среди них ядро или драйвер NVIDIA" || exit 3
+  echo 1 > "$0/dnf_rc"; rh updates 2>&1 | grep -q "ошибка проверки (код 1)" || exit 4
+  rh updates >/dev/null 2>&1 && exit 5
+  rh bogus 2>/dev/null && exit 6; exit 0' "$HT" "$RHB"
+check "Quickshell: страница «Здоровье» зовёт rice-health status|updates и rice-check, обновляется только пока открыта; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
+  for w in "rice-health" "\"status\"" "\"updates\"" "rice-check" "running: pg.visible"; do grep -q -- "$w" "$q/SettingsHealth.qml" || { echo "нет $w"; exit 1; }; done
+  grep -q "SettingsHealth 1.0 SettingsHealth.qml" "$q/qmldir" && grep -q "id: \"health\"" "$q/Settings.qml" && grep -q "SettingsHealth {" "$q/Settings.qml" || exit 2
+  grep -q "двенадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
+rm -rf "${HT:?}"
 
 echo
 if [ "$FAIL" -eq 0 ]; then echo "все проверки пройдены"; else echo "провалено проверок: $FAIL"; fi

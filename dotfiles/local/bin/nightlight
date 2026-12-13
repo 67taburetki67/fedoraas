@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# nightlight: тёплый экран по кнопке (страница «Питание» окна настроек). Только вручную, по расписанию и при входе
+# в сеанс не включается: райс сам цвет экрана не трогает. Работает через gammastep (пакет gammastep, протокол
+# wlr-gamma-control, его знает Hyprland): пока процесс жив, экран тёплый, выключил или завершил, цвет вернулся.
+#
+#   nightlight on [К]   включить, температура в кельвинах 1000–6500 (по умолчанию 3500)
+#   nightlight off      выключить
+#   nightlight toggle   переключить
+#   nightlight status   off | on К | no-gammastep
+RT="${XDG_RUNTIME_DIR:-/tmp}"
+PIDF="${RICE_NIGHT_PID:-$RT/rice-nightlight.pid}"
+TMPF="${RICE_NIGHT_TEMP:-$RT/rice-nightlight.k}"
+GS="${RICE_GAMMASTEP:-gammastep}"   # другое имя нужно только тестам
+
+die() { echo "nightlight: $*" >&2; exit 1; }
+alive() { local p; p=$(cat "$PIDF" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+off() {
+  alive && kill "$(cat "$PIDF")" 2>/dev/null
+  rm -f "$PIDF" "$TMPF"
+}
+on() {
+  local k="${1:-3500}"
+  [[ "$k" =~ ^[0-9]+$ ]] && [ "$k" -ge 1000 ] && [ "$k" -le 6500 ] || die "температура: число от 1000 до 6500"
+  command -v "$GS" >/dev/null 2>&1 || die "нет gammastep: sudo dnf install gammastep"
+  off
+  setsid -f "$GS" -O "$k" >/dev/null 2>&1 </dev/null
+  # у setsid -f нет pid, поэтому ищем запущенный процесс; не нашли за секунду, значит gammastep не стартовал
+  local i p b
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    b=$(basename "$GS")
+    # [g]ammastep: чтобы шаблон не совпал с собственной командной строкой pgrep и сценария
+    p=$(pgrep -n -u "$(id -u)" -f -- "[${b:0:1}]${b:1} -O $k" 2>/dev/null)
+    [ -n "$p" ] && { printf '%s\n' "$p" > "$PIDF"; printf '%s\n' "$k" > "$TMPF"; echo "тёплый экран: $k К"; return 0; }
+    sleep 0.1
+  done
+  die "gammastep не запустился: проверь, что он стартует в сеансе Hyprland (gammastep -O $k)"
+}
+status() {
+  command -v "$GS" >/dev/null 2>&1 || { echo no-gammastep; return; }
+  if alive; then echo "on $(cat "$TMPF" 2>/dev/null)"; else echo off; fi
+}
+
+case "${1:-status}" in
+  on) on "${2:-}" ;;
+  off) off; echo "выключено" ;;
+  toggle) if alive; then off; echo "выключено"; else on "${2:-}"; fi ;;
+  status) status ;;
+  *) die "on [К] | off | toggle | status" ;;
+esac

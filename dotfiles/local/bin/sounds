@@ -1,20 +1,34 @@
 #!/usr/bin/env bash
 # sounds: саундпад райса поверх PWSP (PipeWire Soundpad). Бросил звук в папку (по умолчанию ~/Sounds) и пользуйся:
 # панель открывается на Ctrl+/ (бинд меняется в окне настроек SUPER+\, страница «Звуки»), звук уходит в виртуальный
-# микрофон pwsp-virtual-mic, его выбирают микрофоном в Discord и в играх.
+# микрофон pwsp-virtual-mic. В него PWSP подмешивает и настоящий микрофон, поэтому виртуальный микрофон можно держать
+# микрофоном по умолчанию: и говоришь, и пускаешь звуки, ничего не переключая (`sounds mic`).
 #
-#   sounds list            папка и звуки для панели: «dir<TAB>папка<TAB>состояние», дальше «группа<TAB>имя<TAB>путь»
-#   sounds play ЗВУК       проиграть: путь к файлу в папке или имя без расширения (так можно вешать звуки на свои бинды)
+#   sounds list            папка и звуки для панели: «dir<TAB>папка<TAB>состояние», дальше
+#                          «группа<TAB>имя<TAB>путь<TAB>бинд<TAB>громкость%»
+#   sounds play ЗВУК       проиграть: путь к файлу в папке, имя без расширения или «группа/имя»
+#   sounds bind ЗВУК       то же для биндов Hyprland: если не вышло, говорит об этом уведомлением
 #   sounds stop            остановить всё, что играет
 #   sounds status          ok | no-pwsp | no-daemon
+#   sounds caps            что умеет установленный PWSP: «volume=yes|no monitor=yes|no» (громкость звука, слышать себя)
+#   sounds monitor         применить «слышать себя» (sounds_hear) к запущенному демону
+#   sounds mic on|off|status|apply|auto
+#                          виртуальный микрофон как микрофон по умолчанию: on включает (настоящий запоминается),
+#                          off возвращает настоящий, status: virtual | real | no-source, apply: как велит sounds_mic,
+#                          auto: при входе в сеанс (включает, если sounds_mic=1, иначе ничего не трогает)
 #   sounds dir             путь к папке со звуками
 #   sounds open            открыть папку в файловом менеджере
 #
 # Форматы, которые умеет PWSP: mp3 wav ogg flac mp4 aac. Подпапки (на один уровень) становятся группами в панели.
-# Настройки лежат в ~/.config/fedoraas/settings.conf: sounds_dir, sounds_overlap (играть поверх уже играющих).
+# Настройки лежат в ~/.config/fedoraas/settings.conf: sounds_dir, sounds_overlap (играть поверх уже играющих),
+# sounds_hear (0, 30 или 100: сколько звука слышишь сам; по умолчанию 0), sounds_mic (1: виртуальный микрофон
+# по умолчанию), snd_vol.ЗВУК (громкость звука в %, по умолчанию 100), snd_bind.ЗВУК (сочетание клавиш).
 CONF="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}/settings.conf"
 EXTS='mp3|wav|ogg|flac|mp4|aac'
 PWSP_CLI="${RICE_PWSP_CLI:-pwsp-cli}"   # другое имя нужно только тестам
+PACTL="${RICE_PACTL:-pactl}"
+VMIC="pwsp-virtual-mic"
+SSTATE="${RICE_SOUNDS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/fedoraas}"
 
 die() { echo "sounds: $*" >&2; exit 1; }
 
@@ -49,6 +63,29 @@ state() {
   if daemon_up; then echo ok; else echo no-daemon; fi
 }
 
+# что умеет установленный PWSP: громкость отдельного звука (play --volume) и «слышать себя» (set monitoring-volume)
+# есть не во всех версиях; ответ запоминается до обновления пакета
+caps() {
+  local f="${XDG_RUNTIME_DIR:-/tmp}/fedoraas-sounds-caps" key vol mon
+  have_cli || { echo "volume=no monitor=no"; return; }
+  key=$(stat -L -c '%Y:%s' "$(command -v "$PWSP_CLI")" 2>/dev/null)
+  if [ -n "$key" ] && [ -r "$f" ] && [ "$(sed -n 1p "$f")" = "$key" ]; then sed -n 2p "$f"; return; fi
+  vol=no; mon=no
+  "$PWSP_CLI" action play --help 2>&1 | grep -q -- '--volume' && vol=yes
+  "$PWSP_CLI" set --help 2>&1 | grep -q 'monitoring-volume' && mon=yes
+  [ -n "$key" ] && printf '%s\nvolume=%s monitor=%s\n' "$key" "$vol" "$mon" > "$f" 2>/dev/null
+  echo "volume=$vol monitor=$mon"
+}
+cap() { caps | grep -q "$1=yes"; }
+
+# «слышать себя»: громкость, с которой звук идёт тебе в наушники (отдельно от того, что слышат в Discord)
+apply_hear() {
+  local v
+  cap monitor || return 0
+  case "$(cfg sounds_hear 0)" in 100) v=1.0 ;; 30) v=0.3 ;; *) v=0 ;; esac
+  "$PWSP_CLI" set monitoring-volume "$v" >/dev/null 2>&1
+}
+
 # «группа<TAB>имя<TAB>путь», по порядку: сначала файлы из самой папки, потом группы по алфавиту
 list_files() {
   local d="$1" rel g f n us=$'\001'
@@ -68,7 +105,7 @@ list_files() {
       done
 }
 
-resolve() { # путь или имя звука -> путь файла в папке
+resolve() { # путь, имя или «группа/имя» звука -> путь файла в папке
   local d="$1" want="$2" real root g n p
   root=$(realpath -m -- "$d")
   if [ -f "$want" ]; then
@@ -77,10 +114,63 @@ resolve() { # путь или имя звука -> путь файла в пап
   fi
   while IFS=$'\t' read -r g n p; do
     # у файла из самой папки группа пуста, и табуляции в начале строки read съедает: тогда имя приходит в g
-    if [ -z "$p" ]; then p="$n"; n="$g"; fi
+    if [ -z "$p" ]; then p="$n"; n="$g"; g=""; fi
     [ "${n,,}" = "${want,,}" ] && { printf '%s\n' "$p"; return 0; }
+    [ -n "$g" ] && [ "${g,,}/${n,,}" = "${want,,}" ] && { printf '%s\n' "$p"; return 0; }
   done < <(list_files "$d")
   die "нет звука «$want» в $d (список: sounds list)"
+}
+# путь файла из папки -> идентификатор звука («имя» или «группа/имя»), по нему лежат бинд и громкость в настройках
+sound_id() {
+  local p root
+  root=$(realpath -m -- "$(sdir)")
+  p=$(realpath -m -- "$1")
+  p="${p#"$root"/}"
+  printf '%s\n' "${p%.*}"
+}
+
+# ---------- виртуальный микрофон ----------
+def_source() { "$PACTL" get-default-source 2>/dev/null; }
+real_source() { # настоящий микрофон: запомненный, иначе первый источник без «монитора» и без нашего
+  local s
+  s=$(cat "$SSTATE/sounds-real-source" 2>/dev/null)
+  if [ -n "$s" ] && "$PACTL" list short sources 2>/dev/null | awk -v s="$s" '$2 == s { f = 1 } END { exit !f }'; then printf '%s\n' "$s"; return 0; fi
+  "$PACTL" list short sources 2>/dev/null | awk -v v="$VMIC" '$2 != v && $2 !~ /\.monitor$/ { print $2; exit }'
+}
+vmic_present() { "$PACTL" list short sources 2>/dev/null | awk -v v="$VMIC" '$2 == v { f = 1 } END { exit !f }'; }
+mic_state() {
+  vmic_present || { echo no-source; return; }
+  if [ "$(def_source)" = "$VMIC" ]; then echo virtual; else echo real; fi
+}
+wait_vmic() { # демон создаёт источник не мгновенно; при входе в сеанс ждём дольше
+  local i
+  for i in $(seq 1 "${RICE_SOUNDS_WAIT:-${1:-10}}"); do vmic_present && return 0; sleep 0.5; done   # RICE_SOUNDS_WAIT: для тестов
+  return 1
+}
+mic_on() { # ждать_полсекунды_раз
+  local cur real inp
+  command -v "$PACTL" >/dev/null 2>&1 || die "нет pactl (пакет pulseaudio-utils): микрофон по умолчанию выбрать нечем"
+  ensure_daemon || die "демон PWSP не запустился: systemctl --user status pwsp-daemon"
+  wait_vmic "${1:-10}" || die "виртуальный микрофон $VMIC не появился (демон PWSP жив, но источника нет)"
+  cur=$(def_source)
+  if [ -n "$cur" ] && [ "$cur" != "$VMIC" ]; then
+    mkdir -p "$SSTATE" 2>/dev/null && printf '%s\n' "$cur" > "$SSTATE/sounds-real-source"
+  fi
+  # PWSP подмешивает в виртуальный микрофон тот вход, что ему указан; если не указан, голоса в нём не будет
+  inp=$("$PWSP_CLI" get input 2>/dev/null | tr -d '[:space:]')
+  case "${inp,,}" in ""|none|null|nil|"(none)"|"(null)"|"notset")
+    real=$(real_source)
+    [ -n "$real" ] && "$PWSP_CLI" set input "$real" >/dev/null 2>&1 ;;
+  esac
+  [ "$cur" = "$VMIC" ] || "$PACTL" set-default-source "$VMIC" >/dev/null 2>&1 || die "не удалось сделать $VMIC микрофоном по умолчанию"
+}
+mic_off() {
+  local real
+  command -v "$PACTL" >/dev/null 2>&1 || die "нет pactl (пакет pulseaudio-utils)"
+  [ "$(def_source)" = "$VMIC" ] || return 0
+  real=$(real_source)
+  [ -n "$real" ] || die "не нашёл настоящий микрофон: выбери его в параметрах звука"
+  "$PACTL" set-default-source "$real" >/dev/null 2>&1 || die "не удалось вернуть микрофон $real"
 }
 
 cmd="${1:-}"
@@ -88,6 +178,28 @@ cmd="${1:-}"
 case "$cmd" in
   dir) sdir ;;
   status) state ;;
+  caps) caps ;;
+  monitor)
+    have_cli || exit 0
+    daemon_up || exit 0
+    apply_hear ;;
+  mic)
+    case "${1:-status}" in
+      status) mic_state ;;
+      on) have_cli || die "PWSP не установлен"; mic_on ;;
+      off) mic_off ;;
+      apply)
+        have_cli || exit 0
+        if [ "$(cfg sounds_mic 1)" = 1 ]; then mic_on; else mic_off; fi ;;
+      auto)
+        # при входе в сеанс: тихо, без ошибок; без PWSP и при выключенной настройке ничего не трогаем
+        have_cli || exit 0
+        [ "$(cfg sounds_mic 1)" = 1 ] || exit 0
+        ( mic_on 40 ) >/dev/null 2>&1
+        daemon_up && apply_hear
+        exit 0 ;;
+      *) die "mic on | off | status | apply | auto" ;;
+    esac ;;
   list)
     d=$(sdir)
     mkdir -p "$d" 2>/dev/null
@@ -95,14 +207,40 @@ case "$cmd" in
     # демон поднимаем заранее, пока панель открыта: первый звук не ждёт его запуска
     [ "$st" = no-daemon ] && { ensure_daemon >/dev/null 2>&1 & }
     printf 'dir\t%s\t%s\n' "$d" "$st"
-    list_files "$d" ;;
-  play)
-    [ -n "${1:-}" ] || die "play ЗВУК"
+    # к каждому звуку добавляются его бинд (может быть пуст) и громкость; ключ — «имя» или «группа/имя»
+    list_files "$d" | awk -F'\t' -v OFS='\t' -v conf="$CONF" '
+      BEGIN {
+        while ((getline line < conf) > 0) {
+          i = index(line, "=")
+          if (i == 0) continue
+          if (index(line, "snd_bind.") == 1) B[substr(line, 10, i - 10)] = substr(line, i + 1)
+          else if (index(line, "snd_vol.") == 1) V[substr(line, 9, i - 9)] = substr(line, i + 1)
+        }
+      }
+      { id = ($1 != "" ? $1 "/" : "") $2; print $1, $2, $3, B[id], (id in V ? V[id] : 100) }' ;;
+  play|bind)
+    [ -n "${1:-}" ] || die "$cmd ЗВУК"
+    if [ "$cmd" = bind ]; then
+      # из бинда Hyprland ошибки никто не видит: сообщаем уведомлением
+      out=$("$0" play "$@" 2>&1) || {
+        command -v notify-send >/dev/null 2>&1 && notify-send -u low -a саундпад "Саундпад" "${out#sounds: }" 2>/dev/null
+        exit 1
+      }
+      exit 0
+    fi
     have_cli || die "PWSP не установлен: ./install.sh --extras soundpad или sudo dnf copr enable arabianq/pwsp && sudo dnf install pwsp"
     f=$(resolve "$(sdir)" "$1") || exit 1
     ensure_daemon || die "демон PWSP не запустился: systemctl --user status pwsp-daemon"
     args=(action play)
     [ "$(cfg sounds_overlap 0)" = 1 ] && args+=(--concurrent)
+    id=$(sound_id "$f")
+    vol=$(cfg "snd_vol.$id" 100)
+    if [[ "$vol" =~ ^[0-9]+$ ]] && [ "$vol" != 100 ] && cap volume; then
+      args+=(--volume "$(awk -v v="$vol" 'BEGIN { printf "%.2f", v / 100 }')")
+    fi
+    # громкость «слышать себя» ставится перед каждым звуком: после перезапуска демона у него она не наша,
+    # а громко в наушниках звук не должен быть никогда, пока ты сам этого не попросил
+    apply_hear
     "$PWSP_CLI" "${args[@]}" "$f" >/dev/null 2>&1 || die "не удалось проиграть $f"
     ;;
   stop)
@@ -115,6 +253,6 @@ case "$cmd" in
     command -v xdg-open >/dev/null 2>&1 || die "нет xdg-open: открой $d сам"
     setsid -f xdg-open "$d" >/dev/null 2>&1 </dev/null ;;
   *)
-    echo "sounds list | play ЗВУК | stop | status | dir | open" >&2
+    echo "sounds list | play ЗВУК | bind ЗВУК | stop | status | caps | monitor | mic on|off|status|apply|auto | dir | open" >&2
     exit 2 ;;
 esac

@@ -1058,7 +1058,7 @@ check "sounds: список — звуки из папки и подпапок, 
   printf "#!/bin/sh\nexit 0\n" > "$h/bin/pwsp"; chmod +x "$h/bin/pwsp"
   o=$(HOME="$h/home" RICE_PWSP_CLI="$h/bin/pwsp" bash "$1" list) || exit 1
   [ "$(printf "%s\n" "$o" | head -n1)" = "$(printf "dir\t%s\tok" "$s")" ] || exit 2
-  want=$(printf "\tairhorn\t%s/airhorn.mp3\n\tBoom\t%s/Boom.WAV\nмемы\ta\t%s/мемы/a.flac\nмемы\tvine boom\t%s/мемы/vine boom.ogg" "$s" "$s" "$s" "$s")
+  want=$(printf "\tairhorn\t%s/airhorn.mp3\t\t100\n\tBoom\t%s/Boom.WAV\t\t100\nмемы\ta\t%s/мемы/a.flac\t\t100\nмемы\tvine boom\t%s/мемы/vine boom.ogg\t\t100" "$s" "$s" "$s" "$s")
   [ "$(printf "%s\n" "$o" | tail -n +2)" = "$want" ] || { printf "%s\n" "$o"; exit 3; }' "$RSH" "$SND"
 check "sounds: play по имени и по пути, чужие файлы не играет, overlap добавляет --concurrent, stop; без PWSP честная ошибка" bash -c 'h="$0/snd2"; rm -rf "$h"; mkdir -p "$h/home/Sounds" "$h/bin" "$h/home/.config/fedoraas"; s="$h/home/Sounds"; touch "$s/airhorn.mp3" "$s/Boom.WAV"
   printf "#!/bin/sh\necho \"\$@\" >> \"%s/calls\"\nexit 0\n" "$h" > "$h/bin/pwsp"; chmod +x "$h/bin/pwsp"
@@ -1116,6 +1116,132 @@ check "саундпад: панель и страница «Звуки» под�
   && ! grep -q "pwsp-cli" "$q/SoundPad.qml" "$q/SettingsSounds.qml"' "$ROOT"
 check "установщик: --extras soundpad принимается, поставит PWSP из COPR только по явному выбору, README и справка знают" bash -c 'grep -q "soundpad_setup() {" "$0/install.sh" && grep -q "extra_wanted soundpad" "$0/install.sh" && grep -q "|soundpad|" "$0/install.sh" && grep -q "arabianq/pwsp" "$0/install.sh" && grep -q "soundpad" "$0/README.md" \
   && bash "$0/install.sh" --extras soundpad --help >/dev/null 2>&1; bash "$0/install.sh" --extras nonsense 2>&1 | grep -q "soundpad"' "$ROOT"
+# заглушки PWSP, pactl и уведомлений для тестов саундпада: пишут вызовы в $LOG, поведение задают PW_CAPS (new|old) и PW_INPUT
+SNS="$RSH/snd-stubs"; mkdir -p "$SNS"
+cat > "$SNS/pwsp-cli" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$LOG"
+case "$1 $2" in
+  "action ping") exit 0 ;;
+  "action play") [ "$3" = --help ] && { [ "${PW_CAPS:-new}" = new ] && echo "Usage: play [--volume <V>] [--concurrent] <file>" || echo "Usage: play [--concurrent] <file>"; exit 0; } ;;
+  "set --help") [ "${PW_CAPS:-new}" = new ] && echo "monitoring-volume mic-volume input" || echo "volume input"; exit 0 ;;
+  "get input") echo "${PW_INPUT:-}"; exit 0 ;;
+esac
+exit 0
+STUB
+cat > "$SNS/pactl" <<'STUB'
+#!/usr/bin/env bash
+echo "pactl $*" >> "$LOG"
+case "$1" in
+  get-default-source) cat "$ST/def" ;;
+  list) printf '1\talsa_input.pci-mic\tPipeWire\ts32le\tRUNNING\n3\talsa_output.x.monitor\tPipeWire\ts32le\tIDLE\n'; [ -z "${NO_VMIC:-}" ] && printf '2\tpwsp-virtual-mic\tPipeWire\ts32le\tIDLE\n' ;;
+  set-default-source) echo "$2" > "$ST/def" ;;
+esac
+STUB
+printf '#!/bin/sh\necho "notify $*" >> "$LOG"\n' > "$SNS/notify-send"
+chmod +x "$SNS/pwsp-cli" "$SNS/pactl" "$SNS/notify-send"
+check "sounds: список отдаёт бинд и громкость звука из настроек (ключи «имя» и «группа/имя»)" bash -c 'STUBS="$2"; h="$0/sn1"; rm -rf "$h"; mkdir -p "$h/home/Sounds/мемы" "$h/home/.config/fedoraas" "$h/st"; s="$h/home/Sounds"; touch "$s/airhorn.mp3" "$s/мемы/vine boom.ogg"
+  printf "snd_bind.airhorn=CTRL + ALT + 1\nsnd_vol.мемы/vine boom=50\nsnd_vol.airhorn=120\n" > "$h/home/.config/fedoraas/settings.conf"
+  o=$(HOME="$h/home" RICE_PWSP_CLI="$STUBS/pwsp-cli" bash "$1" list | tail -n +2)
+  printf "%s\n" "$o" | grep -qx "$(printf "\tairhorn\t%s/airhorn.mp3\tCTRL + ALT + 1\t120" "$s")" || { printf "%s\n" "$o"; exit 1; }
+  printf "%s\n" "$o" | grep -qx "$(printf "мемы\tvine boom\t%s/мемы/vine boom.ogg\t\t50" "$s")" || { printf "%s\n" "$o"; exit 2; }' "$RSH" "$SND" "$SNS"
+check "sounds play: громкость звука идёт как --volume только если она не 100 и PWSP это умеет; «группа/имя» находит звук" bash -c 'STUBS="$2"; h="$0/sn2"; rm -rf "$h"; mkdir -p "$h/home/Sounds/мемы" "$h/home/.config/fedoraas" "$h/st" "$h/run"; s="$h/home/Sounds"; touch "$s/airhorn.mp3" "$s/мемы/vine boom.ogg"
+  c="$h/home/.config/fedoraas/settings.conf"; export LOG="$h/log" ST="$h/st" XDG_RUNTIME_DIR="$h/run"
+  p() { HOME="$h/home" RICE_PWSP_CLI="$STUBS/pwsp-cli" bash "$1" "${@:2}"; }
+  : > "$LOG"; p "$1" play airhorn && grep -qx "action play $s/airhorn.mp3" "$LOG" && ! grep -q -- "--volume" "$LOG" || exit 1
+  printf "snd_vol.airhorn=50\nsnd_vol.мемы/vine boom=150\n" > "$c"
+  : > "$LOG"; p "$1" play airhorn && grep -qx "action play --volume 0.50 $s/airhorn.mp3" "$LOG" || { cat "$LOG"; exit 2; }
+  : > "$LOG"; p "$1" play "мемы/vine boom" && grep -qx "action play --volume 1.50 $s/мемы/vine boom.ogg" "$LOG" || { cat "$LOG"; exit 3; }
+  : > "$LOG"; p "$1" play "$s/airhorn.mp3" && grep -qx "action play --volume 0.50 $s/airhorn.mp3" "$LOG" || exit 4
+  printf "sounds_overlap=1\nsnd_vol.airhorn=50\n" > "$c"; : > "$LOG"; p "$1" play airhorn && grep -qx "action play --concurrent --volume 0.50 $s/airhorn.mp3" "$LOG" || { cat "$LOG"; exit 5 ; }
+  rm -f "$h/run/"*; : > "$LOG"; PW_CAPS=old p "$1" play airhorn && grep -qx "action play --concurrent $s/airhorn.mp3" "$LOG" && ! grep -q -- "--volume" "$LOG" || { cat "$LOG"; exit 6; }
+  [ "$(rm -f "$h/run/"*; PW_CAPS=old p "$1" caps)" = "volume=no monitor=no" ] && [ "$(rm -f "$h/run/"*; p "$1" caps)" = "volume=yes monitor=yes" ]' "$RSH" "$SND" "$SNS"
+check "sounds play: «слышать себя» (0, 30, 100) ставится перед каждым звуком и по умолчанию 0; старому PWSP его не посылаем" bash -c 'STUBS="$2"; h="$0/sn3"; rm -rf "$h"; mkdir -p "$h/home/Sounds" "$h/home/.config/fedoraas" "$h/st" "$h/run"; touch "$h/home/Sounds/a.mp3"
+  c="$h/home/.config/fedoraas/settings.conf"; export LOG="$h/log" ST="$h/st" XDG_RUNTIME_DIR="$h/run"
+  p() { HOME="$h/home" RICE_PWSP_CLI="$STUBS/pwsp-cli" bash "$1" "${@:2}"; }
+  : > "$LOG"; p "$1" play a; grep -qx "set monitoring-volume 0" "$LOG" || exit 1
+  [ "$(grep -n "monitoring-volume\|action play /" "$LOG" | head -n2 | cut -d: -f2 | head -n1 | cut -c1-3)" = "set" ] || exit 2
+  echo "sounds_hear=30" > "$c"; : > "$LOG"; p "$1" play a; grep -qx "set monitoring-volume 0.3" "$LOG" || exit 3
+  echo "sounds_hear=100" > "$c"; : > "$LOG"; p "$1" play a; grep -qx "set monitoring-volume 1.0" "$LOG" || exit 4
+  : > "$LOG"; p "$1" monitor; grep -qx "set monitoring-volume 1.0" "$LOG" || exit 5
+  rm -f "$h/run/"*; : > "$LOG"; PW_CAPS=old p "$1" play a; ! grep -q "monitoring-volume" "$LOG" && grep -q "action play" "$LOG"' "$RSH" "$SND" "$SNS"
+check "sounds bind: ошибка (нет звука) уходит уведомлением, успешный звук играет молча" bash -c 'STUBS="$2"; h="$0/sn4"; rm -rf "$h"; mkdir -p "$h/home/Sounds" "$h/st" "$h/run"; touch "$h/home/Sounds/a.mp3"
+  export LOG="$h/log" ST="$h/st" XDG_RUNTIME_DIR="$h/run"
+  b() { HOME="$h/home" PATH="$STUBS:$PATH" RICE_PWSP_CLI="$STUBS/pwsp-cli" bash "$1" bind "$2"; }
+  : > "$LOG"; b "$1" a && grep -q "action play" "$LOG" && ! grep -q "^notify" "$LOG" || exit 1
+  : > "$LOG"; ! b "$1" нету 2>/dev/null || exit 2
+  grep -q "^notify .*нет звука" "$LOG"' "$RSH" "$SND" "$SNS"
+check "sounds mic: on делает виртуальный микрофон основным и запоминает настоящий, off возвращает; вход PWSP задаётся только если он пуст" bash -c 'STUBS="$2"; h="$0/sn5"; rm -rf "$h"; mkdir -p "$h/home" "$h/st" "$h/run" "$h/state"
+  export LOG="$h/log" ST="$h/st" XDG_RUNTIME_DIR="$h/run" RICE_SOUNDS_STATE="$h/state"; echo alsa_input.pci-mic > "$h/st/def"
+  m() { HOME="$h/home" RICE_SOUNDS_WAIT=2 RICE_PWSP_CLI="$STUBS/pwsp-cli" RICE_PACTL="$STUBS/pactl" bash "$1" mic "$2"; }
+  [ "$(m "$1" status)" = real ] || exit 1
+  : > "$LOG"; m "$1" on; [ "$(cat "$h/st/def")" = pwsp-virtual-mic ] && [ "$(m "$1" status)" = virtual ] && [ "$(cat "$h/state/sounds-real-source")" = alsa_input.pci-mic ] || exit 2
+  grep -qx "set input alsa_input.pci-mic" "$LOG" || { cat "$LOG"; exit 3; }
+  : > "$LOG"; PW_INPUT="alsa_input.usb-headset" m "$1" on; ! grep -q "set input" "$LOG" || exit 4
+  m "$1" on; [ "$(cat "$h/state/sounds-real-source")" = alsa_input.pci-mic ] || exit 5
+  m "$1" off; [ "$(cat "$h/st/def")" = alsa_input.pci-mic ] || exit 6
+  m "$1" off && [ "$(cat "$h/st/def")" = alsa_input.pci-mic ] || exit 7
+  [ "$(NO_VMIC=1 m "$1" status)" = no-source ] || exit 8
+  ! NO_VMIC=1 m "$1" on 2>/dev/null || exit 9
+  [ "$(cat "$h/st/def")" = alsa_input.pci-mic ]' "$RSH" "$SND" "$SNS"
+check "sounds mic: auto при входе ничего не ломает: без PWSP и при sounds_mic=0 молчит и не трогает микрофон, apply следует настройке" bash -c 'STUBS="$2"; h="$0/sn6"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas" "$h/st" "$h/run" "$h/state"
+  export LOG="$h/log" ST="$h/st" XDG_RUNTIME_DIR="$h/run" RICE_SOUNDS_STATE="$h/state"; echo alsa_input.pci-mic > "$h/st/def"
+  m() { HOME="$h/home" RICE_SOUNDS_WAIT=2 RICE_PWSP_CLI="${CLI:-$STUBS/pwsp-cli}" RICE_PACTL="$STUBS/pactl" bash "$1" mic "$2"; }
+  CLI="$h/нет" m "$1" auto; [ $? -eq 0 ] && [ "$(cat "$h/st/def")" = alsa_input.pci-mic ] || exit 1
+  echo "sounds_mic=0" > "$h/home/.config/fedoraas/settings.conf"; m "$1" auto; [ $? -eq 0 ] && [ "$(cat "$h/st/def")" = alsa_input.pci-mic ] || exit 2
+  echo "sounds_mic=1" > "$h/home/.config/fedoraas/settings.conf"; m "$1" auto; [ "$(cat "$h/st/def")" = pwsp-virtual-mic ] || exit 3
+  echo "sounds_mic=0" > "$h/home/.config/fedoraas/settings.conf"; m "$1" apply; [ "$(cat "$h/st/def")" = alsa_input.pci-mic ] || exit 4
+  echo "sounds_mic=1" > "$h/home/.config/fedoraas/settings.conf"; NO_VMIC=1 m "$1" auto; [ $? -eq 0 ]' "$RSH" "$SND" "$SNS"
+check "rice-settings: snd_bind.* — сочетание на звук: формат, занятость (райсом, панелью, «стоп», другим звуком), цифровой блок без модификатора, F1–F12; плохие имена отвергаются" bash -c 'h="$0/sb2"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas" "$h/home/.config/quickshell"
+  printf "[ {\"keys\": \"SUPER + Return\", \"desc\": \"терминал\"} ]\n" > "$h/home/.config/quickshell/keybinds.json"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 RICE_KEYBINDS="$h/home/.config/quickshell/keybinds.json" bash "$1" "${@:2}"; }
+  r "$1" set snd_bind.airhorn "CTRL + ALT + 1" && [ "$(r "$1" get snd_bind.airhorn)" = "CTRL + ALT + 1" ] || exit 1
+  ! r "$1" set snd_bind.boom "CTRL + ALT + 1" 2>/dev/null || exit 2
+  ! r "$1" set snd_bind.boom "CTRL + slash" 2>/dev/null || exit 3
+  r "$1" set sounds_stop_bind "CTRL + ALT + 9" && ! r "$1" set snd_bind.boom "CTRL + ALT + 9" 2>/dev/null || exit 4
+  ! r "$1" set sounds_bind "CTRL + ALT + 1" 2>/dev/null || exit 5
+  ! r "$1" set snd_bind.boom "SUPER + Return" 2>/dev/null || exit 6
+  r "$1" set snd_bind.boom code:87 && r "$1" set snd_bind.мемы/вау F9 || exit 7
+  ! r "$1" set snd_bind.x code:30 2>/dev/null || exit 8
+  ! r "$1" set snd_bind.x "F13" 2>/dev/null || exit 9
+  ! r "$1" set snd_bind.x "A" 2>/dev/null || exit 10
+  for bad in "a'"'"'b" "a\"b" "a\\b" "a=b" "a|b" "/a" "a/" ""; do ! r "$1" set "snd_bind.$bad" "CTRL + ALT + 5" 2>/dev/null || { echo "принят $bad"; exit 11; }; done
+  r "$1" set snd_bind.airhorn "CTRL + ALT + 1" && r "$1" unset snd_bind.airhorn && [ -z "$(r "$1" get snd_bind.airhorn)" ] && r "$1" set snd_bind.boom2 "CTRL + ALT + 1"' "$RSH" "$RS"
+check "rice-settings: snd_vol.* 5–200 %, ведущие нули не страшны, sounds_hear 0/30/100, sounds_mic 0/1, по умолчанию 100/0/1, всё это в dump; reset sounds убирает snd_*" bash -c 'h="$0/sb3"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }
+  [ "$(r "$1" get snd_vol.airhorn)" = 100 ] && [ "$(r "$1" get sounds_hear)" = 0 ] && [ "$(r "$1" get sounds_mic)" = 1 ] || exit 1
+  r "$1" set snd_vol.airhorn 050 && [ "$(r "$1" get snd_vol.airhorn)" = 50 ] || exit 2
+  r "$1" set snd_vol.мемы/вау 200 && r "$1" set snd_vol.airhorn 5 || exit 3
+  for bad in 4 201 abc -10 "" 1.5; do ! r "$1" set snd_vol.airhorn "$bad" 2>/dev/null || { echo "принято $bad"; exit 4; }; done
+  ! r "$1" set "snd_vol.a=b" 50 2>/dev/null || exit 5
+  r "$1" set sounds_hear 30 && r "$1" set sounds_hear 100 && r "$1" set sounds_hear 0 || exit 6
+  ! r "$1" set sounds_hear 50 2>/dev/null || exit 7
+  r "$1" set sounds_mic 0 && [ "$(r "$1" dump | grep "^sounds_mic=")" = sounds_mic=0 ] && r "$1" dump | grep -qx "sounds_hear=0" || exit 8
+  r "$1" set snd_bind.airhorn "CTRL + ALT + 1"; r "$1" reset sounds; ! grep -q "^snd_\|^sounds_" "$h/home/.config/fedoraas/settings.conf"' "$RSH" "$RS"
+check "rice-settings: бинды звуков попадают в settings.lua командой sounds bind с именем в одинарных кавычках, без биндов строк нет" bash -c 'h="$0/sb4"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas" "$h/hypr"
+  r() { HOME="$h/home" RICE_HYPR_DIR="$h/hypr" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }
+  r "$1" apply --no-reload; ! grep -q "sounds bind" "$h/hypr/settings.lua" || exit 1
+  r "$1" set snd_bind.airhorn "CTRL + ALT + 1" && r "$1" set snd_bind."мемы/vine boom" code:87 || exit 2
+  grep -qF "hl.bind(\"CTRL + ALT + 1\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/sounds bind '"'"'airhorn'"'"'\"))" "$h/hypr/settings.lua" || { cat "$h/hypr/settings.lua"; exit 3; }
+  grep -qF "hl.bind(\"code:87\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/sounds bind '"'"'мемы/vine boom'"'"'\"))" "$h/hypr/settings.lua" || exit 4
+  r "$1" unset snd_bind.airhorn; ! grep -q "airhorn" "$h/hypr/settings.lua"' "$RSH" "$RS"
+check "rice-settings: смена sounds_hear и sounds_mic запускает sounds в фоне, смена бинда звука только пересобирает Lua" bash -c 'h="$0/sb5"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas" "$h/bin" "$h/hypr"
+  printf "#!/bin/sh\necho \"sounds \$*\" >> \"%s/calls\"\n" "$h" > "$h/bin/sounds"; chmod +x "$h/bin/sounds"
+  r() { HOME="$h/home" RICE_BIN="$h/bin" RICE_HYPR_DIR="$h/hypr" bash "$1" "${@:2}"; }
+  w() { for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -qx "$1" "$h/calls" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
+  r "$1" set sounds_hear 30; w "sounds monitor" || exit 1
+  r "$1" set sounds_mic 0; w "sounds mic apply" || exit 2
+  : > "$h/calls"; r "$1" set snd_bind.a "CTRL + ALT + 3"; r "$1" set snd_vol.a 80; sleep 0.5; [ ! -s "$h/calls" ]' "$RSH" "$RS"
+check "rice: при входе sounds mic auto запускается только если есть sounds и pwsp-cli, а в списке служб «mic» остановке не мешает" bash -c 'h="$0/sb6"; rm -rf "$h"; mkdir -p "$h/home/.local/bin" "$h/bin"
+  printf "#!/bin/sh\necho \"sounds \$*\" >> \"%s/calls\"\n" "$h" > "$h/home/.local/bin/sounds"; chmod +x "$h/home/.local/bin/sounds"
+  u() { : > "$h/calls"; HOME="$h/home" XDG_RUNTIME_DIR="$h" PATH="$h/bin:$PATH" bash "$1" up mic </dev/null; sleep 0.3; }
+  u "$1"; [ ! -s "$h/calls" ] || exit 1
+  printf "#!/bin/sh\n" > "$h/bin/pwsp-cli"; chmod +x "$h/bin/pwsp-cli"; u "$1"; grep -qx "sounds mic auto" "$h/calls" || exit 2
+  rm "$h/home/.local/bin/sounds"; u "$1"; [ ! -s "$h/calls" ] || exit 3
+  grep -q "^ALL=.* mic\"" "$1" && HOME="$h/home" XDG_RUNTIME_DIR="$h" bash "$1" stop mic' "$RSH" "$RICE_BIN_F"
+check "Quickshell: страница «Звуки» читает sounds list/mic status/caps, пишет snd_bind.*/snd_vol.*/sounds_hear/sounds_mic; на плитках панели виден бинд" bash -c 'q="$0/dotfiles/config/quickshell"
+  for w in "\"list\"" "\"mic\", \"status\"" "\"caps\"" "snd_bind\." "snd_vol\." "sounds_hear" "sounds_mic" "KeypadModifier" "nativeScanCode"; do grep -q -- "$w" "$q/SettingsSounds.qml" || { echo "нет $w"; exit 1; }; done
+  grep -q "shortBind" "$q/SoundPad.qml" && grep -q "bind: f\[3\]" "$q/SoundPad.qml"' "$ROOT"
 # Waybar: набор модулей
 check "rice-settings bar: пока набор не менялся, своего конфига нет, а по умолчанию набор совпадает с базовым" bash -c 'test ! -e "$0/home/.config/fedoraas/waybar.jsonc" && r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar list | grep -q "^left: ws$" && r "$1" bar list | grep -q "^center: clock$"' "$RSH" "$RS"
 check "rice-settings bar: добавление модуля попадает в свой конфиг Waybar в нужную часть, определение модуля берётся из базового" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar add pulseaudio right 2 && f="$0/home/.config/fedoraas/waybar.jsonc" && grep "\"modules-right\"" "$f" | grep -q "\"custom/game\", \"pulseaudio\", \"hyprland/language\"" && grep -q "\"pulseaudio\":" "$f" && grep "\"modules-left\"" "$f" | grep -q "custom/ws10"' "$RSH" "$RS"

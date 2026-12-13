@@ -17,6 +17,10 @@ up() {
     lid)
       # крышка ноутбука (страница «Питание»): служба нужна, только если у ядра есть датчик и выбор не «решает система»
       ls "${RICE_LID_DIR:-/proc/acpi/button/lid}"/*/state >/dev/null 2>&1 && [ "$(setting power_lid logout)" != system ] && start lid "$HOME/.local/bin/rice-lid" ;;
+    mic)
+      # виртуальный микрофон саундпада как микрофон по умолчанию (страница «Звуки»): один раз при входе, в фоне, без ошибок;
+      # без PWSP и при выключенной настройке `sounds mic auto` ничего не трогает
+      [ -x "$HOME/.local/bin/sounds" ] && command -v pwsp-cli >/dev/null 2>&1 && setsid -f "$HOME/.local/bin/sounds" mic auto >/dev/null 2>&1 </dev/null ;;
     idle)
       # гашение экрана на простое: конфиг собирает rice-settings из страницы «Питание»; блокировки в нём нет никогда
       command -v hypridle >/dev/null 2>&1 && [ -f "$HOME/.config/fedoraas/hypridle.conf" ] && start idle hypridle -c "$HOME/.config/fedoraas/hypridle.conf" ;;
@@ -59,11 +63,12 @@ stop_one() {
     gamed) pkill -f "$HOME/.local/bin/game daemon" 2>/dev/null ;;
     lid) pkill -f "$HOME/.local/bin/rice-lid" 2>/dev/null ;;
     idle) pkill -x hypridle 2>/dev/null ;;
+    mic) ;;   # разовое действие при входе: останавливать нечего
     *) pkill -x "$n" 2>/dev/null ;;
   esac
   return 0
 }
-ALL="wsd gamed waybar swaync quickshell lid idle"
+ALL="wsd gamed waybar swaync quickshell lid idle mic"
 case "${1:-}" in
   up) for n in ${2:-$ALL}; do up "$n"; done ;;
   restart)

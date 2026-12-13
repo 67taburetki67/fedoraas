@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# rice-lid: крышка ноутбука. Службу держит надзор (`rice up lid`), запускается только там, где у ядра есть датчик крышки.
+# Что делать при закрытии, выбирается на странице «Питание» окна настроек (SUPER+\), ключ power_lid в settings.conf:
+#   logout  выйти из сеанса (по умолчанию): уведомление, 3 секунды на «передумал», потом выход
+#   lock    заблокировать экран (нужен hyprlock, ./install.sh --with-lock)
+#   system  не вмешиваться: решает systemd-logind (обычно сон); тогда эта служба вообще не запускается
+# Пока служба работает, она держит блокировку systemd-logind на крышку: иначе система уходила бы в сон раньше, чем мы успеем
+# отреагировать. С внешним монитором крышка ничего не делает: ноутбук работает закрытым, как у стационарного компьютера.
+CONF="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}/settings.conf"
+LID_DIR="${RICE_LID_DIR:-/proc/acpi/button/lid}"
+GRACE="${RICE_LID_GRACE:-3}"     # секунд на то, чтобы открыть крышку обратно
+POLL="${RICE_LID_POLL:-1}"       # как часто смотреть на датчик
+
+# блокировка logind держится, пока живёт этот процесс (дескриптор остаётся за ним после exec)
+if [ -z "${RICE_LID_HELD:-}" ] && command -v systemd-inhibit >/dev/null 2>&1; then
+  RICE_LID_HELD=1 exec systemd-inhibit --what=handle-lid-switch --who=fedoraas --why="крышкой управляет райс" --mode=block "$0" "$@"
+fi
+
+cfg() { # ключ значение_по_умолчанию
+  local v=""
+  [ -f "$CONF" ] && v=$(awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$CONF")
+  printf '%s\n' "${v:-$2}"
+}
+lid_file() {
+  local f
+  for f in "$LID_DIR"/*/state; do
+    [ -r "$f" ] && { printf '%s\n' "$f"; return 0; }
+  done
+  return 1
+}
+# «state:      closed» -> closed
+lid_state() { local s; read -r _ s < "$1" 2>/dev/null; echo "${s:-unknown}"; }
+# есть ли подключённый внешний монитор (внутренний у ноутбука eDP, LVDS или DSI)
+docked() {
+  command -v hyprctl >/dev/null 2>&1 || return 1
+  hyprctl monitors 2>/dev/null | awk '/^Monitor / { if ($2 !~ /^(eDP|LVDS|DSI)/) n++ } END { exit !n }'
+}
+tell() { command -v notify-send >/dev/null 2>&1 && notify-send -a fedoraas -u critical "$1" "${2:-}" >/dev/null 2>&1; return 0; }
+
+do_logout() {
+  local f="$1" i
+  tell "Крышка закрыта: выход из сеанса через $GRACE с" "Открой крышку, чтобы остаться."
+  for ((i = 0; i < GRACE * 5; i++)); do
+    sleep 0.2
+    if [ "$(lid_state "$f")" = open ]; then tell "Выход отменён"; return 0; fi
+  done
+  # hyprshutdown закрывает окна по-хорошему; без него обычный выход из Hyprland
+  if command -v hyprshutdown >/dev/null 2>&1; then hyprshutdown; else hyprctl dispatch 'hl.dsp.exit()'; fi
+}
+do_lock() {
+  if command -v hyprlock >/dev/null 2>&1; then
+    pgrep -x hyprlock >/dev/null 2>&1 || setsid -f hyprlock >/dev/null 2>&1 </dev/null
+  else
+    tell "Крышка закрыта, а hyprlock не установлен" "Поставить: ./install.sh --with-lock"
+  fi
+}
+on_close() {
+  if docked; then echo "rice-lid: крышка закрыта, внешний монитор подключён: ничего не делаю"; return 0; fi
+  case "$(cfg power_lid logout)" in
+    logout) do_logout "$1" ;;
+    lock) do_lock ;;
+    *) ;;
+  esac
+}
+
+f=$(lid_file) || { echo "rice-lid: у ядра нет датчика крышки в $LID_DIR, делать нечего" >&2; exec sleep infinity; }
+prev=$(lid_state "$f")
+while :; do
+  sleep "$POLL"
+  cur=$(lid_state "$f")
+  [ "$prev" != closed ] && [ "$cur" = closed ] && on_close "$f"
+  prev=$cur
+done

@@ -29,6 +29,7 @@ SettingsIslands 1.0 SettingsIslands.qml
 SettingsWallpaper 1.0 SettingsWallpaper.qml
 SettingsBar 1.0 SettingsBar.qml
 SettingsAbout 1.0 SettingsAbout.qml
+SettingsPower 1.0 SettingsPower.qml
 SettingsSounds 1.0 SettingsSounds.qml
 Settings 1.0 Settings.qml
 SoundPad 1.0 SoundPad.qml

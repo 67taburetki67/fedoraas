@@ -7,7 +7,7 @@
 #   rice-settings unset КЛЮЧ              вернуть умолчание
 #   rice-settings bar list|add|rm|move|shift|reset   модули Waybar
 #   rice-settings apply [--no-reload]     пересоздать файлы и применить (--no-reload: только файлы, для установщика)
-#   rice-settings reset [kb|win|islands|bar|wall|sounds|all]
+#   rice-settings reset [kb|win|islands|bar|wall|power|sounds|all]
 #   rice-settings about [--copy]          сведения о системе (--copy: готовый отчёт в буфер обмена, для вопроса в issue)
 #
 # Выбор лежит в ~/.config/fedoraas/settings.conf (строки ключ=значение), обновления райса его не трогают.
@@ -18,6 +18,7 @@
 # Ключи: kb_layouts kb_toggle blur blur_terminal opacity_active opacity_inactive app.КЛАСС (прозрачность окна
 # относительно общей) wall_anim (растекание новых обоев, 0/1) wall_corner (tl tr bl br random)
 # island_clock|cpu|ram|game|wifi|battery hide_clock|cpu|ram|game|wifi|battery (скрытые блоки острова через запятую)
+# power_lid (logout|lock|system: что делать при закрытии крышки) power_screen_off (минуты до гашения экрана, 0: не гасить)
 # sounds_dir sounds_bind sounds_stop_bind (пусто: без бинда) sounds_close sounds_overlap (саундпад, см. `sounds`)
 # bar_left bar_center bar_right.
 DIR="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}"
@@ -32,6 +33,9 @@ THEMES_DIR="${RICE_THEMES_DIR:-$HOME/.config/themes}"
 OS_RELEASE="${RICE_OS_RELEASE:-/etc/os-release}"
 PROC="${RICE_PROC:-/proc}"
 XKB_LST="${RICE_XKB_LST:-/usr/share/X11/xkb/rules/evdev.lst}"
+IDLE_CONF="${RICE_IDLE_CONF:-$DIR/hypridle.conf}"
+LID_DIR="${RICE_LID_DIR:-/proc/acpi/button/lid}"
+PSU_DIR="${RICE_POWER_SUPPLY:-/sys/class/power_supply}"
 KEYBINDS="${RICE_KEYBINDS:-$HOME/.config/quickshell/keybinds.json}"
 SOUND_BIND="CTRL + slash"
 
@@ -117,6 +121,8 @@ raw() {
 dflt() {
   case "$1" in
     blur|blur_terminal|island_*|wall_anim|sounds_close) echo 1 ;;
+    power_lid) echo logout ;;
+    power_screen_off) echo 5 ;;
     sounds_dir) echo "~/Sounds" ;;
     sounds_overlap) echo 0 ;;
     sounds_bind) echo "$SOUND_BIND" ;;
@@ -216,6 +222,10 @@ check_value() {
       [[ "${k#app.}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "имя окна: буквы, цифры, точка, дефис и подчёркивание" >&2; return 1; }
       opacity_ok "$v" || { echo "прозрачность: число от 0.30 до 1.00" >&2; return 1; }
       opacity_norm "$v"; echo ;;
+    power_lid)
+      case "$v" in logout|lock|system) printf '%s\n' "$v" ;; *) echo "при закрытии крышки: logout (выйти), lock (заблокировать) или system (решает система)" >&2; return 1 ;; esac ;;
+    power_screen_off)
+      case "$v" in 0|3|5|10|15|30) printf '%s\n' "$v" ;; *) echo "минут до гашения экрана: 0 (не гасить), 3, 5, 10, 15 или 30" >&2; return 1 ;; esac ;;
     sounds_close|sounds_overlap)
       case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
     sounds_dir)
@@ -378,6 +388,47 @@ lua_gen() {
   } > "$tmp" && mv -f "$tmp" "$HYPR_LUA"
 }
 
+# ---------- питание ----------
+# hypridle только гасит экран на простое: блокировки здесь нет (она ручная, hyprlock). Видео и игры экран не гасят:
+# они сообщают системе о себе через D-Bus, а hypridle это учитывает (ignore_dbus_inhibit = false).
+gen_idle() {
+  local m tmp
+  m=$(getv power_screen_off)
+  if [ "$m" = 0 ]; then rm -f "$IDLE_CONF"; return 0; fi
+  mkdir -p "$(dirname "$IDLE_CONF")" || return 1
+  tmp=$(mktemp "$(dirname "$IDLE_CONF")/.hypridle.XXXXXX") || return 1
+  cat > "$tmp" <<IDLE && mv -f "$tmp" "$IDLE_CONF"
+# создано rice-settings, руками не править: изменения пропадут (настройки: SUPER+\\, страница «Питание»)
+# только гасит экран на простое; блокировки здесь нет и не будет
+general {
+    ignore_dbus_inhibit = false
+}
+
+listener {
+    timeout = $((m * 60))
+    on-timeout = $BIN/rice-dpms off
+    on-resume = $BIN/rice-dpms on
+}
+IDLE
+}
+# после смены настройки перезапускаем только нужную службу; --no-reload (установщик и тесты) её не трогает
+apply_service() { # имя
+  gen_idle || return 1
+  [ "${2:-}" = --no-reload ] && return 0
+  [ -z "${RICE_NO_RELOAD:-}" ] && [ -x "$BIN/rice" ] && "$BIN/rice" restart "$1" >/dev/null 2>&1 9>&-
+  return 0
+}
+has_lid() { ls "$LID_DIR"/*/state >/dev/null 2>&1 && echo yes || echo no; }
+has_cmd() { command -v "$1" >/dev/null 2>&1 && echo yes || echo no; }
+# ограничение заряда: есть не у каждого ноутбука, поэтому страница показывает его только если файл есть
+charge_limit() {
+  local f
+  for f in "$PSU_DIR"/BAT*/charge_control_end_threshold; do
+    [ -r "$f" ] && { head -n1 "$f"; return 0; }
+  done
+  return 0
+}
+
 # ---------- применение ----------
 live() { [ -z "${RICE_NO_RELOAD:-}" ] && command -v hyprctl >/dev/null 2>&1 && hyprctl version >/dev/null 2>&1; }
 apply_hypr() {
@@ -408,6 +459,8 @@ apply_for_key() {
   case "$1" in
     kb_*|blur|blur_terminal|opacity_*|app.*|sounds_bind|sounds_stop_bind) apply_hypr ;;
     bar_*) apply_bar ;;
+    power_lid) apply_service lid ;;
+    power_screen_off) apply_service idle ;;
     *) ;;   # острова и обои читают файл настроек сами
   esac
 }
@@ -436,6 +489,12 @@ dump() {
     bar_zone_of "$t" >/dev/null || off="${off:+$off,}$t"
   done
   echo "bar_off=$off"
+  echo "power_lid=$(getv power_lid)"
+  echo "power_screen_off=$(getv power_screen_off)"
+  echo "power_has_lid=$(has_lid)"
+  echo "power_has_idle=$(has_cmd hypridle)"
+  echo "power_has_lock=$(has_cmd hyprlock)"
+  echo "power_charge_limit=$(charge_limit)"
   for k in sounds_dir sounds_bind sounds_stop_bind sounds_close sounds_overlap; do echo "$k=$(getv "$k")"; done
   for k in clock cpu ram game wifi battery; do
     echo "hide_$k=$(getv "hide_$k")"
@@ -576,7 +635,7 @@ case "$cmd" in
     esac ;;
   apply)
     lock
-    apply_hypr "${1:-}" && apply_bar "${1:-}" ;;
+    apply_hypr "${1:-}" && apply_bar "${1:-}" && gen_idle ;;
   reset)
     lock
     case "${1:-all}" in
@@ -584,13 +643,14 @@ case "$cmd" in
       win) for k in blur blur_terminal opacity_active opacity_inactive; do conf_del "$k"; done; conf_del_prefix "app." ;;
       islands) conf_del_prefix "island_"; conf_del_prefix "hide_" ;;
       wall) conf_del wall_anim; conf_del wall_corner ;;
+      power) conf_del power_lid; conf_del power_screen_off ;;
       sounds) conf_del_prefix "sounds_" ;;
       bar) conf_del bar_left; conf_del bar_center; conf_del bar_right ;;
       all) : > "$CONF" ;;
-      *) die "reset kb | win | islands | bar | wall | sounds | all" ;;
+      *) die "reset kb | win | islands | bar | wall | power | sounds | all" ;;
     esac
-    apply_hypr && apply_bar ;;
+    apply_hypr && apply_bar && case "${1:-all}" in power|all) apply_service lid && apply_service idle ;; esac ;;
   *)
-    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|sounds|all] | about [--copy|--text]" >&2
+    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|power|sounds|all] | about [--copy|--text]" >&2
     exit 2 ;;
 esac

@@ -14,7 +14,19 @@ up() {
     swaync)   start swaync swaync ;;
     wsd)      start wsd "$HOME/.config/waybar/ws-daemon.sh" ;;
     gamed)    start gamed "$HOME/.local/bin/game" daemon ;;
+    lid)
+      # крышка ноутбука (страница «Питание»): служба нужна, только если у ядра есть датчик и выбор не «решает система»
+      ls "${RICE_LID_DIR:-/proc/acpi/button/lid}"/*/state >/dev/null 2>&1 && [ "$(setting power_lid logout)" != system ] && start lid "$HOME/.local/bin/rice-lid" ;;
+    idle)
+      # гашение экрана на простое: конфиг собирает rice-settings из страницы «Питание»; блокировки в нём нет никогда
+      command -v hypridle >/dev/null 2>&1 && [ -f "$HOME/.config/fedoraas/hypridle.conf" ] && start idle hypridle -c "$HOME/.config/fedoraas/hypridle.conf" ;;
   esac
+}
+# значение из ~/.config/fedoraas/settings.conf
+setting() {
+  local v=""
+  [ -f "${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}/settings.conf" ] && v=$(awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}/settings.conf")
+  printf '%s\n' "${v:-$2}"
 }
 # Режим отрисовки оболочки: software (программный, надёжный в виртуальной машине) или auto (обычный).
 # Выбор лежит в ~/.config/themes/render; если его нет, в виртуальной машине берётся software,
@@ -45,11 +57,13 @@ stop_one() {
   case "$n" in
     wsd) pkill -f ws-daemon.sh 2>/dev/null ;;
     gamed) pkill -f "$HOME/.local/bin/game daemon" 2>/dev/null ;;
+    lid) pkill -f "$HOME/.local/bin/rice-lid" 2>/dev/null ;;
+    idle) pkill -x hypridle 2>/dev/null ;;
     *) pkill -x "$n" 2>/dev/null ;;
   esac
   return 0
 }
-ALL="wsd gamed waybar swaync quickshell"
+ALL="wsd gamed waybar swaync quickshell lid idle"
 case "${1:-}" in
   up) for n in ${2:-$ALL}; do up "$n"; done ;;
   restart)
@@ -66,6 +80,9 @@ case "${1:-}" in
     done
     if pgrep -f ws-daemon.sh >/dev/null; then echo "wsd          работает"; else echo "wsd          НЕ запущен"; fi
     if pgrep -f "local/bin/game daemon" >/dev/null; then echo "gamed        работает"; else echo "gamed        НЕ запущен"; fi
+    # крышка и гашение экрана нужны не везде (ноутбук, hypridle, выбор на странице «Питание»): о них молчим, пока не запущены
+    pgrep -f "local/bin/rice-lid" >/dev/null && echo "lid          работает (крышка: $(setting power_lid logout))"
+    pgrep -x hypridle >/dev/null && echo "idle         работает (экран гаснет через $(setting power_screen_off 5) мин)"
     echo; echo "последние события надзора:"; tail -qn 2 "$RUN"/supervise-*.log 2>/dev/null ;;
   render)
     case "${2:-status}" in

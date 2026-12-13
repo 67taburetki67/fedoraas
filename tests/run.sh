@@ -843,7 +843,7 @@ check "monochrome.lua: стандартный SUPER+SHIFT+S снимается �
 
 echo "== шейдера и автоблокировки в райсе нет =="
 check "слово shader нигде в dotfiles не встречается" bash -c '! grep -rIli "shader" "$0/dotfiles"' "$ROOT"
-check "hypridle не запускается из rice" bash -c '! grep -q "start hypridle" "$HOME/.local/bin/rice"'
+check "hypridle запускается из rice только со своим конфигом, а в нём нет блокировки" bash -c 'grep -q "start idle hypridle -c \"\$HOME/.config/fedoraas/hypridle.conf\"" "$0/dotfiles/local/bin/rice" && ! sed -n "/^gen_idle() {/,/^}/p" "$0/dotfiles/local/bin/rice-settings" | grep -qi "lock"' "$ROOT"
 check "supervise не сдаётся после падений" bash -c '
   supervise testfail false >/dev/null 2>&1 &
   sp=$!
@@ -990,6 +990,66 @@ check "install.sh: версия райса для «О системе» берё
 check "Quickshell: страница «О системе» есть в окне настроек, читает rice-settings about только при открытии, кнопка копирует отчёт" bash -c 'q="$0/dotfiles/config/quickshell"
   grep -q "SettingsAbout 1.0 SettingsAbout.qml" "$q/qmldir" && grep -q "id: \"about\"" "$q/Settings.qml" && grep -q "SettingsAbout {" "$q/Settings.qml" \
   && grep -q "function loadAbout" "$q/Settings.qml" && grep -q "command: \[st.bin, \"about\"\]" "$q/Settings.qml" && grep -q "\"about\", \"--copy\"" "$q/SettingsAbout.qml"' "$ROOT"
+echo "== питание (крышка, гашение экрана) =="
+RICE_BIN_F="$D/local/bin/rice"
+LIDF="$D/local/bin/rice-lid"
+check "rice-settings: питание: значения проверяются, hypridle.conf собирается из минут (без блокировки) и исчезает при «не гасить», dump знает про крышку и ограничение заряда" bash -c 'h="$0/pw"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas" "$h/lid/LID0" "$h/psu/BAT0"; echo "state:      open" > "$h/lid/LID0/state"; echo 80 > "$h/psu/BAT0/charge_control_end_threshold"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 RICE_LID_DIR="$h/lid" RICE_POWER_SUPPLY="$h/psu" bash "$1" "${@:2}"; }; c="$h/home/.config/fedoraas/hypridle.conf"
+  d=$(r "$1" dump); for x in power_lid=logout power_screen_off=5 power_has_lid=yes power_charge_limit=80; do printf "%s\n" "$d" | grep -qx "$x" || { echo "нет $x"; exit 1; }; done
+  r "$1" set power_lid lock && [ "$(r "$1" get power_lid)" = lock ] || exit 2
+  r "$1" set power_lid bogus 2>/dev/null && exit 3
+  r "$1" set power_screen_off 7 2>/dev/null && exit 4
+  r "$1" set power_screen_off 10 || exit 5
+  grep -q "timeout = 600" "$c" && grep -q "rice-dpms off" "$c" && grep -q "rice-dpms on" "$c" && grep -q "ignore_dbus_inhibit = false" "$c" || exit 6
+  ! grep -v "^#" "$c" | grep -qi "lock" || exit 7
+  r "$1" set power_screen_off 0 && [ ! -e "$c" ] || exit 8
+  r "$1" reset power && [ "$(r "$1" get power_screen_off)" = 5 ] && [ -f "$c" ] && grep -q "timeout = 300" "$c" || exit 9
+  rm -rf "$h/lid" "$h/psu"; d=$(r "$1" dump); printf "%s\n" "$d" | grep -qx "power_has_lid=no" && printf "%s\n" "$d" | grep -qx "power_charge_limit=" || exit 10' "$RSH" "$RS"
+check "rice-settings: смена power_lid и power_screen_off перезапускает только свою службу" bash -c 'h="$0/pw2"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas" "$h/home/.local/bin"
+  printf "#!/bin/sh\necho \"rice \$*\" >> \"%s/calls\"\n" "$h" > "$h/home/.local/bin/rice"; chmod +x "$h/home/.local/bin/rice"
+  r() { HOME="$h/home" RICE_BIN="$h/home/.local/bin" bash "$1" "${@:2}"; }
+  r "$1" set power_lid lock && grep -qx "rice restart lid" "$h/calls" || exit 1
+  : > "$h/calls"; r "$1" set power_screen_off 15 && grep -qx "rice restart idle" "$h/calls" && ! grep -q "lid" "$h/calls" || exit 2
+  : > "$h/calls"; r "$1" set sounds_x 1 2>/dev/null; r "$1" set island_cpu 0; [ ! -s "$h/calls" ]' "$RSH" "$RS"
+check "rice: служба крышки стартует только если есть датчик и выбор не «решает система», гашение экрана только с hypridle и своим конфигом" bash -c 'h="$0/pw3"; rm -rf "$h"; mkdir -p "$h/home/.local/bin" "$h/home/.config/fedoraas" "$h/lid/LID0" "$h/bin"; echo "state:      open" > "$h/lid/LID0/state"
+  printf "#!/bin/sh\necho \"\$*\" >> \"%s/calls\"\n" "$h" > "$h/home/.local/bin/supervise"; chmod +x "$h/home/.local/bin/supervise"
+  u() { : > "$h/calls"; HOME="$h/home" XDG_RUNTIME_DIR="$h" RICE_LID_DIR="${LD:-$h/lid}" PATH="$h/bin:$PATH" bash "$1" up "$2" </dev/null; sleep 0.3; }
+  u "$1" lid; grep -q "^lid .*rice-lid" "$h/calls" || exit 1
+  echo "power_lid=system" > "$h/home/.config/fedoraas/settings.conf"; u "$1" lid; [ ! -s "$h/calls" ] || exit 2
+  echo "power_lid=lock" > "$h/home/.config/fedoraas/settings.conf"; LD="$h/нет" u "$1" lid; [ ! -s "$h/calls" ] || exit 3
+  u "$1" idle; [ ! -s "$h/calls" ] || exit 4
+  printf "#!/bin/sh\n" > "$h/bin/hypridle"; chmod +x "$h/bin/hypridle"; u "$1" idle; [ ! -s "$h/calls" ] || exit 5
+  : > "$h/home/.config/fedoraas/hypridle.conf"; u "$1" idle; grep -q "^idle hypridle -c $h/home/.config/fedoraas/hypridle.conf" "$h/calls"' "$RSH" "$RICE_BIN_F"
+check "rice-dpms: сначала форма для Lua-конфига, при ошибке прежняя; без аргумента отказ" bash -c 'h="$0/dp"; rm -rf "$h"; mkdir -p "$h/bin"
+  printf "#!/bin/sh\necho \"\$*\" >> \"%s/calls\"\nif [ -f \"%s/bad\" ]; then echo \"Invalid dispatcher\"; fi\n" "$h" "$h" > "$h/bin/hyprctl"; chmod +x "$h/bin/hyprctl"
+  PATH="$h/bin:$PATH" bash "$1" off && [ "$(wc -l < "$h/calls")" = 1 ] && grep -qF "dispatch hl.dsp.dpms({ action = \"off\" })" "$h/calls" || exit 1
+  : > "$h/calls"; touch "$h/bad"; PATH="$h/bin:$PATH" bash "$1" on; grep -qx "dispatch dpms on" "$h/calls" || exit 2
+  ! PATH="$h/bin:$PATH" bash "$1" 2>/dev/null' "$RSH" "$D/local/bin/rice-dpms"
+check "rice-lid: закрытие крышки: выход (с 3-секундным шансом передумать), с внешним монитором ничего, lock запускает hyprlock" bash -c 'h="$0/lid"; rm -rf "$h"; mkdir -p "$h/bin" "$h/lid/LID0" "$h/home/.config/fedoraas"
+  printf "#!/bin/sh\necho \"hyprctl \$*\" >> \"%s/calls\"\nif [ \"\$1\" = monitors ]; then cat \"%s/mon\"; fi\n" "$h" "$h" > "$h/bin/hyprctl"
+  printf "#!/bin/sh\necho \"hyprlock\" >> \"%s/calls\"\n" "$h" > "$h/bin/hyprlock"
+  printf "#!/bin/sh\necho \"notify \$*\" >> \"%s/calls\"\n" "$h" > "$h/bin/notify-send"; chmod +x "$h/bin/"*
+  printf "Monitor eDP-1 (ID 0):\n\t1920x1080@60 at 0x0\n" > "$h/mon"
+  lid() { echo "state:      $1" > "$h/lid/LID0/state"; }
+  run() { # режим секунд_до_открытия(0: не открывать) 
+    : > "$h/calls"; lid open; echo "power_lid=$1" > "$h/home/.config/fedoraas/settings.conf"
+    HOME="$h/home" PATH="$h/bin:$PATH" RICE_LID_HELD=1 RICE_LID_DIR="$h/lid" RICE_LID_POLL=0.05 RICE_LID_GRACE=1 bash "$2" >/dev/null 2>&1 & p=$!
+    sleep 0.4; lid closed
+    if [ "$3" != 0 ]; then sleep "$3"; lid open; fi
+    sleep 1.8; kill $p 2>/dev/null; wait $p 2>/dev/null; pkill -f "$h/bin/hyprlock" 2>/dev/null; return 0; }
+  run logout "$1" 0; grep -qF "hyprctl dispatch hl.dsp.exit()" "$h/calls" && grep -q "^notify .*выход" "$h/calls" || { cat "$h/calls"; exit 1; }
+  run logout "$1" 0.4; ! grep -qF "dispatch hl.dsp.exit()" "$h/calls" || { echo "выход не отменился"; exit 2; }
+  printf "Monitor eDP-1 (ID 0):\n\t1920x1080@60 at 0x0\nMonitor HDMI-A-1 (ID 1):\n\t1920x1080@60 at 1920x0\n" > "$h/mon"
+  run logout "$1" 0; ! grep -qF "dispatch hl.dsp.exit()" "$h/calls" || { echo "вышел при внешнем мониторе"; exit 3; }
+  printf "Monitor eDP-1 (ID 0):\n\t1920x1080@60 at 0x0\n" > "$h/mon"
+  run lock "$1" 0; grep -qx "hyprlock" "$h/calls" && ! grep -qF "dispatch hl.dsp.exit()" "$h/calls" || { echo "lock не сработал"; exit 4; }
+  run system "$1" 0; ! grep -q "exit()\|^hyprlock" "$h/calls" || exit 5
+  : > "$h/calls"; lid closed; HOME="$h/home" PATH="$h/bin:$PATH" RICE_LID_HELD=1 RICE_LID_DIR="$h/lid" RICE_LID_POLL=0.05 bash "$1" >/dev/null 2>&1 & p=$!; sleep 0.8; kill $p 2>/dev/null; wait $p 2>/dev/null; ! grep -q "exit()" "$h/calls"' "$RSH" "$LIDF"
+check "rice-lid: держит блокировку logind на крышку (systemd-inhibit --what=handle-lid-switch), без датчика не падает в цикл" bash -c 'grep -q "systemd-inhibit --what=handle-lid-switch" "$0" && grep -q "exec sleep infinity" "$0" && grep -q "hyprshutdown" "$0"' "$LIDF"
+check "питание: страница есть в окне настроек и читает только ключи, которые отдаёт rice-settings dump; --with-lock ставит и hypridle; uninstall убирает конфиг" bash -c 'q="$0/dotfiles/config/quickshell"
+  grep -q "SettingsPower 1.0 SettingsPower.qml" "$q/qmldir" && grep -q "id: \"power\"" "$q/Settings.qml" && grep -q "SettingsPower {" "$q/Settings.qml" || exit 1
+  for k in power_lid power_screen_off power_has_lid power_has_idle power_has_lock power_charge_limit; do grep -q "info.$k" "$q/SettingsPower.qml" && grep -q "\"$k=" "$0/dotfiles/local/bin/rice-settings" || grep -q "echo \"$k=" "$0/dotfiles/local/bin/rice-settings" || { echo "ключ $k"; exit 2; }; done
+  grep -q "^LOCKP=\"hyprlock hypridle\"" "$0/install.sh" && grep -q "fedoraas/hypridle.conf" "$0/uninstall.sh"' "$ROOT"
 echo "== саундпад (sounds, панель CTRL+/) =="
 SND="$D/local/bin/sounds"
 QSD="$D/config/quickshell"

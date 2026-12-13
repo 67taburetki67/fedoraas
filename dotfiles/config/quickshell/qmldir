@@ -30,6 +30,7 @@ SettingsWallpaper 1.0 SettingsWallpaper.qml
 SettingsBar 1.0 SettingsBar.qml
 SettingsAbout 1.0 SettingsAbout.qml
 SettingsPower 1.0 SettingsPower.qml
+SettingsAutostart 1.0 SettingsAutostart.qml
 SettingsWifi 1.0 SettingsWifi.qml
 SettingsBluetooth 1.0 SettingsBluetooth.qml
 SettingsSounds 1.0 SettingsSounds.qml

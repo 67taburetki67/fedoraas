@@ -565,7 +565,7 @@ soundpad_setup() {
   have_pkg pwsp || { warn "pwsp не установился: панель звуков (Ctrl+/) покажет подсказку, звуки играть не будет"; return 0; }
   mkdir -p "$HOME/Sounds"
   systemctl --user enable --now pwsp-daemon >/dev/null 2>&1 || warn "служба pwsp-daemon сейчас не запустилась: она поднимется при первом звуке или командой systemctl --user enable --now pwsp-daemon"
-  echo "  Положи звуки в ~/Sounds и нажми Ctrl+/. В Discord и играх выбери микрофоном pwsp-virtual-mic."
+  echo "  Положи звуки в ~/Sounds и нажми Ctrl+/. Микрофоном по умолчанию станет pwsp-virtual-mic (твой голос и звуки вместе): в Discord и играх ничего переключать не надо."
   return 0
 }
 

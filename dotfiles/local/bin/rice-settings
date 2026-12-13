@@ -19,7 +19,8 @@
 # относительно общей) wall_anim (растекание новых обоев, 0/1) wall_corner (tl tr bl br random)
 # island_clock|cpu|ram|game|wifi|battery hide_clock|cpu|ram|game|wifi|battery (скрытые блоки острова через запятую)
 # power_lid (logout|lock|system: что делать при закрытии крышки) power_screen_off (минуты до гашения экрана, 0: не гасить)
-# sounds_dir sounds_bind sounds_stop_bind (пусто: без бинда) sounds_close sounds_overlap (саундпад, см. `sounds`)
+# sounds_dir sounds_bind sounds_stop_bind (пусто: без бинда) sounds_close sounds_overlap sounds_hear (0|30|100) sounds_mic (саундпад, см. `sounds`)
+# snd_bind.ЗВУК (сочетание клавиш на звук) snd_vol.ЗВУК (громкость звука, 5–200 %); ЗВУК: «имя» или «группа/имя»
 # bar_left bar_center bar_right.
 DIR="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}"
 CONF="$DIR/settings.conf"
@@ -124,7 +125,9 @@ dflt() {
     power_lid) echo logout ;;
     power_screen_off) echo 5 ;;
     sounds_dir) echo "~/Sounds" ;;
-    sounds_overlap) echo 0 ;;
+    sounds_overlap|sounds_hear) echo 0 ;;
+    sounds_mic) echo 1 ;;
+    snd_vol.*) echo 100 ;;
     sounds_bind) echo "$SOUND_BIND" ;;
     wall_corner) echo tl ;;
     opacity_active) echo 0.96 ;;
@@ -167,7 +170,30 @@ toggle_opt() { printf '%s\n' "$TOGGLES" | awk -F'|' -v t="$1" '$1 == t { print $
 block_has() { printf '%s\n' "$ISLAND_BLOCKS" | awk -F'|' -v i="$1" -v b="$2" '$1 == i && $2 == b { f = 1 } END { exit !f }'; }
 # сочетание клавиш в записи Hyprland: «CTRL + slash», «SUPER + SHIFT + S», «F9» (без модификатора можно только F1–F12)
 bind_ok() {
-  [[ "$1" =~ ^((SUPER|CTRL|ALT|SHIFT)\ \+\ )+(code:[0-9]+|[A-Za-z0-9_]+)$ ]] || [[ "$1" =~ ^F([1-9]|1[0-2])$ ]]
+  [[ "$1" =~ ^((SUPER|CTRL|ALT|SHIFT)\ \+\ )+(code:[0-9]+|[A-Za-z0-9_]+)$ ]] || [[ "$1" =~ ^F([1-9]|1[0-2])$ ]] \
+    || [[ "$1" =~ ^code:(63|79|80|81|82|83|84|85|86|87|88|89|90|91|104|106)$ ]]   # цифровая клавиатура: игры её почти не используют
+}
+# имя звука для ключей настроек: без кавычек, обратной косой, «=», «|» и управляющих символов (оно попадёт в команду бинда)
+snd_id_ok() {
+  [ -n "$1" ] && [ "${#1}" -le 200 ] || return 1
+  case "$1" in *\"*|*\'*|*\\*|*=*|*"|"*|/*|*/) return 1 ;; esac
+  [[ "$1" =~ [[:cntrl:]] ]] && return 1
+  return 0
+}
+# все сочетания саундпада «ключ|сочетание»: панель, «стоп» и бинды на отдельные звуки
+snd_binds() {
+  printf 'sounds_bind|%s\nsounds_stop_bind|%s\n' "$(getv sounds_bind)" "$(getv sounds_stop_bind)"
+  [ -f "$CONF" ] && awk 'index($0, "snd_bind.") == 1 { i = index($0, "="); print substr($0, 1, i - 1) "|" substr($0, i + 1) }' "$CONF"
+  return 0
+}
+# печатает ключ, если сочетание уже занято другим сочетанием саундпада (код 0)
+bind_own_taken() { # сочетание ключ_самого_бинда
+  local want k b
+  want=$(bind_norm "$1")
+  while IFS='|' read -r k b; do
+    [ -n "$b" ] && [ "$k" != "$2" ] && [ "$(bind_norm "$b")" = "$want" ] && { printf '%s\n' "$k"; return 0; }
+  done < <(snd_binds)
+  return 1
 }
 # сочетание в единый вид «модификаторы:клавиша», чтобы сравнивать с записями шпаргалки (там «SUPER + /»)
 bind_norm() {
@@ -226,8 +252,20 @@ check_value() {
       case "$v" in logout|lock|system) printf '%s\n' "$v" ;; *) echo "при закрытии крышки: logout (выйти), lock (заблокировать) или system (решает система)" >&2; return 1 ;; esac ;;
     power_screen_off)
       case "$v" in 0|3|5|10|15|30) printf '%s\n' "$v" ;; *) echo "минут до гашения экрана: 0 (не гасить), 3, 5, 10, 15 или 30" >&2; return 1 ;; esac ;;
-    sounds_close|sounds_overlap)
+    sounds_close|sounds_overlap|sounds_mic)
       case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
+    sounds_hear)
+      case "$v" in 0|30|100) printf '%s\n' "$v" ;; *) echo "сколько звука слышишь сам: 0 (ничего), 30 (тихо) или 100 (как есть)" >&2; return 1 ;; esac ;;
+    snd_vol.*)
+      snd_id_ok "${k#snd_vol.}" || { echo "имя звука: без кавычек, обратной косой, «=» и «|», не начинается и не кончается на «/»" >&2; return 1; }
+      [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 5 ] && [ "$v" -le 200 ] || { echo "громкость звука: целое число процентов от 5 до 200" >&2; return 1; }
+      printf '%s\n' "$((10#$v))" ;;
+    snd_bind.*)
+      snd_id_ok "${k#snd_bind.}" || { echo "имя звука: без кавычек, обратной косой, «=» и «|», не начинается и не кончается на «/»" >&2; return 1; }
+      bind_ok "$v" || { echo "сочетание пишется как в Hyprland: CTRL + ALT + 1, SUPER + SHIFT + S, code:87 (клавиша цифрового блока); без модификатора можно только F1–F12 и цифровой блок" >&2; return 1; }
+      if l=$(bind_own_taken "$v" "$k"); then echo "сочетание уже занято в саундпаде ($l)" >&2; return 1; fi
+      if l=$(bind_taken "$v"); then echo "сочетание уже занято: $l" >&2; return 1; fi
+      printf '%s\n' "$v" ;;
     sounds_dir)
       [[ "$v" =~ ^(~|/)[^[:cntrl:]]*$ ]] && [ "${#v}" -le 300 ] || { echo "папка: путь от корня или от ~ (например ~/Sounds), без управляющих символов" >&2; return 1; }
       printf '%s\n' "$v" ;;
@@ -237,7 +275,7 @@ check_value() {
         echo; return 0
       fi
       bind_ok "$v" || { echo "сочетание пишется как в Hyprland: CTRL + slash, SUPER + SHIFT + S, ALT + code:61; без модификатора можно только F1–F12" >&2; return 1; }
-      [ "$v" != "$(getv "$([ "$k" = sounds_bind ] && echo sounds_stop_bind || echo sounds_bind)")" ] || { echo "панель и «стоп» не могут быть на одном сочетании" >&2; return 1; }
+      if l=$(bind_own_taken "$v" "$k"); then echo "сочетание уже занято в саундпаде ($l)" >&2; return 1; fi
       if l=$(bind_taken "$v"); then echo "сочетание уже занято: $l" >&2; return 1; fi
       printf '%s\n' "$v" ;;
     hide_clock|hide_cpu|hide_ram|hide_game|hide_wifi|hide_battery)
@@ -379,6 +417,12 @@ lua_gen() {
     if v=$(raw sounds_stop_bind) && [ -n "$v" ]; then
       echo "try(\"бинд «стоп» саундпада\", function() hl.bind(\"$v\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/sounds stop\")) end)"
     fi
+    # бинды на отдельные звуки: `sounds bind` сам скажет уведомлением, если звука уже нет в папке
+    while IFS='|' read -r k val; do
+      case "$k" in snd_bind.*) ;; *) continue ;; esac
+      [ -n "$val" ] || continue
+      echo "try(\"бинд звука ${k#snd_bind.}\", function() hl.bind(\"$val\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/sounds bind '${k#snd_bind.}'\")) end)"
+    done < <(snd_binds)
     # прозрачность отдельных приложений: множитель к общей, 1.00 = как у всех
     while IFS='|' read -r k val; do
       [ -n "$k" ] || continue
@@ -416,6 +460,11 @@ apply_service() { # имя
   gen_idle || return 1
   [ "${2:-}" = --no-reload ] && return 0
   [ -z "${RICE_NO_RELOAD:-}" ] && [ -x "$BIN/rice" ] && "$BIN/rice" restart "$1" >/dev/null 2>&1 9>&-
+  return 0
+}
+# команды саундпада, которые надо выполнить сразу после смены настройки; в фоне, чтобы окно настроек не ждало демона
+sounds_bg() {
+  [ -z "${RICE_NO_RELOAD:-}" ] && [ -x "$BIN/sounds" ] && setsid -f "$BIN/sounds" "$@" >/dev/null 2>&1 </dev/null 9>&-
   return 0
 }
 has_lid() { ls "$LID_DIR"/*/state >/dev/null 2>&1 && echo yes || echo no; }
@@ -457,7 +506,9 @@ apply_bar() {
 }
 apply_for_key() {
   case "$1" in
-    kb_*|blur|blur_terminal|opacity_*|app.*|sounds_bind|sounds_stop_bind) apply_hypr ;;
+    kb_*|blur|blur_terminal|opacity_*|app.*|sounds_bind|sounds_stop_bind|snd_bind.*) apply_hypr ;;
+    sounds_hear) sounds_bg monitor ;;
+    sounds_mic) sounds_bg mic apply ;;
     bar_*) apply_bar ;;
     power_lid) apply_service lid ;;
     power_screen_off) apply_service idle ;;
@@ -495,7 +546,7 @@ dump() {
   echo "power_has_idle=$(has_cmd hypridle)"
   echo "power_has_lock=$(has_cmd hyprlock)"
   echo "power_charge_limit=$(charge_limit)"
-  for k in sounds_dir sounds_bind sounds_stop_bind sounds_close sounds_overlap; do echo "$k=$(getv "$k")"; done
+  for k in sounds_dir sounds_bind sounds_stop_bind sounds_close sounds_overlap sounds_hear sounds_mic; do echo "$k=$(getv "$k")"; done
   for k in clock cpu ram game wifi battery; do
     echo "hide_$k=$(getv "hide_$k")"
     echo "blk.$k=$(printf '%s\n' "$ISLAND_BLOCKS" | awk -F'|' -v i="$k" '$1 == i { print $2 ":" $3 }' | paste -sd, -)"
@@ -644,12 +695,13 @@ case "$cmd" in
       islands) conf_del_prefix "island_"; conf_del_prefix "hide_" ;;
       wall) conf_del wall_anim; conf_del wall_corner ;;
       power) conf_del power_lid; conf_del power_screen_off ;;
-      sounds) conf_del_prefix "sounds_" ;;
+      sounds) conf_del_prefix "sounds_"; conf_del_prefix "snd_" ;;
       bar) conf_del bar_left; conf_del bar_center; conf_del bar_right ;;
       all) : > "$CONF" ;;
       *) die "reset kb | win | islands | bar | wall | power | sounds | all" ;;
     esac
-    apply_hypr && apply_bar && case "${1:-all}" in power|all) apply_service lid && apply_service idle ;; esac ;;
+    apply_hypr && apply_bar && case "${1:-all}" in power|all) apply_service lid && apply_service idle ;; esac
+    case "${1:-all}" in sounds|all) sounds_bg monitor; sounds_bg mic apply ;; esac ;;
   *)
     echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|power|sounds|all] | about [--copy|--text]" >&2
     exit 2 ;;

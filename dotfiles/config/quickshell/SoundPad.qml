@@ -30,7 +30,7 @@ Scope {
     return items.filter(x => x.name.toLowerCase().indexOf(q) >= 0 || x.group.toLowerCase().indexOf(q) >= 0);
   }
 
-  // «dir<TAB>папка<TAB>состояние», дальше «группа<TAB>имя<TAB>путь»
+  // «dir<TAB>папка<TAB>состояние», дальше «группа<TAB>имя<TAB>путь<TAB>бинд<TAB>громкость%»
   function parse(t) {
     const out = [];
     const lines = t.split("\n");
@@ -41,10 +41,25 @@ Scope {
       if (!line) return;
       const f = line.split("\t");
       if (f.length < 3) return;
-      out.push({ group: f[0], name: f[1], path: f[2] });
+      out.push({ group: f[0], name: f[1], path: f[2], bind: f[3] || "" });
     });
     items = out;
     if (sel >= results.length) sel = Math.max(0, results.length - 1);
+  }
+  // «CTRL + ALT + 1» в короткий вид «Ctrl+Alt+1» для плитки; клавиши цифрового блока приходят как code:NN
+  function shortBind(b) {
+    if (!b) return "";
+    const sym = { slash: "/", backslash: "\\", comma: ",", period: ".", semicolon: ";", apostrophe: "'", minus: "-", equal: "=", bracketleft: "[", bracketright: "]", grave: "`", space: "Пробел" };
+    const pad = { 79: "7", 80: "8", 81: "9", 83: "4", 84: "5", 85: "6", 87: "1", 88: "2", 89: "3", 90: "0" };
+    return b.split(" + ").map(p => {
+      if (p === "CTRL") return "Ctrl";
+      if (p === "SUPER") return "Super";
+      if (p === "ALT") return "Alt";
+      if (p === "SHIFT") return "Shift";
+      const m = /^code:(\d+)$/.exec(p);
+      if (m) return pad[m[1]] ? "KP" + pad[m[1]] : "KP";
+      return sym[p] || p;
+    }).join("+");
   }
   function reload() { if (!lister.running) lister.running = true; }
   function go(i) {
@@ -241,11 +256,21 @@ Scope {
                 visible: modelData.group !== ""
                 x: 14
                 y: parent.height / 2 + 4
-                width: parent.width - 28
+                width: parent.width - 28 - (modelData.bind !== "" ? 78 : 0)
                 text: modelData.group
                 elide: Text.ElideRight
                 font.pixelSize: 11
                 color: Theme.muted
+              }
+              WTxt {
+                visible: modelData.bind !== ""
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 8
+                text: sp.shortBind(modelData.bind)
+                font.pixelSize: 10
+                color: Theme.dim
               }
               WTxt {
                 id: numBadge
@@ -307,7 +332,7 @@ Scope {
           elide: Text.ElideRight
           font.pixelSize: 12
           color: sp.note !== "" ? (sp.noteBad ? Theme.bright : Theme.fg) : Theme.muted
-          text: sp.note !== "" ? sp.note : "Enter играть · 1–9 быстро · Ctrl+S стоп · Esc закрыть · в Discord и играх микрофон pwsp-virtual-mic"
+          text: sp.note !== "" ? sp.note : "Enter играть · 1–9 быстро · Ctrl+S стоп · Esc закрыть · бинды на звуки и громкость: SUPER+\\ , «Звуки»"
         }
         WPill {
           anchors.right: parent.right

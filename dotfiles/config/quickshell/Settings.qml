@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Окно настроек (SUPER+\): раскладки, окна (размытие и прозрачность), острова и их блоки, обои (смена), панель Waybar, Wi-Fi и Bluetooth (известные сети и устройства), питание (крышка, экран, ночной режим), звуки (саундпад), сведения о системе.
+// Окно настроек (SUPER+\): раскладки, окна (размытие и прозрачность), острова и их блоки, обои (смена), панель Waybar, автозапуск программ, Wi-Fi и Bluetooth (известные сети и устройства), питание (крышка, экран, ночной режим), звуки (саундпад), сведения о системе.
 // Окно ничего не решает само: данные берёт у `rice-settings dump`, изменения отдаёт командам `rice-settings set|unset|bar|reset`.
 // Так то же самое можно сделать из терминала, а логику проверяют обычные тесты.
 Scope {
@@ -23,6 +23,7 @@ Scope {
     { id: "islands", name: "Острова" },
     { id: "wallpaper", name: "Обои" },
     { id: "bar", name: "Панель" },
+    { id: "autostart", name: "Автозапуск" },
     { id: "wifi", name: "Wi-Fi" },
     { id: "bluetooth", name: "Bluetooth" },
     { id: "power", name: "Питание" },
@@ -132,6 +133,7 @@ Scope {
           SettingsIslands { anchors.fill: parent; visible: st.page === "islands"; info: st.info; onCall: (args) => st.call(args) }
           SettingsWallpaper { anchors.fill: parent; visible: st.page === "wallpaper"; info: st.info; onCall: (args) => st.call(args) }
           SettingsBar { anchors.fill: parent; visible: st.page === "bar"; info: st.info; onCall: (args) => st.call(args) }
+          SettingsAutostart { anchors.fill: parent; visible: st.page === "autostart"; info: st.info; onCall: (args) => st.call(args) }
           SettingsWifi { anchors.fill: parent; visible: st.page === "wifi"; info: st.info; onCall: (args) => st.call(args) }
           SettingsBluetooth { anchors.fill: parent; visible: st.page === "bluetooth"; info: st.info; onCall: (args) => st.call(args) }
           SettingsPower { anchors.fill: parent; visible: st.page === "power"; info: st.info; onCall: (args) => st.call(args) }

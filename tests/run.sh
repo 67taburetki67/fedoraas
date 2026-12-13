@@ -1270,7 +1270,7 @@ check "rice: при входе sounds mic auto запускается тольк
   u "$1"; [ ! -s "$h/calls" ] || exit 1
   printf "#!/bin/sh\n" > "$h/bin/pwsp-cli"; chmod +x "$h/bin/pwsp-cli"; u "$1"; grep -qx "sounds mic auto" "$h/calls" || exit 2
   rm "$h/home/.local/bin/sounds"; u "$1"; [ ! -s "$h/calls" ] || exit 3
-  grep -q "^ALL=.* mic\"" "$1" && HOME="$h/home" XDG_RUNTIME_DIR="$h" bash "$1" stop mic' "$RSH" "$RICE_BIN_F"
+  grep -Eq "^ALL=.* mic[ \"]" "$1" && HOME="$h/home" XDG_RUNTIME_DIR="$h" bash "$1" stop mic' "$RSH" "$RICE_BIN_F"
 check "Quickshell: страница «Звуки» читает sounds list/mic status/caps, пишет snd_bind.*/snd_vol.*/sounds_hear/sounds_mic; на плитках панели виден бинд" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "\"list\"" "\"mic\", \"status\"" "\"caps\"" "snd_bind\." "snd_vol\." "sounds_hear" "sounds_mic" "KeypadModifier" "nativeScanCode"; do grep -q -- "$w" "$q/SettingsSounds.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "shortBind" "$q/SoundPad.qml" && grep -q "bind: f\[3\]" "$q/SoundPad.qml"' "$ROOT"
@@ -1398,6 +1398,111 @@ check "обои: окно выбора зовёт theme wall list|set|posters и
 check "обои: у каждого файла WallStage, WallMask, WallPicker, SettingsWallpaper есть строка в qmldir" bash -c 'for n in WallStage WallMask WallPicker SettingsWallpaper; do grep -q "^$n 1.0 $n.qml$" "$0/qmldir" || exit 1; done' "$QSD"
 check "rice-settings: wall_anim и wall_corner: по умолчанию 1 и tl, значения проверяются, reset wall возвращает" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" dump | grep -qx "wall_anim=1" && r "$1" dump | grep -qx "wall_corner=tl" && r "$1" set wall_corner br && r "$1" set wall_anim 0 && r "$1" dump | grep -qx "wall_corner=br" && r "$1" dump | grep -qx "wall_anim=0" && ! r "$1" set wall_corner centre 2>/dev/null && ! r "$1" set wall_anim 2 2>/dev/null && r "$1" set wall_corner random && r "$1" reset wall && r "$1" dump | grep -qx "wall_corner=tl" && r "$1" dump | grep -qx "wall_anim=1"' "$RSH" "$RS"
 rm -rf "$RSH"
+
+echo "== автозапуск программ (autostart, страница «Автозапуск») =="
+AS_BIN="$D/local/bin/autostart"
+AT=$(mktemp -d)
+mkdir -p "$AT/apps" "$AT/apps2" "$AT/cfg" "$AT/bin"
+mk() { printf '[Desktop Entry]\n%b\n' "$2" > "$AT/apps/$1"; }
+mk discord.desktop 'Type=Application\nName=Discord\nName[ru]=Дискорд\nExec=/usr/bin/discord %U'
+mk org.telegram.desktop.desktop 'Type=Application\nName=Telegram\nExec=telegram-desktop -- %u'
+mk steam.desktop 'Type=Application\nName=Steam\nExec=/usr/bin/flatpak run --branch=stable --command=steam com.valvesoftware.Steam @@u %U @@'
+mk hid.desktop 'Type=Application\nName=Скрытая\nNoDisplay=true\nExec=x'
+mk term.desktop 'Type=Application\nName=Терминальная\nTerminal=true\nExec=x'
+mk notry.desktop 'Type=Application\nName=Без программы\nTryExec=/nonexistent/zzz\nExec=zzz'
+mk link.desktop 'Type=Link\nName=Ссылка\nURL=http://x'
+mk touch.desktop "Type=Application\nName=Touch\nExec=touch $AT/ran.%f"
+mk second.desktop "Type=Application\nName=Touch2\nExec=touch $AT/ran2.%f"
+printf '[Desktop Entry]\nType=Application\nName=Другой Discord\nExec=other\n' > "$AT/apps2/discord.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Только во второй папке\nExec=b\n' > "$AT/apps2/only2.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Мусор\nExec=b\n' > "$AT/apps/bad name.desktop"
+# sleep подменён записью: задержки в проверках не ждут, а попадают в sleep.log
+printf '#!/bin/sh\necho "$*" >> "%s/sleep.log"\n' "$AT" > "$AT/bin/sleep"; chmod +x "$AT/bin/sleep"
+check "autostart: apps не показывает скрытые, терминальные, с пропавшей программой, не-приложения и странные имена; первая папка побеждает; сортировка по названию" bash -c '
+  out=$(RICE_APPS_DIRS="$0/apps:$0/apps2" LANG=C bash "$1" apps)
+  grep -qx "discord.desktop|Discord" <<<"$out" && grep -qx "only2.desktop|Только во второй папке" <<<"$out" && grep -qx "steam.desktop|Steam" <<<"$out" || exit 1
+  ! grep -q "Другой Discord\|Скрытая\|Терминальная\|Без программы\|Ссылка\|Мусор\|hid\.\|term\.\|notry\.\|link\.\|bad name" <<<"$out" || exit 2
+  [ "$(sort -f -t"|" -k2,2 <<<"$out" | head -1)" = "$(head -1 <<<"$out")" ] || exit 3' "$AT" "$AS_BIN"
+check "autostart: название берётся на языке системы (ru_RU, de_DE), иначе обычное" bash -c '
+  RICE_APPS_DIRS="$0/apps" LANG=ru_RU.UTF-8 bash "$1" apps | grep -qx "discord.desktop|Дискорд" || exit 1
+  RICE_APPS_DIRS="$0/apps" LANG=C bash "$1" apps | grep -qx "discord.desktop|Discord" || exit 2
+  printf "[Desktop Entry]\nType=Application\nName=X\nName[de_DE]=Ix\nExec=x\n" > "$0/apps2/de.desktop"
+  RICE_APPS_DIRS="$0/apps2" LANG=de_DE.UTF-8 bash "$1" apps | grep -qx "de.desktop|Ix"; r=$?; rm -f "$0/apps2/de.desktop"; exit $r' "$AT" "$AS_BIN"
+check "autostart: add, on/off, delay, remove, повторное add; список с признаками «умеет свёрнутым» и «программа есть»" bash -c '
+  AS="$1"; a() { RICE_APPS_DIRS="$0/apps" RICE_AUTOSTART_DIR="$0/cfg" LANG=C bash "$AS" "$@"; }
+  rm -f "$0/cfg/autostart.conf"
+  a add discord.desktop >/dev/null && a add touch.desktop >/dev/null && a add discord.desktop | grep -q "уже" || exit 1
+  [ "$(grep -c . "$0/cfg/autostart.conf")" = 2 ] || exit 2
+  a list | grep -qx "discord.desktop|on|0|off|yes|yes|Discord" || exit 3
+  a list | grep -qx "touch.desktop|on|0|off|no|yes|Touch" || exit 4
+  a off touch.desktop && a list | grep -q "^touch.desktop|off|" || exit 5
+  a on touch.desktop && a delay touch.desktop 10 && a list | grep -qx "touch.desktop|on|10|off|no|yes|Touch" || exit 6
+  a quiet discord.desktop on && a list | grep -qx "discord.desktop|on|0|on|yes|yes|Discord" || exit 7
+  a remove discord.desktop && ! a list | grep -q "^discord" && a list | grep -q "^touch" || exit 8
+  rm "$0/apps/touch.desktop"; a list | grep -qx "touch.desktop|on|10|off|no|no|touch.desktop"; r=$?
+  printf "[Desktop Entry]\nType=Application\nName=Touch\nExec=touch $0/ran.%%f\n" > "$0/apps/touch.desktop"; exit $r' "$AT" "$AS_BIN"
+check "autostart: плохие ввод отклоняется (идентификатор, нет программы, задержка, quiet без флага, неизвестная запись), файл не портится" bash -c '
+  AS="$1"; a() { RICE_APPS_DIRS="$0/apps" RICE_AUTOSTART_DIR="$0/cfg" LANG=C bash "$AS" "$@"; }
+  rm -f "$0/cfg/autostart.conf"; a add touch.desktop >/dev/null || exit 1; before=$(cat "$0/cfg/autostart.conf")
+  for bad in "../x.desktop" "a|b.desktop" "x" "" ".hidden.desktop" "a b.desktop"; do a add "$bad" 2>/dev/null && exit 2; done
+  a add net-takogo.desktop 2>/dev/null && exit 3
+  for d in 601 -1 abc "" 1.5; do a delay touch.desktop "$d" 2>/dev/null && exit 4; done
+  a delay touch.desktop 600 || exit 5
+  a quiet touch.desktop on 2>/dev/null && exit 6
+  a quiet discord.desktop maybe 2>/dev/null && exit 7
+  a off net-v-spiske.desktop 2>/dev/null && exit 8
+  a bogus 2>/dev/null && exit 9
+  a delay touch.desktop 0 && [ "$(cat "$0/cfg/autostart.conf")" = "$before" ] || exit 10
+  ls "$0/cfg" | grep -q "^\.autostart\." && exit 11; exit 0' "$AT" "$AS_BIN"
+check "autostart: мусорные строки в autostart.conf игнорируются и при следующей записи уходят" bash -c '
+  AS="$1"; a() { RICE_APPS_DIRS="$0/apps" RICE_AUTOSTART_DIR="$0/cfg" LANG=C bash "$AS" "$@"; }
+  printf "touch.desktop|on|3|off\nмусор\n|||\nx.desktop|maybe|1|off\nstrange|on|zz|off\n" > "$0/cfg/autostart.conf"
+  [ "$(a list | wc -l)" = 1 ] || exit 1
+  a add discord.desktop >/dev/null; [ "$(grep -c . "$0/cfg/autostart.conf")" = 2 ] && ! grep -q "мусор" "$0/cfg/autostart.conf"' "$AT" "$AS_BIN"
+check "autostart: cmd убирает поля (%U, @@u), флаг свёрнутым идёт в конец, а у Telegram перед «--»; без включения флага команда чистая" bash -c '
+  AS="$1"; a() { RICE_APPS_DIRS="$0/apps" RICE_AUTOSTART_DIR="$0/cfg" LANG=C bash "$AS" "$@"; }
+  rm -f "$0/cfg/autostart.conf"
+  for i in discord steam org.telegram.desktop; do a add "$i.desktop" >/dev/null || exit 1; done
+  [ "$(a cmd discord.desktop)" = "/usr/bin/discord" ] || exit 2
+  [ "$(a cmd steam.desktop)" = "/usr/bin/flatpak run --branch=stable --command=steam com.valvesoftware.Steam" ] || exit 3
+  [ "$(a cmd org.telegram.desktop.desktop)" = "telegram-desktop --" ] || exit 4
+  for i in discord steam org.telegram.desktop; do a quiet "$i.desktop" on || exit 5; done
+  [ "$(a cmd discord.desktop)" = "/usr/bin/discord --start-minimized" ] || exit 6
+  [ "$(a cmd steam.desktop)" = "/usr/bin/flatpak run --branch=stable --command=steam com.valvesoftware.Steam -silent" ] || exit 7
+  [ "$(a cmd org.telegram.desktop.desktop)" = "telegram-desktop -startintray --" ] || exit 8
+  ! a cmd net-takogo.desktop 2>/dev/null' "$AT" "$AS_BIN"
+check "autostart run: включённые стартуют, выключенные и пропавшие нет, задержка идёт через sleep, повторный запуск в том же сеансе ничего не делает, после нового Hyprland запускает снова" bash -c '
+  AS="$1"; T="$0"; a() { RICE_APPS_DIRS="$T/apps" RICE_AUTOSTART_DIR="$T/cfg" RICE_AUTOSTART_MARK="$T/mark" XDG_RUNTIME_DIR="$T" LANG=C HYPRLAND_INSTANCE_SIGNATURE="${SIG:-s1}" PATH="$T/bin:$PATH" bash "$AS" "$@"; }
+  rm -f "$T"/cfg/autostart.conf "$T"/mark "$T"/sleep.log "$T"/ran* "$T"/rice-autostart.log
+  a add touch.desktop >/dev/null; a add second.desktop >/dev/null; a add discord.desktop >/dev/null; a add steam.desktop >/dev/null
+  a delay second.desktop 7; a off discord.desktop
+  mv "$T/apps/steam.desktop" "$T/steam.bak"          # программу удалили
+  a run; sleep 1
+  [ -e "$T/ran." ] || exit 1                          # touch без задержки
+  [ -e "$T/ran2." ] || exit 2                         # с задержкой тоже, но через sleep 7
+  grep -qx 7 "$T/sleep.log" && [ "$(grep -c . "$T/sleep.log")" = 1 ] || exit 3
+  grep -q "steam.desktop" "$T/rice-autostart.log" && grep -q "пропущено" "$T/rice-autostart.log" || exit 4
+  grep -q "discord" "$T/rice-autostart.log" && exit 5
+  rm -f "$T/ran." "$T/ran2."; a run; sleep 0.5; [ ! -e "$T/ran." ] || exit 6     # тот же сеанс: ничего
+  SIG=s2 a run; sleep 1; [ -e "$T/ran." ] || exit 7                              # другой Hyprland: снова
+  mv "$T/steam.bak" "$T/apps/steam.desktop"; exit 0' "$AT" "$AS_BIN"
+check "autostart run: пустой список и отсутствие файла не дают ошибок, программа не получает лишний вывод" bash -c '
+  AS="$1"; T="$0"; rm -f "$T"/cfg/autostart.conf "$T"/mark
+  RICE_APPS_DIRS="$T/apps" RICE_AUTOSTART_DIR="$T/cfg" RICE_AUTOSTART_MARK="$T/mark" XDG_RUNTIME_DIR="$T" bash "$AS" run >"$T/o" 2>&1 || exit 1
+  [ ! -s "$T/o" ]' "$AT" "$AS_BIN"
+check "rice up autostart: зовёт autostart run только если команда есть; autostart входит в ALL и последним; stop его не трогает" bash -c '
+  RICE="$1"; h=$(mktemp -d); mkdir -p "$h/home/.local/bin"
+  u() { : > "$h/calls"; HOME="$h/home" XDG_RUNTIME_DIR="$h" bash "$RICE" up autostart </dev/null; sleep 0.3; }
+  u; [ ! -s "$h/calls" ] || exit 1
+  printf "#!/bin/sh\necho \"autostart \$*\" >> \"%s/calls\"\n" "$h" > "$h/home/.local/bin/autostart"; chmod +x "$h/home/.local/bin/autostart"
+  u; grep -qx "autostart run" "$h/calls" || exit 2
+  grep -Eq "^ALL=.* mic autostart\"" "$RICE" || exit 3
+  HOME="$h/home" XDG_RUNTIME_DIR="$h" bash "$RICE" stop autostart; r=$?; rm -rf "$h"; exit $r' "$ROOT" "$RICE_BIN_F"
+check "Quickshell: страница «Автозапуск» зовёт autostart list|apps|add|remove|on|off|delay|quiet; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
+  for w in "\"list\"" "\"apps\"" "\"add\"" "\"remove\"" "\"delay\"" "\"quiet\"" "\"off\" : \"on\"" ".local/bin/autostart"; do grep -q -- "$w" "$q/SettingsAutostart.qml" || { echo "нет $w"; exit 1; }; done
+  grep -q "SettingsAutostart 1.0 SettingsAutostart.qml" "$q/qmldir" && grep -q "id: \"autostart\"" "$q/Settings.qml" && grep -q "SettingsAutostart {" "$q/Settings.qml" || exit 2
+  grep -q "одиннадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
+rm -rf "$AT"
 
 echo
 if [ "$FAIL" -eq 0 ]; then echo "все проверки пройдены"; else echo "провалено проверок: $FAIL"; fi

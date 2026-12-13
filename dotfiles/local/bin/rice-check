@@ -55,8 +55,16 @@ if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || [ -d "${XDG_RUNTIME_DIR:-/nonexi
 else warn "Hyprland не найден (запусти из foot внутри Hyprland, чтобы проверить конфиг)"; fi
 
 echo "== автоматика =="
-# ничего не должно выключать или блокировать экран само
-if pgrep -x hypridle >/dev/null; then warn "запущен hypridle: экран будет блокироваться сам (остановить: pkill hypridle)"; else ok "автоблокировки нет"; fi
+# экран может только гаснуть на простое (страница «Питание»), блокироваться сам он не должен никогда
+if pgrep -x hypridle >/dev/null; then
+  if pgrep -af hypridle | grep -q "fedoraas/hypridle.conf" && ! grep -qi "lock" "$HOME/.config/fedoraas/hypridle.conf" 2>/dev/null; then ok "hypridle только гасит экран, блокировки нет"
+  else warn "запущен чужой hypridle: экран может блокироваться сам (остановить: pkill hypridle)"; fi
+else ok "автоблокировки нет"; fi
+if ls /proc/acpi/button/lid/*/state >/dev/null 2>&1; then
+  if pgrep -f "local/bin/rice-lid" >/dev/null; then ok "крышка: служба работает, при закрытии: $(awk -F= '$1 == "power_lid" { v = $2 } END { print v ? v : "logout" }' "$HOME/.config/fedoraas/settings.conf" 2>/dev/null)"
+  elif awk -F= '$1 == "power_lid" && $2 == "system" { f = 1 } END { exit !f }' "$HOME/.config/fedoraas/settings.conf" 2>/dev/null; then ok "крышка: решает система (выбрано в настройках)"
+  else warn "крышка ноутбука: служба rice-lid не запущена (rice restart lid), закрытие крышки отдано системе"; fi
+fi
 if have kmscon-launch-gui; then
   grep -q "kmscon-launch-gui start-hyprland" "$HOME/.bashrc" 2>/dev/null && ok "алиас hypr через kmscon-launch-gui" || warn "Fedora 45 с kmscon: нужен алиас hypr='kmscon-launch-gui start-hyprland' (./install.sh обновит ~/.bashrc)"
 fi

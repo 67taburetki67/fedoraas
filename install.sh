@@ -12,7 +12,7 @@ usage() { cat <<'U'
 Использование: ./install.sh [параметры]
   --yes, -y       не задавать вопросов (раскладка us,ru)
   --no-packages   не ставить пакеты, только скопировать конфиги
-  --with-lock     поставить hyprlock для ручной блокировки экрана (автоблокировки нет никогда)
+  --with-lock     поставить hyprlock (ручная блокировка экрана) и hypridle (гасит экран на простое, страница «Питание»); блокировки сама не будет никогда
   --layout us,ru  раскладки клавиатуры
   --extras СПИСОК необязательное без вопросов: flathub,codecs,telegram,discord,steam,gaming,soundpad,bibata,satty,starship или all (none: ни одной из них).
                   Пакеты самого райса из репозиториев Fedora (в том числе starship) ставятся как обычно, это не --extras.
@@ -53,7 +53,7 @@ ask()       { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " a; [ "$a" = y ]
 CRITICAL="hyprland quickshell waybar SwayNotificationCenter foot swaybg wl-clipboard xdg-desktop-portal-hyprland"
 OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox cliphist qt6-qtmultimedia qt6-qtimageformats"
 APPS="btop fastfetch mousepad Thunar loupe evince mpv file-roller"
-LOCKP="hyprlock"
+LOCKP="hyprlock hypridle"
 
 feature() {
   case "$1" in

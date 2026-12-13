@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# rice-dpms on|off: погасить или включить экраны. Зовёт hypridle (на простое и при возвращении).
+# Сначала форма для Lua-конфига Hyprland, если она не принята, прежняя (dpms off).
+case "${1:-}" in on|off) ;; *) echo "rice-dpms on | off" >&2; exit 2 ;; esac
+command -v hyprctl >/dev/null 2>&1 || exit 1
+out=$(hyprctl dispatch "hl.dsp.dpms({ action = \"$1\" })" 2>&1)
+case "$out" in ""|ok|*ok) exit 0 ;; esac
+hyprctl dispatch dpms "$1" >/dev/null 2>&1

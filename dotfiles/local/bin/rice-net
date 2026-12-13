@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# rice-net: сохранённые сети Wi-Fi и известные Bluetooth-устройства для окна настроек (SUPER+\, страницы «Wi-Fi» и «Bluetooth»).
+# Пароли не читает и не показывает. Сами сети и устройства живут в NetworkManager и BlueZ, райс ничего не хранит.
+#
+#   rice-net wifi list                    uuid|автоподключение(yes|no)|подключена(yes|no)|имя сети (SSID)
+#   rice-net wifi forget UUID             забыть сеть (профиль удаляется вместе с паролем)
+#   rice-net wifi auto UUID on|off        подключаться к сети автоматически
+#   rice-net bt power on|off
+#   rice-net bt connect|disconnect MAC
+#   rice-net bt forget MAC                удалить сопряжение
+#   rice-net bt trust MAC on|off          «автоподключение»: доверенное устройство BlueZ подключает само, когда оно рядом
+#   rice-net bt rename MAC ИМЯ            своё имя устройства (пустое возвращает настоящее)
+die() { echo "rice-net: $*" >&2; exit 1; }
+
+uuid_ok() { [[ "$1" =~ ^[0-9A-Fa-f-]{36}$ ]]; }
+mac_ok() { [[ "$1" =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]]; }
+
+wifi_list() {
+  command -v nmcli >/dev/null 2>&1 || die "нет nmcli (NetworkManager)"
+  local active line uuid rest type auto name ssid
+  active=$(nmcli -t -e no -f UUID connection show --active 2>/dev/null)
+  # имя профиля NetworkManager не равно SSID (его можно переименовать): показываем настоящий SSID, как и быстрые настройки
+  nmcli -t -e no -f UUID,TYPE,AUTOCONNECT,NAME connection show 2>/dev/null | while IFS= read -r line; do
+    uuid=${line%%:*}; rest=${line#*:}
+    type=${rest%%:*}; rest=${rest#*:}
+    auto=${rest%%:*}; name=${rest#*:}
+    [ "$type" = 802-11-wireless ] || continue
+    ssid=$(nmcli -g 802-11-wireless.ssid connection show uuid "$uuid" 2>/dev/null)
+    [ -n "$ssid" ] || ssid=$name
+    act=no; grep -qxF "$uuid" <<<"$active" && act=yes
+    echo "$uuid|${auto:-yes}|$act|$ssid"
+  done
+}
+
+dev_path() { # MAC -> путь устройства в BlueZ (адаптеров может быть несколько, hci0 не зашиваем)
+  busctl --system tree org.bluez --list 2>/dev/null | grep -i -m1 "/dev_${1//:/_}\$"
+}
+
+cmd="${1:-}"; sub="${2:-}"
+case "$cmd" in
+  wifi)
+    case "$sub" in
+      list) wifi_list ;;
+      forget)
+        uuid_ok "${3:-}" || die "wifi forget UUID"
+        nmcli connection delete uuid "$3" >/dev/null 2>&1 || die "не удалось забыть сеть"
+        echo "сеть забыта" ;;
+      auto)
+        uuid_ok "${3:-}" || die "wifi auto UUID on|off"
+        case "${4:-}" in on) v=yes ;; off) v=no ;; *) die "wifi auto UUID on|off" ;; esac
+        nmcli connection modify uuid "$3" connection.autoconnect "$v" >/dev/null 2>&1 || die "не удалось изменить автоподключение"
+        echo "автоподключение: $4" ;;
+      *) die "wifi list | forget UUID | auto UUID on|off" ;;
+    esac ;;
+  bt)
+    if [ "$sub" = power ]; then
+      case "${3:-}" in on|off) ;; *) die "bt power on|off" ;; esac
+      timeout 10 bluetoothctl power "$3" >/dev/null 2>&1 || die "не удалось переключить Bluetooth"
+      echo "Bluetooth: $3"; exit 0
+    fi
+    mac_ok "${3:-}" || die "bt connect|disconnect|forget|trust|rename MAC …"
+    mac="${3^^}"
+    case "$sub" in
+      connect)
+        timeout 20 bluetoothctl connect "$mac" >/dev/null 2>&1 && echo "подключено" || die "не удалось подключить" ;;
+      disconnect)
+        timeout 10 bluetoothctl disconnect "$mac" >/dev/null 2>&1 && echo "отключено" || die "не удалось отключить" ;;
+      forget)
+        timeout 10 bluetoothctl remove "$mac" >/dev/null 2>&1 || die "не удалось забыть устройство"
+        echo "устройство забыто" ;;
+      trust)
+        case "${4:-}" in on) b=trust ;; off) b=untrust ;; *) die "bt trust MAC on|off" ;; esac
+        timeout 10 bluetoothctl "$b" "$mac" >/dev/null 2>&1 || die "не удалось изменить автоподключение"
+        echo "автоподключение: $4" ;;
+      rename)
+        name="${*:4}"
+        [ "${#name}" -le 64 ] || die "имя длиннее 64 символов"
+        [[ "$name" =~ [[:cntrl:]] ]] && die "в имени управляющие символы"
+        path=$(dev_path "$mac") || true
+        [ -n "$path" ] || die "устройство не найдено в BlueZ"
+        busctl --system set-property org.bluez "$path" org.bluez.Device1 Alias s "$name" >/dev/null 2>&1 || die "не удалось переименовать"
+        echo "готово" ;;
+      *) die "bt connect|disconnect|forget|trust|rename" ;;
+    esac ;;
+  *)
+    echo "rice-net wifi list|forget|auto, rice-net bt connect|disconnect|forget|trust|rename" >&2
+    exit 2 ;;
+esac

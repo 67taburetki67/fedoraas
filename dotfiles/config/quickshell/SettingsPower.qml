@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell
+import Quickshell.Io
 
 // Страница «Питание»: что делает закрытая крышка, когда гаснет экран, ограничение заряда (если ядро его умеет).
 // Службы (`rice-lid`, hypridle) запускает и перезапускает `rice-settings`, здесь только выбор. Блокировки экрана тут нет:
@@ -23,6 +25,27 @@ Flickable {
     { id: "system", name: "решает система" }
   ]
   readonly property var offChoices: ["0", "3", "5", "10", "15", "30"]
+  // ночной режим: только вручную (команда `nightlight`, gammastep), сам не включается ни по времени, ни при входе
+  property string night: "off"
+  property string nightMsg: ""
+  readonly property string nightBin: Quickshell.env("HOME") + "/.local/bin/nightlight"
+  readonly property var nightChoices: ["4500", "3500", "2700"]
+  function nightRun(args) { nightMsg = ""; nl.command = [nightBin].concat(args); nl.running = false; nl.running = true; }
+  onVisibleChanged: { if (visible && !nlStat.running) nlStat.running = true; }
+  Process {
+    id: nlStat
+    command: [pg.nightBin, "status"]
+    stdout: StdioCollector { onStreamFinished: pg.night = text.trim() }
+  }
+  Process {
+    id: nl
+    stdout: StdioCollector { id: nlOut }
+    stderr: StdioCollector { id: nlErr }
+    onExited: (code) => {
+      pg.nightMsg = (code === 0 ? "" : nlErr.text.trim().split("\n")[0]);
+      nlStat.running = true;
+    }
+  }
 
   Column {
     id: col
@@ -80,6 +103,29 @@ Flickable {
       visible: pg.charge !== ""
       title: "Ограничение заряда: " + pg.charge + "%"
       hint: "Ядро это умеет. Изменить нужны права администратора: sudo sh -c 'echo 80 > /sys/class/power_supply/BAT0/charge_control_end_threshold' (путь у тебя может отличаться, после перезагрузки сбрасывается)."
+    }
+
+    WTxt { text: "ночной режим"; font.pixelSize: 13; color: Theme.dim; topPadding: 12; bottomPadding: 4 }
+    SettingsRow {
+      title: "Тёплый экран"
+      hint: pg.night === "no-gammastep" ? "Нужен пакет gammastep: sudo dnf install gammastep. Включается только вручную, по расписанию и при входе не включается."
+        : (pg.nightMsg !== "" ? pg.nightMsg : "Включается только вручную, по расписанию и при входе не включается; после перезагрузки выключен. Из терминала: nightlight on 3500 | off.")
+    }
+    Flow {
+      x: 16
+      width: parent.width - 16
+      spacing: 6
+      bottomPadding: 8
+      WPill { u: 0.9; label: "выкл"; active: pg.night === "off"; onClicked: pg.nightRun(["off"]) }
+      Repeater {
+        model: pg.nightChoices
+        WPill {
+          u: 0.9
+          label: modelData + " К"
+          active: pg.night === "on " + modelData
+          onClicked: pg.nightRun(["on", modelData])
+        }
+      }
     }
 
     Item { width: 1; height: 8 }

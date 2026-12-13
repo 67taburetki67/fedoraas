@@ -433,10 +433,11 @@ echo "== раскладка в Waybar =="
 check "hyprland/language в modules-right" bash -c 'jq -e ".\"modules-right\" | index(\"hyprland/language\")" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
 check "в стиле есть #language" grep -q '#language' "$D/config/themes/templates/waybar-style.css"
 
-echo "== Bluetooth: список устройств =="
+echo "== Bluetooth: список устройств, поиск, известные устройства =="
 BTS=$(mktemp -d)
 cat > "$BTS/bluetoothctl" <<'BTCTL'
 #!/bin/bash
+echo "$*" >> "${BTLOG:-/dev/null}"
 case "$1" in
   devices)
     if [ "$2" = Paired ]; then
@@ -450,19 +451,50 @@ case "$1" in
     fi ;;
   info)
     case "$2" in
-      AA:AA:AA:AA:AA:01) printf 'Device %s\n\tPaired: yes\n\tIcon: audio-headset\n\tConnected: yes\n' "$2" ;;
-      AA:AA:AA:AA:AA:02) printf 'Device %s\n\tPaired: no\n\tIcon: audio-card\n\tConnected: no\n' "$2" ;;
+      AA:AA:AA:AA:AA:01) printf 'Device %s\n\tPaired: yes\n\tIcon: audio-headset\n\tConnected: yes\n\tTrusted: yes\n\tRSSI: 0xffffffc4 (-60)\n' "$2" ;;
+      AA:AA:AA:AA:AA:02) printf 'Device %s\n\tPaired: no\n\tIcon: audio-card\n\tConnected: no\n\tTrusted: no\n\tRSSI: -70\n' "$2" ;;
       *) printf 'Device %s\n\tPaired: yes\n\tConnected: no\n' "$2" ;;
     esac ;;
 esac
 BTCTL
 chmod +x "$BTS/bluetoothctl"
-PATH="$BTS:$PATH" bash "$D/config/quickshell/scripts/bt.sh" > "$BTS/out.txt" 2>"$BTS/err.txt"
-check "bt.sh: наушники подключены и сопряжены, значок audio-headset" grep -qxF 'AA:AA:AA:AA:AA:01|yes|yes|audio-headset|Мои наушники' "$BTS/out.txt"
-check "bt.sh: колонка рядом показана как не сопряжённая" grep -qxF 'AA:AA:AA:AA:AA:02|no|no|audio-card|Колонка' "$BTS/out.txt"
-check "bt.sh: безымянное устройство рядом (имя = MAC) скрыто" bash -c '! grep -q "5C:5C:5C" "$0"' "$BTS/out.txt"
-check "bt.sh: сопряжённое безымянное остаётся (показываем MAC)" grep -q '^AA:AA:AA:AA:AA:03|no|yes|' "$BTS/out.txt"
+BTLOG="$BTS/calls" PATH="$BTS:$PATH" bash "$D/config/quickshell/scripts/bt.sh" > "$BTS/out.txt" 2>"$BTS/err.txt"
+check "bt.sh: наушники подключены, сопряжены, доверенные, значок audio-headset, сигнал -60 (старый формат RSSI)" grep -qxF 'AA:AA:AA:AA:AA:01|yes|yes|audio-headset|yes|-60|yes|Мои наушники' "$BTS/out.txt"
+check "bt.sh: колонка рядом не сопряжена, сигнал -70 (новый формат RSSI)" grep -qxF 'AA:AA:AA:AA:AA:02|no|no|audio-card|no|-70|yes|Колонка' "$BTS/out.txt"
+check "bt.sh: безымянное устройство рядом больше не теряется: оно в списке с named=no, без лишнего вызова info" bash -c 'grep -qxF "5C:5C:5C:5C:5C:09|no|no||no||no|5C-5C-5C-5C-5C-09" "$0/out.txt" && ! grep -q "info 5C:5C" "$0/calls"' "$BTS"
+check "bt.sh: сопряжённое безымянное остаётся (показываем MAC)" grep -qxF 'AA:AA:AA:AA:AA:03|no|yes||no||no|AA-AA-AA-AA-AA-03' "$BTS/out.txt"
 check "bt.sh: ни одной ошибки в stderr" bash -c '[ ! -s "$0" ]' "$BTS/err.txt"
+# поиск: заглушка читает команды со стандартного ввода, как настоящий bluetoothctl
+mkdir -p "$BTS/scan"
+cat > "$BTS/scan/bluetoothctl" <<'BTCTL'
+#!/bin/bash
+while IFS= read -r line; do
+  echo "$line" >> "$BTLOG"
+  [ "$line" = "scan on" ] || continue
+  case "${BT_MODE:-ok}" in
+    ok) printf '\033[0;94m[bluetooth]\033[0m# Discovery started\r\n[NEW] Device AA:AA:AA:AA:AA:02 Колонка\n' ;;
+    inprogress) echo "Failed to start discovery: org.bluez.Error.InProgress" ;;
+    nocontroller) echo "No default controller available" ;;
+    blocked) echo "Failed to start discovery: org.bluez.Error.Failed (blocked through rfkill)" ;;
+    notready) echo "Failed to start discovery: org.bluez.Error.NotReady" ;;
+    other) echo "Failed to start discovery: org.bluez.Error.Whatever" ;;
+    silent) : ;;
+  esac
+done
+BTCTL
+chmod +x "$BTS/scan/bluetoothctl"
+SC="$D/config/quickshell/scripts/btscan.sh"
+scan() { BT_MODE="$1" BTLOG="$BTS/scan.log" PATH="$BTS/scan:$PATH" bash "$SC" 1 2>&1; }
+check "btscan.sh: поиск идёт: «scan on», пауза, «scan off» (по порядку), итог «поиск закончен», код 0" bash -c ': > "$1/scan.log"; o=$(BT_MODE=ok BTLOG="$1/scan.log" PATH="$1/scan:$PATH" bash "$2" 1); rc=$?; [ $rc -eq 0 ] && [ "$o" = "поиск закончен" ] && [ "$(sed -n 1p "$1/scan.log")" = "scan on" ] && grep -qx "scan off" "$1/scan.log"' "$0" "$BTS" "$SC"
+check "btscan.sh: ошибки больше не теряются: нет адаптера, выключен, rfkill, чужая ошибка, молчание, поиск уже идёт" bash -c 'sc() { BT_MODE="$1" BTLOG="$0/scan.log" PATH="$0/scan:$PATH" bash "$2" 1 2>&1; echo "rc=$?"; }
+  sc nocontroller "$1" | grep -q "нет Bluetooth-адаптера" || exit 1
+  sc notready "$1" | grep -q "Bluetooth выключен" || exit 2
+  sc blocked "$1" | grep -q "заблокирован: rfkill unblock bluetooth" || exit 3
+  sc other "$1" | grep -q "поиск не запустился: Failed to start discovery: org.bluez.Error.Whatever" || exit 4
+  sc silent "$1" | grep -q "ничего не ответил" || exit 5
+  o=$(sc inprogress "$1"); printf "%s\n" "$o" | grep -q "поиск уже идёт" && printf "%s\n" "$o" | grep -q "rc=0" || exit 6
+  sc nocontroller "$1" | grep -q "rc=1"' "$BTS" "$SC"
+check "Quickshell: быстрые настройки ищут через btscan.sh, показывают безымянные по кнопке со счётчиком и сортируют по сигналу" bash -c 'q="$0/dotfiles/config/quickshell/QuickSettings.qml"; grep -q "btscan.sh" "$q" && grep -q "btUnnamedCount" "$q" && grep -q "btShowUnnamed" "$q" && grep -q "rssi" "$q" && ! grep -q "scan on >/dev/null" "$q"' "$ROOT"
 rm -rf "$BTS"
 
 echo "== остров (клик по часам) =="
@@ -1242,6 +1274,88 @@ check "rice: при входе sounds mic auto запускается тольк
 check "Quickshell: страница «Звуки» читает sounds list/mic status/caps, пишет snd_bind.*/snd_vol.*/sounds_hear/sounds_mic; на плитках панели виден бинд" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "\"list\"" "\"mic\", \"status\"" "\"caps\"" "snd_bind\." "snd_vol\." "sounds_hear" "sounds_mic" "KeypadModifier" "nativeScanCode"; do grep -q -- "$w" "$q/SettingsSounds.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "shortBind" "$q/SoundPad.qml" && grep -q "bind: f\[3\]" "$q/SoundPad.qml"' "$ROOT"
+echo "== сеть и Bluetooth (rice-net), ночной режим =="
+RN="$D/local/bin/rice-net"
+NS=$(mktemp -d)
+cat > "$NS/nmcli" <<'STUB'
+#!/bin/bash
+echo "$*" >> "$NLOG"
+[ -n "${NM_FAIL:-}" ] && exit 1
+case "$*" in
+  "-t -e no -f UUID connection show --active") echo "11111111-1111-1111-1111-111111111111" ;;
+  "-t -e no -f UUID,TYPE,AUTOCONNECT,NAME connection show")
+    echo "11111111-1111-1111-1111-111111111111:802-11-wireless:yes:Дом"
+    echo "22222222-2222-2222-2222-222222222222:802-11-wireless:no:Кафе: у метро"
+    echo "33333333-3333-3333-3333-333333333333:802-3-ethernet:yes:Wired" ;;
+  "-g 802-11-wireless.ssid connection show uuid 11111111-1111-1111-1111-111111111111") echo HomeNet ;;
+esac
+exit 0
+STUB
+chmod +x "$NS/nmcli"
+check "rice-net wifi list: сохранённые сети (SSID вместо имени профиля, двоеточие в имени, автоподключение, активная), проводные не попадают" bash -c 'o=$(NLOG="$0/n.log" PATH="$0:$PATH" bash "$1" wifi list)
+  [ "$o" = "$(printf "11111111-1111-1111-1111-111111111111|yes|yes|HomeNet\n22222222-2222-2222-2222-222222222222|no|no|Кафе: у метро")" ] || { printf "%s\n" "$o"; exit 1; }' "$NS" "$RN"
+check "rice-net wifi forget/auto: правильные команды nmcli, кривой uuid и on/off отвергаются, ошибка nmcli не маскируется" bash -c 'u=11111111-1111-1111-1111-111111111111; r() { NLOG="$0/n.log" PATH="$0:$PATH" bash "$1" "${@:2}"; }
+  : > "$0/n.log"; r "$1" wifi forget $u && grep -qx "connection delete uuid $u" "$0/n.log" || exit 1
+  r "$1" wifi auto $u off && grep -qx "connection modify uuid $u connection.autoconnect no" "$0/n.log" || exit 2
+  r "$1" wifi auto $u on && grep -qx "connection modify uuid $u connection.autoconnect yes" "$0/n.log" || exit 3
+  ! r "$1" wifi forget "1; rm -rf /" 2>/dev/null || exit 4
+  ! r "$1" wifi auto $u maybe 2>/dev/null || exit 5
+  ! NM_FAIL=1 r "$1" wifi forget $u 2>/dev/null || exit 6' "$NS" "$RN"
+cat > "$NS/bluetoothctl" <<'STUB'
+#!/bin/bash
+echo "bluetoothctl $*" >> "$NLOG"
+[ -n "${BT_FAIL:-}" ] && exit 1
+exit 0
+STUB
+cat > "$NS/busctl" <<'STUB'
+#!/bin/bash
+echo "busctl $*" >> "$NLOG"
+case "$*" in
+  *"tree org.bluez --list"*) printf '/org\n/org/bluez/hci0\n/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01\n/org/bluez/hci1/dev_11_22_33_44_55_66\n' ;;
+esac
+exit 0
+STUB
+chmod +x "$NS/bluetoothctl" "$NS/busctl"
+check "rice-net bt: connect, disconnect, forget, trust/untrust, power; MAC приводится к верхнему регистру, мусор отвергается" bash -c 'r() { NLOG="$0/n.log" PATH="$0:$PATH" bash "$1" "${@:2}"; }; : > "$0/n.log"
+  r "$1" bt connect aa:bb:cc:dd:ee:01 && grep -qx "bluetoothctl connect AA:BB:CC:DD:EE:01" "$0/n.log" || exit 1
+  r "$1" bt disconnect AA:BB:CC:DD:EE:01 && grep -qx "bluetoothctl disconnect AA:BB:CC:DD:EE:01" "$0/n.log" || exit 2
+  r "$1" bt forget AA:BB:CC:DD:EE:01 && grep -qx "bluetoothctl remove AA:BB:CC:DD:EE:01" "$0/n.log" || exit 3
+  r "$1" bt trust AA:BB:CC:DD:EE:01 on && grep -qx "bluetoothctl trust AA:BB:CC:DD:EE:01" "$0/n.log" || exit 4
+  r "$1" bt trust AA:BB:CC:DD:EE:01 off && grep -qx "bluetoothctl untrust AA:BB:CC:DD:EE:01" "$0/n.log" || exit 5
+  r "$1" bt power off && grep -qx "bluetoothctl power off" "$0/n.log" || exit 6
+  ! r "$1" bt forget "AA:BB; reboot" 2>/dev/null || exit 7
+  ! r "$1" bt trust AA:BB:CC:DD:EE:01 maybe 2>/dev/null || exit 8
+  ! r "$1" bt power sideways 2>/dev/null || exit 9
+  ! BT_FAIL=1 r "$1" bt forget AA:BB:CC:DD:EE:01 2>/dev/null' "$NS" "$RN"
+check "rice-net bt rename: имя уходит в свойство Alias найденного устройства (адаптер любой), пустое имя разрешено, длинное и с управляющими символами нет, чужого устройства нет" bash -c 'r() { NLOG="$0/n.log" PATH="$0:$PATH" bash "$1" "${@:2}"; }; : > "$0/n.log"
+  r "$1" bt rename AA:BB:CC:DD:EE:01 "Мои уши 2" && grep -qxF "busctl --system set-property org.bluez /org/bluez/hci0/dev_AA_BB_CC_DD_EE_01 org.bluez.Device1 Alias s Мои уши 2" "$0/n.log" || { cat "$0/n.log"; exit 1; }
+  r "$1" bt rename 11:22:33:44:55:66 "x" && grep -q "/org/bluez/hci1/dev_11_22_33_44_55_66 org.bluez.Device1 Alias s x" "$0/n.log" || exit 2
+  r "$1" bt rename AA:BB:CC:DD:EE:01 "" && grep -q "Alias s $" "$0/n.log" || exit 3
+  ! r "$1" bt rename AA:BB:CC:DD:EE:01 "$(printf "a%.0s" $(seq 1 65))" 2>/dev/null || exit 4
+  ! r "$1" bt rename AA:BB:CC:DD:EE:01 "$(printf "a\tb")" 2>/dev/null || exit 5
+  ! r "$1" bt rename 99:99:99:99:99:99 "x" 2>/dev/null' "$NS" "$RN"
+rm -rf "$NS"
+NL="$D/local/bin/nightlight"
+check "nightlight: on запускает gammastep -O К (по умолчанию 3500), status показывает температуру, новый on заменяет старый, off гасит процесс" bash -c 'h="$0/nl"; rm -rf "$h"; mkdir -p "$h/run"; printf "#!/bin/bash\nsleep 60\n" > "$h/fakegammastep"; chmod +x "$h/fakegammastep"
+  n() { XDG_RUNTIME_DIR="$h/run" RICE_GAMMASTEP="$h/fakegammastep" bash "$1" "${@:2}"; }
+  [ "$(n "$1" status)" = off ] || exit 1
+  n "$1" on >/dev/null || exit 2; [ "$(n "$1" status)" = "on 3500" ] || exit 3; pgrep -f "[f]akegammastep -O 3500" >/dev/null || exit 4
+  n "$1" on 2700 >/dev/null || exit 5; [ "$(n "$1" status)" = "on 2700" ] || exit 6; sleep 0.3; ! pgrep -f "[f]akegammastep -O 3500" >/dev/null || exit 7
+  n "$1" toggle >/dev/null; [ "$(n "$1" status)" = off ] || exit 8; sleep 0.3; ! pgrep -f "[f]akegammastep -O" >/dev/null || exit 9
+  n "$1" toggle >/dev/null; [ "$(n "$1" status)" = "on 3500" ] || exit 10
+  n "$1" off >/dev/null; [ "$(n "$1" status)" = off ]; rc=$?; pkill -f "$h/[f]akegammastep" 2>/dev/null; exit $rc' "$RSH" "$NL"
+check "nightlight: температуру вне 1000–6500 и не число отвергает, без gammastep честно говорит об этом" bash -c 'h="$0/nl2"; rm -rf "$h"; mkdir -p "$h/run"; printf "#!/bin/bash\nsleep 60\n" > "$h/fakegammastep"; chmod +x "$h/fakegammastep"
+  n() { XDG_RUNTIME_DIR="$h/run" RICE_GAMMASTEP="${GS:-$h/fakegammastep}" bash "$1" "${@:2}"; }
+  for bad in 999 6501 abc -5 "35 00"; do ! n "$1" on "$bad" 2>/dev/null || { pkill -f "$h/[f]akegammastep"; exit 1; }; done
+  [ "$(GS=$h/нет n "$1" status)" = no-gammastep ] || exit 2
+  GS=$h/нет n "$1" on 2>&1 | grep -q "sudo dnf install gammastep" || exit 3
+  ! pgrep -f "$h/[f]akegammastep" >/dev/null' "$RSH" "$NL"
+check "Quickshell: страницы «Wi-Fi» и «Bluetooth» в окне настроек работают через rice-net и bt.sh, «Питание» управляет nightlight; в rice-check и README это есть" bash -c 'q="$0/dotfiles/config/quickshell"
+  grep -q "rice-net" "$q/SettingsWifi.qml" && grep -q "\"wifi\", \"list\"" "$q/SettingsWifi.qml" || exit 1
+  grep -q "rice-net" "$q/SettingsBluetooth.qml" && grep -q "bt.sh" "$q/SettingsBluetooth.qml" && grep -q "\"rename\"" "$q/SettingsBluetooth.qml" || exit 2
+  grep -q "nightlight" "$q/SettingsPower.qml" || exit 3
+  grep -q "SettingsWifi" "$q/Settings.qml" && grep -q "SettingsBluetooth" "$q/Settings.qml" && grep -q "SettingsWifi 1.0" "$q/qmldir" && grep -q "SettingsBluetooth 1.0" "$q/qmldir" || exit 4
+  grep -q "rice-net" "$0/README.md" && grep -q "nightlight" "$0/README.md"' "$ROOT"
 # Waybar: набор модулей
 check "rice-settings bar: пока набор не менялся, своего конфига нет, а по умолчанию набор совпадает с базовым" bash -c 'test ! -e "$0/home/.config/fedoraas/waybar.jsonc" && r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar list | grep -q "^left: ws$" && r "$1" bar list | grep -q "^center: clock$"' "$RSH" "$RS"
 check "rice-settings bar: добавление модуля попадает в свой конфиг Waybar в нужную часть, определение модуля берётся из базового" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar add pulseaudio right 2 && f="$0/home/.config/fedoraas/waybar.jsonc" && grep "\"modules-right\"" "$f" | grep -q "\"custom/game\", \"pulseaudio\", \"hyprland/language\"" && grep -q "\"pulseaudio\":" "$f" && grep "\"modules-left\"" "$f" | grep -q "custom/ws10"' "$RSH" "$RS"

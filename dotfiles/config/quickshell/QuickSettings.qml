@@ -35,6 +35,9 @@ Scope {
   property var nets: []
   property var btList: []
   property bool btScan: false
+  property bool btShowUnnamed: false   // устройства без имени (BlueZ пишет вместо имени MAC) по умолчанию скрыты
+  readonly property int btUnnamedCount: btList.filter(d => !d.named).length
+  readonly property var btShown: btShowUnnamed ? btList : btList.filter(d => d.named)
   property var sinks: []
   property string defSink: ""
   property int volTarget: 0
@@ -261,10 +264,11 @@ Scope {
         const arr = [];
         text.split("\n").forEach(l => {
           const p = l.split("|");
-          if (p.length >= 5 && p[0]) arr.push({ mac: p[0], connected: p[1] === "yes", paired: p[2] === "yes", icon: p[3], name: p.slice(4).join("|") });
+          // mac|connected|paired|icon|trusted|rssi|named|name (имя последним: в нём может быть «|»)
+          if (p.length >= 8 && p[0]) arr.push({ mac: p[0], connected: p[1] === "yes", paired: p[2] === "yes", icon: p[3], trusted: p[4] === "yes", rssi: p[5] === "" ? null : parseInt(p[5]), named: p[6] === "yes", name: p.slice(7).join("|") });
         });
-        // сначала подключённые, потом уже сопряжённые, потом найденные рядом; внутри группы по имени
-        arr.sort((a, b) => (b.connected - a.connected) || (b.paired - a.paired) || a.name.localeCompare(b.name));
+        // сначала подключённые, потом сопряжённые, потом найденные рядом: ближние (сильнее сигнал) выше; внутри группы по имени
+        arr.sort((a, b) => (b.connected - a.connected) || (b.paired - a.paired) || ((b.rssi === null ? -999 : b.rssi) - (a.rssi === null ? -999 : a.rssi)) || a.name.localeCompare(b.name));
         qk.btList = arr;
       }
     }
@@ -662,22 +666,35 @@ Scope {
               onClicked: {
                 if (qk.btScan || !qk.btOn) return;
                 qk.btScan = true;
-                qk.run(["sh", "-c", "bluetoothctl --timeout 15 scan on >/dev/null 2>&1; echo 'поиск закончен'"], "ищу устройства… переведи наушники в режим сопряжения");
+                qk.run(["bash", qk.scripts + "/btscan.sh", "12"], "ищу устройства 12 секунд… переведи наушники в режим сопряжения");
               }
             }
+            Pill {
+              visible: qk.btOn && qk.btUnnamedCount > 0
+              label: (qk.btShowUnnamed ? "скрыть безымянные" : "безымянные: " + qk.btUnnamedCount)
+              active: qk.btShowUnnamed
+              onClicked: qk.btShowUnnamed = !qk.btShowUnnamed
+            }
           }
-          Txt { text: !qk.btOn ? "Bluetooth выключен" : (qk.btList.length === 0 ? "устройств нет, нажми «поиск»" : "устройства (безымянные скрыты)"); color: Theme.dim; font.pixelSize: 12 }
+          Txt {
+            text: !qk.btOn ? "Bluetooth выключен"
+              : (qk.btShown.length === 0
+                 ? (qk.btScan ? "ищу…" : (qk.btUnnamedCount > 0 ? "устройств с именем нет, без имени рядом: " + qk.btUnnamedCount + " (кнопка выше)" : "устройств нет, нажми «поиск»"))
+                 : (qk.btScan ? "ищу… найдено: " + qk.btShown.length : "устройства" + (qk.btUnnamedCount > 0 && !qk.btShowUnnamed ? " (без имени скрыто: " + qk.btUnnamedCount + ")" : "")))
+            color: Theme.dim
+            font.pixelSize: 12
+          }
           ListView {
             id: btList
             width: parent.width
             height: Math.min(280, contentHeight)
             clip: true
             spacing: 6
-            model: qk.btList
+            model: qk.btShown
             delegate: Entry {
               width: btList.width
               title: modelData.name
-              rtext: modelData.connected ? "подключено" : (modelData.paired ? "подключить" : "сопрячь")
+              rtext: modelData.connected ? "подключено" : ((modelData.paired ? "подключить" : "сопрячь") + (modelData.rssi !== null && !modelData.paired ? "  " + modelData.rssi + " дБм" : ""))
               active: modelData.connected
               onClicked: {
                 if (modelData.connected) qk.run(["bluetoothctl", "disconnect", modelData.mac], "отключаю…");

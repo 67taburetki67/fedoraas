@@ -7,6 +7,14 @@ echo "btdev=$(timeout 3 bluetoothctl devices Connected 2>/dev/null | head -1 | c
 v=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null)
 echo "vol=$(echo "$v" | awk '{printf "%.0f", $2*100}')"
 echo "$v" | grep -q MUTED && echo "muted=yes" || echo "muted=no"
+m=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null)
+if [ -n "$m" ]; then
+  echo "hasmic=yes"
+  echo "mic=$(echo "$m" | awk '{printf "%.0f", $2*100}')"
+  echo "$m" | grep -q MUTED && echo "micmuted=yes" || echo "micmuted=no"
+else
+  echo "hasmic=no"
+fi
 echo "bri=$(brightnessctl -m 2>/dev/null | head -1 | cut -d, -f4 | tr -d '%')"
 echo "profile=$(bash "$(dirname "$0")/power.sh" get 2>/dev/null || echo none)"
 if rfkill list all 2>/dev/null | grep -q 'Soft blocked' && ! rfkill list all 2>/dev/null | grep -q 'Soft blocked: no'; then
@@ -14,7 +22,13 @@ if rfkill list all 2>/dev/null | grep -q 'Soft blocked' && ! rfkill list all 2>/
 else
   echo "airplane=no"
 fi
-pgrep -x hyprsunset >/dev/null && echo "night=on" || echo "night=off"
+# ночной режим (nightlight, gammastep): off | on К | no-gammastep
+n=$("$HOME/.local/bin/nightlight" status 2>/dev/null)
+case "$n" in
+  on\ *) echo "night=on"; echo "nighttemp=${n#on }" ;;
+  no-gammastep) echo "night=missing" ;;
+  *) echo "night=off" ;;
+esac
 line=$(nmcli -t -e no -f IN-USE,SIGNAL,RATE dev wifi list 2>/dev/null | awk -F: '$1=="*"{print $2"|"$3; exit}')
 echo "wsig=${line%%|*}"
 echo "wrate=${line#*|}"

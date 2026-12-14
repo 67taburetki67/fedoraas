@@ -1633,6 +1633,51 @@ check "Quickshell: страница «Здоровье» зовёт rice-health 
   grep -q "двенадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
 rm -rf "${HT:?}"
 
+echo "== быстрые настройки (SUPER+N): звук, Bluetooth, ночной режим =="
+QSD2="$D/config/quickshell"
+QT=$(mktemp -d)
+mkdir -p "$QT/bin" "$QT/home/.local/bin"
+printf '#!/bin/sh\ncase "$*" in "get-volume @DEFAULT_AUDIO_SINK@") echo "Volume: 0.43";; "get-volume @DEFAULT_AUDIO_SOURCE@") cat "%s/src" 2>/dev/null;; esac\n' "$QT" > "$QT/bin/wpctl"
+printf '#!/bin/sh\ncat "%s/night" 2>/dev/null\n' "$QT" > "$QT/home/.local/bin/nightlight"
+cat > "$QT/bin/pactl" <<'STUB'
+#!/bin/bash
+case "$*" in
+  "--format=json list sinks") echo '[{"name":"out1","description":"Динамики"}]' ;;
+  "get-default-sink") echo out1 ;;
+  "--format=json list sources") echo '[{"name":"in1","description":"Микрофон"},{"name":"out1.monitor"}]' ;;
+  "get-default-source") echo in1 ;;
+  "list sink-inputs")
+    for i in 1 2 3 4 5 6; do printf 'Sink Input #%d\n\tCorked: no\n\tMute: no\n\tVolume: front-left: 65536 / 100%% / 0.00 dB\n\tProperties:\n\t\tapplication.name = "App%d"\n' "$i" "$i"; done ;;
+esac
+STUB
+chmod +x "$QT/bin/wpctl" "$QT/bin/pactl" "$QT/home/.local/bin/nightlight"
+check "status.sh: ночной режим берётся у nightlight (включён с температурой, выключен, нет gammastep), hyprsunset больше не нужен" bash -c '
+  S="$1"; st() { HOME="$0/home" PATH="$0/bin:$PATH" bash "$S"; }
+  echo "on 3500" > "$0/night"; o=$(st); grep -qx "night=on" <<<"$o" && grep -qx "nighttemp=3500" <<<"$o" || exit 1
+  echo off > "$0/night"; o=$(st); grep -qx "night=off" <<<"$o" && ! grep -q "^nighttemp" <<<"$o" || exit 2
+  echo no-gammastep > "$0/night"; st | grep -qx "night=missing" || exit 3
+  ! grep -q hyprsunset "$1"' "$QT" "$QSD2/scripts/status.sh"
+check "status.sh: микрофон: громкость и выключен ли, а без микрофона hasmic=no" bash -c '
+  S="$1"; st() { HOME="$0/home" PATH="$0/bin:$PATH" bash "$S"; }
+  echo "Volume: 0.80 [MUTED]" > "$0/src"; o=$(st); grep -qx "hasmic=yes" <<<"$o" && grep -qx "mic=80" <<<"$o" && grep -qx "micmuted=yes" <<<"$o" || exit 1
+  echo "Volume: 0.35" > "$0/src"; o=$(st); grep -qx "mic=35" <<<"$o" && grep -qx "micmuted=no" <<<"$o" || exit 2
+  : > "$0/src"; st | grep -qx "hasmic=no"' "$QT" "$QSD2/scripts/status.sh"
+check "audio.sh: выводит устройства вывода и ввода и выбранные по умолчанию, разделы по порядку" bash -c '
+  o=$(PATH="$0/bin:$PATH" bash "$1")
+  [ "$(grep -n "^##" <<<"$o" | cut -d: -f2 | tr "\n" " ")" = "##default ##sources ##defsource " ] || exit 1
+  grep -q "Динамики" <<<"$o" && grep -q "Микрофон" <<<"$o" && grep -qx "out1" <<<"$o" && grep -qx "in1" <<<"$o"' "$QT" "$QSD2/scripts/audio.sh"
+check "mixer.sh list: все приложения со звуком, а не первые четыре как в state" bash -c '
+  o=$(HOME="$0/home" XDG_RUNTIME_DIR="$0/home" PATH="$0/bin:$PATH" bash "$1" list)
+  [ "$(grep -c . <<<"$o")" = 6 ] && grep -qxF $'"'"'6\037App6\037100\0370\0370'"'"' <<<"$o"' "$QT" "$QSD2/scripts/mixer.sh"
+if command -v node >/dev/null 2>&1; then
+  check "быстрые настройки: итог поиска Bluetooth словами, строка состояния, разбор audio.sh и списка приложений (node)" node "$ROOT/tests/quicksettings/logic.js"
+else echo " [skip] node не установлен"; fi
+check "Quickshell: быстрые настройки: ночной режим через nightlight, поиск BT отдельным процессом с итогом, вкладки звука, колесо на плитке и ползунке" bash -c 'f="$0/QuickSettings.qml"
+  ! grep -q hyprsunset "$f" || { echo "остался hyprsunset"; exit 1; }
+  for w in ".local/bin/nightlight" "btScanProc" "startBtScan" "scanSummary" "btStatus" "audioTab" "mixer.sh\", \"vol\"" "set-default-source" "WheelHandler" "signal scrolled" "stepVol" "model: \[4500, 3500, 2700\]"; do grep -q -- "$w" "$f" || { echo "нет $w"; exit 2; }; done
+  ! grep -q "btscan.sh\", \"12\"\], \"ищу" "$f" || exit 3' "$QSD2"
+rm -rf "${QT:?}"
+
 echo
 if [ "$FAIL" -eq 0 ]; then echo "все проверки пройдены"; else echo "провалено проверок: $FAIL"; fi
 exit "$FAIL"

@@ -102,6 +102,7 @@ check "в OSD нет функции с именем подкоманды ipc (sh
 check "osd.sh есть и синтаксис верный" bash -n "$D/config/quickshell/scripts/osd.sh"
 
 echo "== плашка громкости и яркости =="
+check "Qt-тесты копируют все нужные им компоненты (ловит «X is not a type» без PySide6)" python3 "$ROOT/tests/qt_deps.py"
 if python3 -c 'import PySide6.QtQuick, PySide6.QtTest' >/dev/null 2>&1; then
   check "мышь: клик, перетаскивание, колёсико, значок, наведение" python3 "$ROOT/tests/osd/test.py"
   check "виджет приложений: размер плиток, клики, поиск, своя команда" python3 "$ROOT/tests/apps/test.py"

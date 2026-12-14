@@ -10,7 +10,7 @@ from PySide6.QtTest import QTest
 here = os.path.dirname(os.path.abspath(__file__))
 tmp = tempfile.mkdtemp()
 shutil.copy(os.path.join(here, "main.qml"), tmp)
-shutil.copy(os.path.join(here, "..", "..", "dotfiles", "config", "quickshell", "IslandCard.qml"), tmp)
+for f in ("IslandBlocks.qml", "IslandCard.qml"): shutil.copy(os.path.join(here, "..", "..", "dotfiles", "config", "quickshell", f), tmp)
 app = QGuiApplication(sys.argv)
 v = QQuickView(); v.setSource(QUrl.fromLocalFile(os.path.join(tmp, "main.qml")))
 assert v.status() == QQuickView.Ready, v.errors()

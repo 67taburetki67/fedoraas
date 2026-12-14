@@ -12,7 +12,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 qs = os.path.join(here, "..", "..", "dotfiles", "config", "quickshell")
 tmp = tempfile.mkdtemp()
 shutil.copy(os.path.join(here, "main.qml"), tmp)
-for f in ("IslandText.qml", "IslandFrame.qml", "IslandGraph.qml", "IslandCpu.qml", "IslandRam.qml"):
+for f in ("IslandBlocks.qml", "IslandText.qml", "IslandFrame.qml", "IslandGraph.qml", "IslandCpu.qml", "IslandRam.qml"):
     shutil.copy(os.path.join(qs, f), tmp)
 
 msgs = []

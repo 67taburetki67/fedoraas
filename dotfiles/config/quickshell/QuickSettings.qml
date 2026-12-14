@@ -31,7 +31,22 @@ Scope {
   property real txSpeed: 0
   property real lastT: 0
   property bool nightOn: false
+  property bool nightMissing: false      // нет gammastep: ночной режим не включить
   property int nightTemp: 3500
+  property int mic: 0
+  property bool micMuted: false
+  property bool hasMic: false
+  property string audioTab: "out"        // страница «Звук»: out | mic | apps
+  property var sources: []
+  property string defSource: ""
+  property var apps: []
+  property string btNote: ""             // итог последнего поиска Bluetooth: остаётся на экране, пока не начнут новый
+  property string btScanErr: ""
+  property bool btAfterScan: false
+  property bool btAgain: false
+  property int micTarget: 0
+  property int micSent: -1
+  property var appPend: null
   property var nets: []
   property var btList: []
   property bool btScan: false
@@ -55,10 +70,12 @@ Scope {
     if (b >= 1024) return Math.round(b / 1024) + " KB/s";
     return Math.round(b) + " B/s";
   }
+  // ночной режим: команда nightlight (gammastep), та же, что на странице «Питание» в настройках; сам не включается
   function setNight(on, temp) {
     nightTemp = temp;
-    if (on) run(["sh", "-c", "command -v hyprsunset >/dev/null || { echo 'hyprsunset не установлен'; exit 1; }; pkill -x hyprsunset; sleep 0.2; setsid -f hyprsunset -t " + temp], "ночной режим " + temp + "K");
-    else run(["sh", "-c", "pkill -x hyprsunset"]);
+    const nl = Quickshell.env("HOME") + "/.local/bin/nightlight";
+    if (on) run([nl, "on", String(temp)], "ночной режим " + temp + "K");
+    else run([nl, "off"]);
   }
   readonly property string ff: "JetBrains Mono"
   readonly property string scripts: Quickshell.env("HOME") + "/.config/quickshell/scripts"
@@ -66,16 +83,23 @@ Scope {
   readonly property var profileNames: ({ "power-saver": "экономия", "balanced": "баланс", "performance": "мощность", "none": "нет данных" })
 
   onShownChanged: {
-    if (!shown) { page = "main"; askSsid = ""; confirm = ""; msg = ""; pwIn.text = ""; }
+    if (!shown) { page = "main"; audioTab = "out"; askSsid = ""; confirm = ""; msg = ""; btNote = ""; pwIn.text = ""; }
   }
   onMsgChanged: { if (msg !== "") msgTimer.restart() }
 
   function refresh() { if (!statProc.running) statProc.running = true }
   function loadWifi() { if (!wifiProc.running) wifiProc.running = true }
-  function loadBt() { if (!btProc.running) btProc.running = true }
-  function loadAudio() { if (!audioProc.running) audioProc.running = true }
+  // если список уже читается, прочесть ещё раз сразу после него (иначе итог поиска мог бы опираться на устаревший список)
+  function loadBt() { if (btProc.running) btAgain = true; else btProc.running = true }
+  function loadAudio() {
+    if (!audioProc.running) audioProc.running = true;
+    loadApps();
+  }
+  function loadApps() { if (!appsProc.running) appsProc.running = true }
   function openPage(p) {
     page = p; askSsid = ""; msg = "";
+    if (p === "bt") btNote = "";
+    if (p === "audio") audioTab = "out";
     if (p === "wifi") loadWifi();
     else if (p === "bt") loadBt();
     else if (p === "audio") loadAudio();
@@ -100,6 +124,48 @@ Scope {
     volSent = volTarget;
     volAct.command = ["wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", volSent + "%"];
     volAct.running = true;
+  }
+  // колесо мыши на плитке или ползунке: шаг 5 %
+  function stepVol(dir) {
+    const cur = volAct.running ? volTarget : vol;
+    setVol(Math.max(0, Math.min(100, cur + dir * 5)) / 100);
+  }
+  function setMic(v) { micTarget = Math.round(v * 100); if (!micAct.running) applyMic(); }
+  function applyMic() {
+    micSent = micTarget;
+    micAct.command = ["wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SOURCE@", micSent + "%"];
+    micAct.running = true;
+  }
+  // громкость отдельного приложения: команды идут по одной, берётся последнее положение ползунка
+  function setAppVol(id, v) { appPend = { id: id, pct: Math.round(v * 100) }; if (!appAct.running) applyApp(); }
+  function applyApp() {
+    const a = appPend; appPend = null;
+    if (!a) return;
+    appAct.command = ["bash", scripts + "/mixer.sh", "vol", String(a.id), String(a.pct)];
+    appAct.running = true;
+  }
+  function startBtScan() {
+    if (btScan || !btOn) return;
+    btScan = true; btNote = ""; btScanErr = "";
+    msg = "ищу устройства 12 секунд… переведи наушники в режим сопряжения";
+    btScanProc.running = true;
+  }
+  // итог поиска словами: нашёл или не нашёл, и что делать
+  function scanSummary() {
+    if (btScanErr !== "") return "поиск не удался: " + btScanErr;
+    const near = btList.filter(d => !d.paired);
+    const named = near.filter(d => d.named).length;
+    const un = near.length - named;
+    if (near.length === 0) return "поиск закончен: новых устройств рядом не нашёл. Проверь, что устройство включено и в режиме сопряжения (у наушников обычно держат кнопку питания), и нажми «поиск» ещё раз";
+    if (named === 0) return "поиск закончен: нашёл только устройства без имени (" + un + "), они под кнопкой «безымянные»";
+    return "поиск закончен: найдено новых устройств: " + named + (un > 0 ? " (ещё без имени: " + un + ")" : "");
+  }
+  function btStatus() {
+    if (!btOn) return "Bluetooth выключен";
+    if (btScan) return btShown.length === 0 ? "ищу…" : "ищу… найдено: " + btShown.length;
+    if (btNote !== "") return btNote;
+    if (btShown.length === 0) return btUnnamedCount > 0 ? "устройств с именем нет, без имени рядом: " + btUnnamedCount + " (кнопка выше)" : "устройств нет, нажми «поиск»";
+    return "устройства" + (btUnnamedCount > 0 && !btShowUnnamed ? " (без имени скрыто: " + btUnnamedCount + ")" : "");
   }
   function setBri(v) { briTarget = Math.max(1, Math.round(v * 100)); if (!briAct.running) applyBri(); }
   function applyBri() {
@@ -166,7 +232,6 @@ Scope {
       if (qk.actTimedOut) m = "команда не ответила за 45 секунд";
       else if (code !== 0) m = "ошибка (код " + code + ")" + (m !== "" ? ": " + m : "");
       qk.msg = m;
-      qk.btScan = false;
       qk.refresh();
       if (qk.page === "wifi") qk.loadWifi();
       if (qk.page === "bt") qk.loadBt();
@@ -177,6 +242,45 @@ Scope {
   Process {
     id: volAct
     onExited: { if (qk.volTarget !== qk.volSent) qk.applyVol(); else qk.refresh(); }
+  }
+  Process {
+    id: micAct
+    onExited: { if (qk.micTarget !== qk.micSent) qk.applyMic(); else qk.refresh(); }
+  }
+  Process {
+    id: appAct
+    onExited: { if (qk.appPend) qk.applyApp(); else appReload.restart(); }
+  }
+  // список приложений перечитывается не сразу, чтобы не сбить ползунок посреди движения
+  Timer { id: appReload; interval: 700; onTriggered: qk.loadApps() }
+  Timer { id: btRetry; interval: 150; onTriggered: qk.loadBt() }
+  Process {
+    id: btScanProc
+    command: ["bash", qk.scripts + "/btscan.sh", "12"]
+    stdout: StdioCollector { id: bsOut }
+    stderr: StdioCollector { id: bsErr }
+    onExited: (code) => {
+      const m = (bsOut.text + "\n" + bsErr.text).trim().split("\n")[0];
+      qk.btScan = false;
+      qk.btScanErr = code === 0 ? "" : (m || "bluetoothctl не ответил");
+      qk.msg = "";
+      qk.btAfterScan = true;
+      qk.loadBt();
+    }
+  }
+  Process {
+    id: appsProc
+    command: ["bash", qk.scripts + "/mixer.sh", "list"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const out = [];
+        text.split("\n").forEach(l => {
+          const p = l.split("\u001f");
+          if (p.length >= 5 && p[0]) out.push({ id: p[0], name: p[1], vol: parseInt(p[2]) || 0, mute: p[3] === "1", chat: p[4] === "1" });
+        });
+        qk.apps = out;
+      }
+    }
   }
   Process {
     id: briAct
@@ -218,6 +322,11 @@ Scope {
         }
         if (!isNaN(rx)) { qk.rxb = rx; qk.txb = isNaN(tx) ? 0 : tx; qk.lastT = now; }
         qk.nightOn = m.night === "on";
+        qk.nightMissing = m.night === "missing";
+        if (m.nighttemp) qk.nightTemp = parseInt(m.nighttemp) || qk.nightTemp;
+        qk.hasMic = m.hasmic === "yes";
+        qk.mic = parseInt(m.mic) || 0;
+        qk.micMuted = m.micmuted === "yes";
       }
     }
   }
@@ -270,6 +379,8 @@ Scope {
         // сначала подключённые, потом сопряжённые, потом найденные рядом: ближние (сильнее сигнал) выше; внутри группы по имени
         arr.sort((a, b) => (b.connected - a.connected) || (b.paired - a.paired) || ((b.rssi === null ? -999 : b.rssi) - (a.rssi === null ? -999 : a.rssi)) || a.name.localeCompare(b.name));
         qk.btList = arr;
+        if (qk.btAgain) { qk.btAgain = false; btRetry.restart(); return; }
+        if (qk.btAfterScan) { qk.btAfterScan = false; qk.btNote = qk.scanSummary(); }
       }
     }
   }
@@ -278,12 +389,21 @@ Scope {
     command: ["bash", qk.scripts + "/audio.sh"]
     stdout: StdioCollector {
       onStreamFinished: {
-        const i = text.indexOf("##default");
-        try {
-          const j = JSON.parse(i >= 0 ? text.slice(0, i) : text);
-          qk.sinks = j.map(s => ({ name: s.name, desc: s.description || s.name }));
-        } catch (e) { qk.sinks = []; }
-        qk.defSink = i >= 0 ? text.slice(i + 9).trim() : "";
+        // вывод: JSON устройств, ##default, имя; ##sources, JSON устройств ввода, ##defsource, имя
+        const parts = {};
+        let cur = "sinks";
+        let buf = [];
+        text.split("\n").forEach(l => {
+          if (l.indexOf("##") === 0) { parts[cur] = buf.join("\n"); cur = l.slice(2); buf = []; }
+          else buf.push(l);
+        });
+        parts[cur] = buf.join("\n");
+        const list = (t) => { try { return JSON.parse(t); } catch (e) { return []; } };
+        qk.sinks = list(parts.sinks).map(s => ({ name: s.name, desc: s.description || s.name }));
+        qk.defSink = (parts["default"] || "").trim();
+        // мониторы выходов (звук, который играет сейчас) — не микрофоны
+        qk.sources = list(parts.sources).filter(s => String(s.name).indexOf(".monitor") < 0).map(s => ({ name: s.name, desc: s.description || s.name }));
+        qk.defSource = (parts.defsource || "").trim();
       }
     }
   }
@@ -322,6 +442,7 @@ Scope {
     property bool arrow: false
     signal toggled()
     signal opened()
+    signal scrolled(int dir)
     width: 177
     height: 64
     radius: 16
@@ -334,6 +455,7 @@ Scope {
       anchors.bottom: parent.bottom
       width: t.arrow ? parent.width - 40 : parent.width
       onClicked: t.toggled()
+      onWheel: (w) => t.scrolled(w.angleDelta.y > 0 ? 1 : -1)
     }
     Column {
       anchors.left: parent.left
@@ -421,6 +543,10 @@ Scope {
       color: Theme.bright
     }
     Timer { id: thr; interval: 120; onTriggered: s.moved(s.value) }
+    WheelHandler {
+      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+      onWheel: (e) => { s.value = Math.max(0, Math.min(1, s.value + (e.angleDelta.y > 0 ? 0.05 : -0.05))); thr.restart(); }
+    }
     MouseArea {
       id: sma
       anchors.fill: parent
@@ -510,6 +636,7 @@ Scope {
               active: !qk.muted
               arrow: true
               onToggled: qk.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+              onScrolled: (dir) => qk.stepVol(dir)
               onOpened: qk.openPage("audio")
             }
             Tile {
@@ -522,7 +649,7 @@ Scope {
             }
             Tile {
               title: "Ночной режим"
-              sub: qk.nightOn ? qk.nightTemp + "K" : "выключен"
+              sub: qk.nightMissing ? "нет gammastep" : (qk.nightOn ? qk.nightTemp + "K" : "выключен")
               active: qk.nightOn
               arrow: true
               onToggled: qk.setNight(!qk.nightOn, qk.nightTemp)
@@ -552,7 +679,8 @@ Scope {
             width: parent.width
             spacing: 10
             Txt { text: "звук"; width: 64; height: 28; verticalAlignment: Text.AlignVCenter; color: Theme.dim; font.pixelSize: 13 }
-            Sld { width: parent.width - 74; source: qk.vol / 100; onMoved: v => qk.setVol(v) }
+            Sld { width: parent.width - 120; source: qk.vol / 100; onMoved: v => qk.setVol(v) }
+            Txt { text: qk.muted ? "mute" : qk.vol + "%"; width: 36; height: 28; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter; color: qk.muted ? Theme.dim : Theme.fg; font.pixelSize: 12 }
           }
           Row {
             visible: qk.bri >= 0
@@ -663,11 +791,7 @@ Scope {
             Pill {
               label: qk.btScan ? "ищу…" : "поиск"
               active: qk.btScan
-              onClicked: {
-                if (qk.btScan || !qk.btOn) return;
-                qk.btScan = true;
-                qk.run(["bash", qk.scripts + "/btscan.sh", "12"], "ищу устройства 12 секунд… переведи наушники в режим сопряжения");
-              }
+              onClicked: qk.startBtScan()
             }
             Pill {
               visible: qk.btOn && qk.btUnnamedCount > 0
@@ -677,11 +801,10 @@ Scope {
             }
           }
           Txt {
-            text: !qk.btOn ? "Bluetooth выключен"
-              : (qk.btShown.length === 0
-                 ? (qk.btScan ? "ищу…" : (qk.btUnnamedCount > 0 ? "устройств с именем нет, без имени рядом: " + qk.btUnnamedCount + " (кнопка выше)" : "устройств нет, нажми «поиск»"))
-                 : (qk.btScan ? "ищу… найдено: " + qk.btShown.length : "устройства" + (qk.btUnnamedCount > 0 && !qk.btShowUnnamed ? " (без имени скрыто: " + qk.btUnnamedCount + ")" : "")))
-            color: Theme.dim
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: qk.btStatus()
+            color: qk.btNote !== "" && !qk.btScan ? Theme.fg : Theme.dim
             font.pixelSize: 12
           }
           ListView {
@@ -714,32 +837,115 @@ Scope {
           width: parent.width - 36
           spacing: 10
 
-          Row {
+          Flow {
+            width: parent.width
             spacing: 8
             Pill { label: "‹ назад"; onClicked: qk.page = "main" }
-            Pill { label: qk.muted ? "включить звук" : "выключить звук"; active: !qk.muted; onClicked: qk.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]) }
+            Pill { label: "вывод"; active: qk.audioTab === "out"; onClicked: qk.audioTab = "out" }
+            Pill { label: "микрофон"; active: qk.audioTab === "mic"; onClicked: qk.audioTab = "mic" }
+            Pill { label: "приложения"; active: qk.audioTab === "apps"; onClicked: qk.audioTab = "apps" }
           }
-          Txt { text: qk.sinks.length === 0 ? "устройств вывода нет" : "устройство вывода"; color: Theme.dim; font.pixelSize: 12 }
-          ListView {
-            id: sinkList
-            width: parent.width
-            height: Math.min(220, contentHeight)
-            clip: true
-            spacing: 6
-            model: qk.sinks
-            delegate: Entry {
-              width: sinkList.width
-              title: modelData.desc
-              rtext: modelData.name === qk.defSink ? "выбрано" : ""
-              active: modelData.name === qk.defSink
-              onClicked: qk.run(["pactl", "set-default-sink", modelData.name])
-            }
-          }
-          Row {
+
+          // --- вывод: куда играет звук и общая громкость ---
+          Column {
+            visible: qk.audioTab === "out"
             width: parent.width
             spacing: 10
-            Txt { text: "громкость"; width: 86; height: 28; verticalAlignment: Text.AlignVCenter; color: Theme.dim; font.pixelSize: 13 }
-            Sld { width: parent.width - 96; source: qk.vol / 100; onMoved: v => qk.setVol(v) }
+            Pill { label: qk.muted ? "включить звук" : "выключить звук"; active: !qk.muted; onClicked: qk.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]) }
+            Txt { text: qk.sinks.length === 0 ? "устройств вывода нет" : "устройство вывода"; color: Theme.dim; font.pixelSize: 12 }
+            ListView {
+              id: sinkList
+              width: parent.width
+              height: Math.min(220, contentHeight)
+              clip: true
+              spacing: 6
+              model: qk.sinks
+              delegate: Entry {
+                width: sinkList.width
+                title: modelData.desc
+                rtext: modelData.name === qk.defSink ? "выбрано" : ""
+                active: modelData.name === qk.defSink
+                onClicked: qk.run(["pactl", "set-default-sink", modelData.name])
+              }
+            }
+            Row {
+              width: parent.width
+              spacing: 10
+              Txt { text: "громкость"; width: 86; height: 28; verticalAlignment: Text.AlignVCenter; color: Theme.dim; font.pixelSize: 13 }
+              Sld { width: parent.width - 142; source: qk.vol / 100; onMoved: v => qk.setVol(v) }
+              Txt { text: qk.muted ? "mute" : qk.vol + "%"; width: 36; height: 28; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter; color: qk.muted ? Theme.dim : Theme.fg; font.pixelSize: 12 }
+            }
+          }
+
+          // --- микрофон: громкость, выключение, выбор устройства ввода ---
+          Column {
+            visible: qk.audioTab === "mic"
+            width: parent.width
+            spacing: 10
+            Txt { visible: !qk.hasMic; width: parent.width; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 12; text: "микрофона нет (или PipeWire не отвечает)" }
+            Pill { visible: qk.hasMic; label: qk.micMuted ? "включить микрофон" : "выключить микрофон"; active: !qk.micMuted; onClicked: qk.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]) }
+            Row {
+              visible: qk.hasMic
+              width: parent.width
+              spacing: 10
+              Txt { text: "микрофон"; width: 86; height: 28; verticalAlignment: Text.AlignVCenter; color: Theme.dim; font.pixelSize: 13 }
+              Sld { width: parent.width - 142; source: qk.mic / 100; onMoved: v => qk.setMic(v) }
+              Txt { text: qk.micMuted ? "mute" : qk.mic + "%"; width: 36; height: 28; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter; color: qk.micMuted ? Theme.dim : Theme.fg; font.pixelSize: 12 }
+            }
+            Txt { visible: qk.hasMic; text: qk.sources.length === 0 ? "устройств ввода нет" : "устройство ввода"; color: Theme.dim; font.pixelSize: 12 }
+            ListView {
+              id: srcList
+              visible: qk.hasMic
+              width: parent.width
+              height: Math.min(200, contentHeight)
+              clip: true
+              spacing: 6
+              model: qk.sources
+              delegate: Entry {
+                width: srcList.width
+                title: modelData.desc
+                rtext: modelData.name === qk.defSource ? "выбрано" : ""
+                active: modelData.name === qk.defSource
+                onClicked: qk.run(["pactl", "set-default-source", modelData.name])
+              }
+            }
+            Txt {
+              visible: qk.defSource.indexOf("pwsp") >= 0
+              width: parent.width
+              wrapMode: Text.Wrap
+              color: Theme.dim
+              font.pixelSize: 11
+              text: "по умолчанию стоит виртуальный микрофон саундпада: он подмешивает твой голос и звуки. Если выключить микрофон здесь, замолчат и звуки."
+            }
+          }
+
+          // --- приложения: громкость каждого ---
+          Column {
+            visible: qk.audioTab === "apps"
+            width: parent.width
+            spacing: 10
+            Txt { text: qk.apps.length === 0 ? "сейчас ничего не играет" : "громкость приложений"; color: Theme.dim; font.pixelSize: 12 }
+            ListView {
+              id: appList
+              width: parent.width
+              height: Math.min(300, contentHeight)
+              clip: true
+              spacing: 6
+              model: qk.apps
+              delegate: Item {
+                width: appList.width
+                height: 64
+                Txt { x: 0; y: 2; width: parent.width - 84; text: modelData.name + (modelData.chat ? "  (чат)" : ""); elide: Text.ElideRight; font.pixelSize: 13; color: modelData.mute ? Theme.dim : Theme.fg }
+                Pill { anchors.right: parent.right; y: -2; label: modelData.mute ? "вернуть" : "без звука"; active: modelData.mute; onClicked: qk.run(["bash", qk.scripts + "/mixer.sh", "mute", modelData.id]) }
+                Row {
+                  y: 34
+                  width: parent.width
+                  spacing: 10
+                  Sld { width: parent.width - 46; source: modelData.vol / 100; onMoved: v => qk.setAppVol(modelData.id, v) }
+                  Txt { text: modelData.vol + "%"; width: 36; height: 28; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter; font.pixelSize: 12 }
+                }
+              }
+            }
           }
           Txt { visible: qk.msg !== ""; text: qk.msg; width: parent.width; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 11 }
         }
@@ -760,10 +966,11 @@ Scope {
             Pill { label: qk.nightOn ? "выключить" : "включить"; active: qk.nightOn; onClicked: qk.setNight(!qk.nightOn, qk.nightTemp) }
           }
           Txt { text: "температура: " + qk.nightTemp + "K (чем ниже, тем теплее)"; color: Theme.dim; font.pixelSize: 12 }
+          Txt { visible: qk.nightMissing; width: parent.width; wrapMode: Text.Wrap; color: Theme.fg; font.pixelSize: 12; text: "нужен пакет gammastep: sudo dnf install gammastep. Режим включается только вручную и сам не запускается." }
           Row {
             spacing: 8
             Repeater {
-              model: [4500, 3800, 3200, 2600]
+              model: [4500, 3500, 2700]
               Pill { label: modelData + "K"; active: qk.nightOn && qk.nightTemp === modelData; onClicked: qk.setNight(true, modelData) }
             }
           }

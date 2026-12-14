@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # mixer.sh: звук для игр (микрофон, громкость каждого приложения, приглушение). Нужны wpctl и pactl (PipeWire).
 #   mixer.sh state        строки ключ=значение: общая громкость, микрофон, приглушение, список приложений
+#   mixer.sh list         все приложения со звуком: id, имя, громкость, mute, чат (разделитель \037), по строке на приложение
 #   mixer.sh mic          включить/выключить микрофон и показать плашку
 #   mixer.sh vol ID N     громкость приложения (ID из state), 0..100
 #   mixer.sh mute ID      без звука для приложения / вернуть
@@ -56,6 +57,7 @@ case "${1:-state}" in
       printf 'app%d=%s\n' "$i" "$line"
     done < <(apps)
     echo "apps=$((i > 4 ? 4 : i))" ;;
+  list) apps ;;
   mic)
     wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle 2>/dev/null || exit 1
     st=$(mic_state)

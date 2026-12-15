@@ -1188,6 +1188,12 @@ check "sounds play: громкость звука идёт как --volume то�
   printf "sounds_overlap=1\nsnd_vol.airhorn=50\n" > "$c"; : > "$LOG"; p "$1" play airhorn && grep -qx "action play --concurrent --volume 0.50 $s/airhorn.mp3" "$LOG" || { cat "$LOG"; exit 5 ; }
   rm -f "$h/run/"*; : > "$LOG"; PW_CAPS=old p "$1" play airhorn && grep -qx "action play --concurrent $s/airhorn.mp3" "$LOG" && ! grep -q -- "--volume" "$LOG" || { cat "$LOG"; exit 6; }
   [ "$(rm -f "$h/run/"*; PW_CAPS=old p "$1" caps)" = "volume=no monitor=no" ] && [ "$(rm -f "$h/run/"*; p "$1" caps)" = "volume=yes monitor=yes" ]' "$RSH" "$SND" "$SNS"
+check "sounds play: имя звука, совпавшее с файлом в текущей папке, ищется как имя звука; путь вне папки звуков отвергается" bash -c 'STUBS="$2"; h="$0/sn2b"; rm -rf "$h"; mkdir -p "$h/home/Sounds" "$h/home/.config/fedoraas" "$h/st" "$h/run"; s="$h/home/Sounds"; touch "$s/airhorn.mp3" "$h/home/airhorn" "$h/home/out.mp3"
+  export LOG="$h/log" ST="$h/st" XDG_RUNTIME_DIR="$h/run"; cd "$h/home" || exit 9
+  p() { HOME="$h/home" RICE_PWSP_CLI="$STUBS/pwsp-cli" bash "$1" "${@:2}"; }
+  : > "$LOG"; p "$1" play airhorn && grep -qx "action play $s/airhorn.mp3" "$LOG" || { cat "$LOG"; exit 1; }
+  : > "$LOG"; ! p "$1" play "$h/home/out.mp3" 2>/dev/null && ! grep -q "out.mp3" "$LOG" || exit 2
+  : > "$LOG"; ! p "$1" play "out" 2>/dev/null || exit 3' "$RSH" "$SND" "$SNS"
 check "sounds play: «слышать себя» (0, 30, 100) ставится перед каждым звуком и по умолчанию 0; старому PWSP его не посылаем" bash -c 'STUBS="$2"; h="$0/sn3"; rm -rf "$h"; mkdir -p "$h/home/Sounds" "$h/home/.config/fedoraas" "$h/st" "$h/run"; touch "$h/home/Sounds/a.mp3"
   c="$h/home/.config/fedoraas/settings.conf"; export LOG="$h/log" ST="$h/st" XDG_RUNTIME_DIR="$h/run"
   p() { HOME="$h/home" RICE_PWSP_CLI="$STUBS/pwsp-cli" bash "$1" "${@:2}"; }

@@ -1344,6 +1344,21 @@ check "nightlight: on запускает gammastep -O К (по умолчани�
   n "$1" toggle >/dev/null; [ "$(n "$1" status)" = off ] || exit 8; sleep 0.3; ! pgrep -f "[f]akegammastep -O" >/dev/null || exit 9
   n "$1" toggle >/dev/null; [ "$(n "$1" status)" = "on 3500" ] || exit 10
   n "$1" off >/dev/null; [ "$(n "$1" status)" = off ]; rc=$?; pkill -f "$h/[f]akegammastep" 2>/dev/null; exit $rc' "$RSH" "$NL"
+check "nightlight: pid из файла чужого процесса не убивается и не считается тёплым экраном" bash -c 'h="$0/nl3"; rm -rf "$h"; mkdir -p "$h/run"; printf "#!/bin/bash\nsleep 60\n" > "$h/fakegammastep"; chmod +x "$h/fakegammastep"
+  n() { XDG_RUNTIME_DIR="$h/run" RICE_GAMMASTEP="$h/fakegammastep" bash "$1" "${@:2}"; }
+  setsid -f sleep 61 >/dev/null 2>&1 </dev/null; sleep 0.2; p=$(pgrep -n -x -f "sleep 61") || exit 1
+  printf "%s\n" "$p" > "$h/run/rice-nightlight.pid"; echo 3500 > "$h/run/rice-nightlight.k"
+  [ "$(n "$1" status)" = off ] || { kill "$p"; exit 2; }
+  n "$1" off >/dev/null; kill -0 "$p" 2>/dev/null; rc=$?; kill "$p" 2>/dev/null
+  [ $rc -eq 0 ] && [ ! -e "$h/run/rice-nightlight.pid" ]' "$RSH" "$NL"
+check "nightlight: off и новый on дожидаются ухода старого gammastep (иначе новый не получит гамму экрана)" bash -c 'h="$0/nl4"; rm -rf "$h"; mkdir -p "$h/run"; printf "#!/bin/bash\nsleep 60 & c=\$!\ntrap \"sleep 0.4; kill \$c; exit 0\" TERM\nwait\n" > "$h/fakegammastep"; chmod +x "$h/fakegammastep"
+  n() { XDG_RUNTIME_DIR="$h/run" RICE_GAMMASTEP="$h/fakegammastep" bash "$1" "${@:2}"; }
+  n "$1" on 3500 >/dev/null || exit 1; p=$(cat "$h/run/rice-nightlight.pid")
+  n "$1" off >/dev/null; if grep -aq . "/proc/$p/cmdline" 2>/dev/null; then pkill -f "$h/[f]akegammastep"; exit 2; fi
+  n "$1" on 3500 >/dev/null || exit 3; p=$(cat "$h/run/rice-nightlight.pid")
+  n "$1" on 2700 >/dev/null || exit 4
+  if grep -aq . "/proc/$p/cmdline" 2>/dev/null; then pkill -f "$h/[f]akegammastep"; exit 5; fi
+  n "$1" off >/dev/null; pkill -f "$h/[f]akegammastep" 2>/dev/null; exit 0' "$RSH" "$NL"
 check "nightlight: температуру вне 1000–6500 и не число отвергает, без gammastep честно говорит об этом" bash -c 'h="$0/nl2"; rm -rf "$h"; mkdir -p "$h/run"; printf "#!/bin/bash\nsleep 60\n" > "$h/fakegammastep"; chmod +x "$h/fakegammastep"
   n() { XDG_RUNTIME_DIR="$h/run" RICE_GAMMASTEP="${GS:-$h/fakegammastep}" bash "$1" "${@:2}"; }
   for bad in 999 6501 abc -5 "35 00"; do ! n "$1" on "$bad" 2>/dev/null || { pkill -f "$h/[f]akegammastep"; exit 1; }; done

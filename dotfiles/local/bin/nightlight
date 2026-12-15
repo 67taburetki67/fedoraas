@@ -13,9 +13,21 @@ TMPF="${RICE_NIGHT_TEMP:-$RT/rice-nightlight.k}"
 GS="${RICE_GAMMASTEP:-gammastep}"   # другое имя нужно только тестам
 
 die() { echo "nightlight: $*" >&2; exit 1; }
-alive() { local p; p=$(cat "$PIDF" 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+# процесс жив и не зомби (у зомби командная строка пустая)
+running() { kill -0 "$1" 2>/dev/null && grep -aq . "/proc/$1/cmdline" 2>/dev/null; }
+# жив ли наш gammastep: pid из файла должен быть живым процессом именно gammastep (pid мог достаться чужому процессу после сбоя)
+alive() {
+  local p; p=$(cat "$PIDF" 2>/dev/null) && [ -n "$p" ] || return 1
+  running "$p" && grep -aq "$(basename "$GS")" "/proc/$p/cmdline" 2>/dev/null
+}
 off() {
-  alive && kill "$(cat "$PIDF")" 2>/dev/null
+  local p i
+  if alive; then
+    p=$(cat "$PIDF")
+    kill "$p" 2>/dev/null
+    # ждём, пока старый процесс уйдёт: пока он держит гамму экрана, новый gammastep её получить не сможет
+    for i in $(seq 1 30); do running "$p" || break; sleep 0.05; done
+  fi
   rm -f "$PIDF" "$TMPF"
 }
 on() {

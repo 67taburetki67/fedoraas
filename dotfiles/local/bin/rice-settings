@@ -7,7 +7,8 @@
 #   rice-settings unset КЛЮЧ              вернуть умолчание
 #   rice-settings bar list|add|rm|move|shift|reset   модули Waybar
 #   rice-settings apply [--no-reload]     пересоздать файлы и применить (--no-reload: только файлы, для установщика)
-#   rice-settings reset [kb|win|islands|bar|wall|power|sounds|all]
+#   rice-settings monitors-write [ФАЙЛ]  заменить все настройки мониторов строками mon.* (из файла или со входа); для rice-monitors
+#   rice-settings reset [kb|win|islands|bar|wall|power|sounds|monitors|all]
 #   rice-settings about [--copy]          сведения о системе (--copy: готовый отчёт в буфер обмена, для вопроса в issue)
 #
 # Выбор лежит в ~/.config/fedoraas/settings.conf (строки ключ=значение), обновления райса его не трогают.
@@ -21,6 +22,7 @@
 # power_lid (logout|lock|system: что делать при закрытии крышки) power_screen_off (минуты до гашения экрана, 0: не гасить)
 # sounds_dir sounds_bind sounds_stop_bind (пусто: без бинда) sounds_close sounds_overlap sounds_hear (0|30|100) sounds_mic (саундпад, см. `sounds`)
 # snd_bind.ЗВУК (сочетание клавиш на звук) snd_vol.ЗВУК (громкость звука, 5–200 %); ЗВУК: «имя» или «группа/имя»
+# mon.ЭКРАН.mode|scale|pos|rotate|vrr|mirror|off (страница «Мониторы», ставит `rice-monitors`; в settings.lua из них строки hl.monitor)
 # bar_left bar_center bar_right.
 DIR="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}"
 CONF="$DIR/settings.conf"
@@ -286,6 +288,29 @@ check_value() {
       local t
       for t in ${v//,/ }; do cat_has "$t" || { echo "нет такого модуля: $t" >&2; return 1; }; done
       printf '%s\n' "$v" ;;
+    mon.*)
+      local mk="${k#mon.}" mn mf re
+      mn="${mk%.*}"; mf="${mk##*.}"
+      [[ "$mk" == *.* && "$mn" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "настройка монитора: mon.ЭКРАН.поле (mode scale pos rotate vrr mirror off)" >&2; return 1; }
+      case "$mf" in
+        mode)
+          re='^(preferred|highres|highrr|[0-9]{3,5}x[0-9]{3,5}(@[0-9]{1,3}(\.[0-9]{1,3})?)?)$'
+          [[ "$v" =~ $re ]] || { echo "режим экрана: 1920x1080@144.00, preferred, highres или highrr" >&2; return 1; } ;;
+        scale)
+          re='^[0-9](\.[0-9]{1,3})?$'
+          if [ "$v" != auto ]; then
+            { [[ "$v" =~ $re ]] && awk -v s="$v" 'BEGIN { exit !(s + 0 >= 0.5 && s + 0 <= 4) }'; } || { echo "масштаб: число от 0.5 до 4 или auto" >&2; return 1; }
+          fi ;;
+        pos)
+          re='^(auto|-?[0-9]{1,5}x-?[0-9]{1,5})$'
+          [[ "$v" =~ $re ]] || { echo "положение экрана: auto или ИКСxИГРЕК, например 1920x0" >&2; return 1; } ;;
+        rotate) case "$v" in 0|1|2|3) ;; *) echo "поворот: 0, 1, 2 или 3 (на 0, 90, 180, 270 градусов)" >&2; return 1 ;; esac ;;
+        vrr) case "$v" in 0|1|2) ;; *) echo "vrr: 0 (выкл), 1 (вкл) или 2 (только в полноэкранных играх)" >&2; return 1 ;; esac ;;
+        off) case "$v" in 0|1) ;; *) echo "off: 0 или 1" >&2; return 1 ;; esac ;;
+        mirror) { [[ "$v" =~ ^[A-Za-z0-9_-]+$ ]] && [ "$v" != "$mn" ]; } || { echo "дублировать можно другой экран: его имя (например DP-1)" >&2; return 1; } ;;
+        *) echo "неизвестное поле монитора: $mf (mode scale pos rotate vrr mirror off)" >&2; return 1 ;;
+      esac
+      printf '%s\n' "$v" ;;
     *) echo "неизвестная настройка: $k" >&2; return 1 ;;
   esac
 }
@@ -382,6 +407,25 @@ bar_gen() {
 }
 
 # ---------- файл для Hyprland ----------
+# экраны, для которых в настройках что-то есть (mon.ЭКРАН.поле)
+mon_names() {
+  [ -f "$CONF" ] || return 0
+  awk -F= 'index($0, "mon.") == 1 { k = substr($1, 5); i = match(k, /\.[a-z]+$/); if (i > 0) n[substr(k, 1, i - 1)] = 1 } END { for (x in n) print x }' "$CONF" | sort
+}
+# строка hl.monitor одного экрана: режим, положение и масштаб пишутся всегда (умолчания: preferred, auto, auto)
+mon_rule() {
+  local n="$1" mode pos scale r v
+  mode=$(raw "mon.$n.mode") || mode=preferred
+  pos=$(raw "mon.$n.pos") || pos=auto
+  scale=$(raw "mon.$n.scale") || scale=auto
+  r="output = \"$n\", mode = \"$mode\", position = \"$pos\""
+  if [ "$scale" = auto ]; then r="$r, scale = \"auto\""; else r="$r, scale = $scale"; fi
+  v=$(raw "mon.$n.rotate") && r="$r, transform = $v"
+  v=$(raw "mon.$n.vrr") && r="$r, vrr = $v"
+  v=$(raw "mon.$n.mirror") && r="$r, mirror = \"$v\""
+  v=$(raw "mon.$n.off") && [ "$v" = 1 ] && r="$r, disabled = true"
+  echo "try(\"монитор $n\", function() hl.monitor({ $r }) end)"
+}
 app_keys() { [ -f "$CONF" ] && awk 'index($0, "app.") == 1 { i = index($0, "="); print substr($0, 5, i - 5) "|" substr($0, i + 1) }' "$CONF"; }
 lua_gen() {
   local tmp v k val kbo cls
@@ -429,6 +473,10 @@ lua_gen() {
       cls="${k//./\\\\.}"
       echo "try(\"прозрачность $k\", function() hl.window_rule({ name = \"rs-opacity-$k\", match = { class = \"^($cls)\$\" }, opacity = \"$val $val\" }) end)"
     done < <(app_keys)
+    # мониторы (страница «Мониторы»): по строке hl.monitor на экран; чего в настройках нет, то умолчание Hyprland
+    while IFS= read -r k; do
+      [ -n "$k" ] && mon_rule "$k"
+    done < <(mon_names)
   } > "$tmp" && mv -f "$tmp" "$HYPR_LUA"
 }
 
@@ -506,7 +554,7 @@ apply_bar() {
 }
 apply_for_key() {
   case "$1" in
-    kb_*|blur|blur_terminal|opacity_*|app.*|sounds_bind|sounds_stop_bind|snd_bind.*) apply_hypr ;;
+    kb_*|blur|blur_terminal|opacity_*|app.*|sounds_bind|sounds_stop_bind|snd_bind.*|mon.*) apply_hypr ;;
     sounds_hear) sounds_bg monitor ;;
     sounds_mic) sounds_bg mic apply ;;
     bar_*) apply_bar ;;
@@ -687,6 +735,22 @@ case "$cmd" in
   apply)
     lock
     apply_hypr "${1:-}" && apply_bar "${1:-}" && gen_idle ;;
+  monitors-write)
+    # все настройки мониторов (mon.*) заменяются строками из файла или со стандартного входа, применяется один раз; для rice-monitors
+    lock
+    mkdir -p "$DIR" || die "не создать $DIR"
+    tmpm=$(mktemp "$DIR/.mon.XXXXXX") || die "не создать временный файл"
+    if [ -n "${1:-}" ]; then cat -- "$1" > "$tmpm" || { rm -f "$tmpm"; die "не прочитать $1"; }; else cat > "$tmpm"; fi
+    while IFS= read -r line || [ -n "$line" ]; do
+      [ -n "$line" ] || continue
+      case "$line" in mon.*=*) ;; *) rm -f "$tmpm"; die "строка не про монитор: $line" ;; esac
+      check_value "${line%%=*}" "${line#*=}" >/dev/null || { rm -f "$tmpm"; exit 1; }
+    done < "$tmpm"
+    [ -f "$CONF" ] || : > "$CONF"
+    conf_del_prefix "mon." || { rm -f "$tmpm"; die "не записать $CONF"; }
+    grep -v '^$' "$tmpm" >> "$CONF"
+    rm -f "$tmpm"
+    apply_hypr ;;
   reset)
     lock
     case "${1:-all}" in
@@ -696,13 +760,14 @@ case "$cmd" in
       wall) conf_del wall_anim; conf_del wall_corner ;;
       power) conf_del power_lid; conf_del power_screen_off ;;
       sounds) conf_del_prefix "sounds_"; conf_del_prefix "snd_" ;;
+      monitors) conf_del_prefix "mon." ;;
       bar) conf_del bar_left; conf_del bar_center; conf_del bar_right ;;
       all) : > "$CONF" ;;
-      *) die "reset kb | win | islands | bar | wall | power | sounds | all" ;;
+      *) die "reset kb | win | islands | bar | wall | power | sounds | monitors | all" ;;
     esac
     apply_hypr && apply_bar && case "${1:-all}" in power|all) apply_service lid && apply_service idle ;; esac
     case "${1:-all}" in sounds|all) sounds_bg monitor; sounds_bg mic apply ;; esac ;;
   *)
-    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|power|sounds|all] | about [--copy|--text]" >&2
+    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|power|sounds|monitors|all] | monitors-write [ФАЙЛ] | about [--copy|--text]" >&2
     exit 2 ;;
 esac

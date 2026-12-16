@@ -73,7 +73,10 @@ stop_one() {
 }
 ALL="wsd gamed waybar swaync quickshell lid idle mic autostart"
 case "${1:-}" in
-  up) for n in ${2:-$ALL}; do up "$n"; done ;;
+  up)
+    # если смена монитора со страницы «Мониторы» не была подтверждена (сбой, перезагрузка), прежние настройки возвращаются при входе
+    [ -z "${2:-}" ] && [ -x "$HOME/.local/bin/rice-monitors" ] && setsid -f "$HOME/.local/bin/rice-monitors" recover >/dev/null 2>&1 </dev/null
+    for n in ${2:-$ALL}; do up "$n"; done ;;
   restart)
     shift
     list=("$@"); [ "${#list[@]}" -gt 0 ] || list=(quickshell waybar swaync)

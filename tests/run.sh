@@ -12,12 +12,14 @@ bad() { printf ' [FAIL] %s\n' "$1"; FAIL=$((FAIL + 1)); }
 check() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
 
 echo "== синтаксис bash =="
-while IFS= read -r f; do check "bash -n ${f#"$ROOT"/}" bash -n "$f"; done < <(
+while IFS= read -r f; do
+  if head -n1 "$f" | grep -q python; then check "python: разбор ${f#"$ROOT"/}" python3 -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$f"; continue; fi
+  check "bash -n ${f#"$ROOT"/}" bash -n "$f"; done < <(
   { find "$D/local/bin" "$D/config/quickshell/scripts" "$D/config/waybar" -type f \( -name '*.sh' -o -perm -u+x \); echo "$ROOT/install.sh"; echo "$ROOT/uninstall.sh"; } | sort -u)
 
 echo "== shellcheck =="
 if command -v shellcheck >/dev/null 2>&1; then
-  while IFS= read -r f; do check "shellcheck ${f#"$ROOT"/}" shellcheck -S warning "$f"; done < <(
+  while IFS= read -r f; do head -n1 "$f" | grep -q python && continue; check "shellcheck ${f#"$ROOT"/}" shellcheck -S warning "$f"; done < <(
     { find "$D/local/bin" "$D/config/quickshell/scripts" "$D/config/waybar" -type f \( -name '*.sh' -o -perm -u+x \); echo "$ROOT/install.sh"; echo "$ROOT/uninstall.sh"; } | sort -u)
 else echo " [skip] shellcheck не установлен"; fi
 
@@ -1522,7 +1524,7 @@ check "rice up autostart: зовёт autostart run только если ком�
 check "Quickshell: страница «Автозапуск» зовёт autostart list|apps|add|remove|on|off|delay|quiet; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "\"list\"" "\"apps\"" "\"add\"" "\"remove\"" "\"delay\"" "\"quiet\"" "\"off\" : \"on\"" ".local/bin/autostart"; do grep -q -- "$w" "$q/SettingsAutostart.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsAutostart 1.0 SettingsAutostart.qml" "$q/qmldir" && grep -q "id: \"autostart\"" "$q/Settings.qml" && grep -q "SettingsAutostart {" "$q/Settings.qml" || exit 2
-  grep -q "двенадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
+  grep -q "тринадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
 rm -rf "$AT"
 
 echo "== здоровье системы (rice-health, страница «Здоровье») =="
@@ -1651,7 +1653,7 @@ check "rice-health updates: нет обновлений, есть (считае�
 check "Quickshell: страница «Здоровье» зовёт rice-health status|updates и rice-check, обновляется только пока открыта; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "rice-health" "\"status\"" "\"updates\"" "rice-check" "running: pg.visible"; do grep -q -- "$w" "$q/SettingsHealth.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsHealth 1.0 SettingsHealth.qml" "$q/qmldir" && grep -q "id: \"health\"" "$q/Settings.qml" && grep -q "SettingsHealth {" "$q/Settings.qml" || exit 2
-  grep -q "двенадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
+  grep -q "тринадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
 rm -rf "${HT:?}"
 
 echo "== быстрые настройки (SUPER+N): звук, Bluetooth, ночной режим =="
@@ -1698,6 +1700,150 @@ check "Quickshell: быстрые настройки: ночной режим ч
   for w in ".local/bin/nightlight" "btScanProc" "startBtScan" "scanSummary" "btStatus" "audioTab" "mixer.sh\", \"vol\"" "set-default-source" "WheelHandler" "signal scrolled" "stepVol" "model: \[4500, 3500, 2700\]"; do grep -q -- "$w" "$f" || { echo "нет $w"; exit 2; }; done
   ! grep -q "btscan.sh\", \"12\"\], \"ищу" "$f" || exit 3' "$QSD2"
 rm -rf "${QT:?}"
+
+echo "== мониторы (rice-monitors, страница «Мониторы») =="
+RMB="$D/local/bin/rice-monitors"
+MT=$(mktemp -d)
+mkdir -p "$MT/bin" "$MT/cfg" "$MT/hypr" "$MT/state"
+cat > "$MT/mon2.json" <<'JSON'
+[{"id":0,"name":"eDP-1","description":"Chimei Innolux 0x1234","width":1920,"height":1080,"refreshRate":143.98,"x":0,"y":0,"scale":1.0,"transform":0,"vrr":false,"disabled":false,"mirrorOf":"none","availableModes":["1920x1080@143.98Hz","1920x1080@60.01Hz","1280x720@60.00Hz"]},
+ {"id":1,"name":"DP-1","description":"Dell U2720Q","width":3840,"height":2160,"refreshRate":59.997,"x":1920,"y":0,"scale":1.5,"transform":0,"vrr":false,"disabled":false,"mirrorOf":"none","availableModes":["3840x2160@60.00Hz","3840x2160@30.00Hz","1920x1080@60.00Hz"]}]
+JSON
+cat > "$MT/mon1.json" <<'JSON'
+[{"id":0,"name":"eDP-1","description":"Chimei Innolux 0x1234","width":1920,"height":1080,"refreshRate":143.98,"x":0,"y":0,"scale":1.0,"transform":0,"vrr":false,"disabled":false,"mirrorOf":"none","availableModes":["1920x1080@143.98Hz","1920x1080@60.01Hz","1280x720@60.00Hz"]}]
+JSON
+cp "$MT/mon2.json" "$MT/mon.json"
+cat > "$MT/bin/hyprctl" <<EOF
+#!/bin/sh
+case "\$1 \$2 \$3" in "monitors all -j") cat "$MT/mon.json" ;; esac
+EOF
+chmod +x "$MT/bin/hyprctl"
+cat > "$MT/list_check.py" <<'PY'
+import json, sys
+d = json.load(sys.stdin)
+m = {x["name"]: x for x in d["monitors"]}
+assert d["ok"] and set(m) == {"eDP-1", "DP-1"}, m.keys()
+e = m["eDP-1"]
+assert e["rate"] == "143.98" and e["preferred"] == "1920x1080@143.98", (e["rate"], e["preferred"])
+g = e["modes"][0]
+assert g["res"] == "1920x1080" and g["rates"] == ["143.98", "60.01"], g
+assert g["scales"] == ["1", "1.25", "1.5", "2", "2.5", "3"], g["scales"]
+assert m["DP-1"]["scale"] == "1.5" and m["DP-1"]["modes"][0]["scales"][0] == "1"
+assert d["pending"] == 0 and e["userlua"] is False and e["saved"] == {}
+PY
+export RICE_HYPRCTL="$MT/bin/hyprctl" RICE_SETTINGS_DIR="$MT/cfg" RICE_HYPR_DIR="$MT/hypr" RICE_STATE_DIR="$MT/state" RICE_BIN="$D/local/bin" RICE_SETTINGS_BIN="$RS" RICE_NO_RELOAD=1
+mmr() { rm -f "$MT/cfg/settings.conf" "$MT/state/monitors-pending" "$MT/hypr/user.lua" "$MT/hypr/settings.lua"; cp "$MT/mon2.json" "$MT/mon.json"; }
+check "rice-monitors list: экраны, режимы (рекомендуемый первым), масштабы только допустимые для разрешения, частота ближайшая" bash -c '
+  python3 "$1" list | python3 -I "$0/list_check.py"' "$MT" "$RMB"
+check "rice-monitors set: режим и масштаб попадают в настройки и в settings.lua, идёт отсчёт, «оставить» закрепляет" bash -c '
+  mmr() { rm -f "$0/cfg/settings.conf" "$0/state/monitors-pending" "$0/hypr/user.lua" "$0/hypr/settings.lua"; }
+  mmr; export RICE_MON_SECS=6
+  out=$(python3 "$1" set eDP-1 mode=1920x1080@60 scale=1.25) || exit 1
+  [ "$(head -n1 <<<"$out")" = "ok 6" ] || exit 2
+  grep -qx "mon.eDP-1.mode=1920x1080@60.01" "$0/cfg/settings.conf" && grep -qx "mon.eDP-1.scale=1.25" "$0/cfg/settings.conf" || exit 3
+  grep -qF "hl.monitor({ output = \"eDP-1\", mode = \"1920x1080@60.01\", position = \"auto\", scale = 1.25 })" "$0/hypr/settings.lua" || exit 4
+  python3 "$1" status | grep -q "^pending [1-6]$" || exit 5
+  python3 "$1" list | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert 1 <= d[\"pending\"] <= 6 and d[\"monitors\"][0][\"saved\"][\"scale\"] == \"1.25\"" || exit 6
+  python3 "$1" keep >/dev/null; [ "$(python3 "$1" status)" = idle ] || exit 7
+  sleep 7; grep -qx "mon.eDP-1.scale=1.25" "$0/cfg/settings.conf"' "$MT" "$RMB"
+check "rice-monitors: без подтверждения через срок прежние настройки возвращаются сами (и остальные настройки не трогаются)" bash -c '
+  rm -f "$0/cfg/settings.conf" "$0/state/monitors-pending" "$0/hypr/user.lua" "$0/hypr/settings.lua"
+  printf "blur=0\nmon.DP-1.scale=2\n" > "$0/cfg/settings.conf"; export RICE_MON_SECS=1
+  python3 "$1" set eDP-1 scale=1.5 mode=1280x720 >/dev/null || exit 1
+  grep -qx "mon.eDP-1.scale=1.5" "$0/cfg/settings.conf" || exit 2
+  sleep 3
+  [ "$(python3 "$1" status)" = idle ] || exit 3
+  ! grep -q "eDP-1" "$0/cfg/settings.conf" && grep -qx "blur=0" "$0/cfg/settings.conf" && grep -qx "mon.DP-1.scale=2" "$0/cfg/settings.conf" && ! grep -q "eDP-1" "$0/hypr/settings.lua"' "$MT" "$RMB"
+check "rice-monitors: несколько смен подряд откатываются к самому первому состоянию, revert возвращает сразу" bash -c '
+  rm -f "$0/cfg/settings.conf" "$0/state/monitors-pending" "$0/hypr/user.lua" "$0/hypr/settings.lua"; export RICE_MON_SECS=8
+  python3 "$1" set eDP-1 scale=1.25 >/dev/null; python3 "$1" set eDP-1 rotate=2 >/dev/null || exit 1
+  grep -qx "mon.eDP-1.rotate=2" "$0/cfg/settings.conf" && grep -qx "mon.eDP-1.scale=1.25" "$0/cfg/settings.conf" || exit 2
+  python3 "$1" revert | grep -q "ok" || exit 3
+  ! grep -q "eDP-1" "$0/cfg/settings.conf" || exit 4
+  [ "$(python3 "$1" status)" = idle ] && python3 "$1" revert | grep -q "нечего"' "$MT" "$RMB"
+check "rice-monitors recover: не подтверждённая смена после сбоя или перезагрузки откатывается, идущая сейчас остаётся" bash -c '
+  rm -f "$0/cfg/settings.conf" "$0/state/monitors-pending" "$0/hypr/user.lua" "$0/hypr/settings.lua"
+  printf "blur=0\nmon.eDP-1.scale=1.25\n" > "$0/cfg/settings.conf"
+  printf "{\"deadline\": 1, \"undo\": [\"mon.DP-1.scale=2\"]}" > "$0/state/monitors-pending"
+  python3 "$1" recover || exit 1
+  grep -qx "mon.DP-1.scale=2" "$0/cfg/settings.conf" && ! grep -q "eDP-1" "$0/cfg/settings.conf" && grep -qx "blur=0" "$0/cfg/settings.conf" || exit 2
+  [ ! -e "$0/state/monitors-pending" ] || exit 3
+  printf "{\"deadline\": %s, \"undo\": []}" "$(( $(date +%s) + 60 ))" > "$0/state/monitors-pending"
+  python3 "$1" recover; [ -e "$0/state/monitors-pending" ] && grep -qx "mon.DP-1.scale=2" "$0/cfg/settings.conf"' "$MT" "$RMB"
+check "rice-monitors set pos: положение считается по живым размерам соседа с учётом его масштаба и нового масштаба самого экрана" bash -c '
+  p() { local s=$1; shift; rm -f "$0/cfg/settings.conf" "$0/state/monitors-pending"; export RICE_MON_SECS=30; python3 "$s" set "$@" >/dev/null || return 1; grep -x "mon.$1.pos=.*" "$0/cfg/settings.conf" | cut -d= -f2; }
+  [ "$(p "$1" eDP-1 pos=right-of:DP-1)" = 4480x0 ] || exit 1
+  [ "$(p "$1" eDP-1 pos=left-of:DP-1)" = 0x0 ] || exit 2
+  [ "$(p "$1" eDP-1 pos=below:DP-1)" = 1920x1440 ] || exit 3
+  [ "$(p "$1" eDP-1 pos=above:DP-1)" = 1920x-1080 ] || exit 4
+  [ "$(p "$1" eDP-1 scale=2 pos=left-of:DP-1)" = 960x0 ] || exit 5
+  [ "$(p "$1" DP-1 pos=right-of:eDP-1)" = 1920x0 ] || exit 6
+  [ "$(p "$1" DP-1 pos=-1920x300)" = -1920x300 ] || exit 7
+  rm -f "$0/cfg/settings.conf" "$0/state/monitors-pending"
+  ! python3 "$1" set eDP-1 pos=right-of:eDP-1 2>/dev/null && ! python3 "$1" set eDP-1 pos=right-of:HDMI-A-9 2>/dev/null && [ ! -s "$0/cfg/settings.conf" ]' "$MT" "$RMB"
+check "rice-monitors: единственный экран выключить нельзя, второй можно (disabled в settings.lua), дублирование и снятие дублирования" bash -c '
+  rm -f "$0/cfg/settings.conf" "$0/state/monitors-pending" "$0/hypr/settings.lua"; export RICE_MON_SECS=30
+  cp "$0/mon1.json" "$0/mon.json"
+  ! python3 "$1" set eDP-1 on=0 2>"$0/err" && grep -q "единственный" "$0/err" && [ ! -s "$0/cfg/settings.conf" ] || exit 1
+  cp "$0/mon2.json" "$0/mon.json"
+  python3 "$1" set DP-1 on=0 >/dev/null || exit 2
+  grep -qx "mon.DP-1.off=1" "$0/cfg/settings.conf" && grep -qF "disabled = true" "$0/hypr/settings.lua" || exit 3
+  python3 "$1" set DP-1 on=1 >/dev/null; ! grep -q "off" "$0/cfg/settings.conf" || exit 4
+  python3 "$1" set eDP-1 mirror=DP-1 >/dev/null || exit 5
+  grep -qF "mirror = \"DP-1\"" "$0/hypr/settings.lua" || exit 6
+  ! python3 "$1" set eDP-1 mirror=eDP-1 2>/dev/null || exit 7
+  python3 "$1" set eDP-1 mirror=none >/dev/null; ! grep -q "mirror" "$0/cfg/settings.conf"' "$MT" "$RMB"
+check "rice-monitors: своя строка hl.monitor в user.lua сильнее настроек: set отказывает (закомментированная строка не считается), list это показывает" bash -c '
+  rm -f "$0/cfg/settings.conf" "$0/state/monitors-pending"; export RICE_MON_SECS=30
+  printf -- "-- hl.monitor({ output = \"DP-1\", mode = \"preferred\" })\nhl.monitor({ output = \"eDP-1\", mode = \"1920x1080@144\", position = \"0x0\", scale = 1 })\n" > "$0/hypr/user.lua"
+  ! python3 "$1" set eDP-1 scale=2 2>"$0/err" && grep -q "user.lua" "$0/err" && [ ! -s "$0/cfg/settings.conf" ] || exit 1
+  python3 "$1" set DP-1 scale=2 >/dev/null || exit 2
+  python3 "$1" list | python3 -I -c "import json,sys; m={x[\"name\"]: x for x in json.load(sys.stdin)[\"monitors\"]}; assert m[\"eDP-1\"][\"userlua\"] is True and m[\"DP-1\"][\"userlua\"] is False"; r=$?
+  rm -f "$0/hypr/user.lua"; exit $r' "$MT" "$RMB"
+check "rice-monitors: неверные режим, масштаб, поворот, поле и имя экрана отвергаются, ничего не записывается" bash -c '
+  rm -f "$0/cfg/settings.conf" "$0/state/monitors-pending"; export RICE_MON_SECS=30
+  for a in "eDP-1 mode=1920x1080@30" "eDP-1 mode=1111x1000" "eDP-1 mode=abc" "eDP-1 scale=9" "eDP-1 scale=x" "eDP-1 rotate=5" "eDP-1 vrr=3" "eDP-1 on=2" "eDP-1 color=red" "eDP-1 scale" "HDMI-A-9 scale=1" "e/DP scale=1" "eDP-1"; do
+    python3 "$1" set $a >/dev/null 2>&1 && { echo "принял: $a"; exit 1; }
+  done
+  [ ! -s "$0/cfg/settings.conf" ] && [ ! -e "$0/state/monitors-pending" ]' "$MT" "$RMB"
+check "rice-monitors: частота без дробной части подбирается по списку экрана, а без разрешения берётся самая высокая" bash -c '
+  rm -f "$0/cfg/settings.conf" "$0/state/monitors-pending"; export RICE_MON_SECS=30
+  python3 "$1" set eDP-1 mode=1920x1080@144 >/dev/null; grep -qx "mon.eDP-1.mode=1920x1080@143.98" "$0/cfg/settings.conf" || exit 1
+  python3 "$1" set eDP-1 mode=1920x1080 >/dev/null; grep -qx "mon.eDP-1.mode=1920x1080@143.98" "$0/cfg/settings.conf" || exit 2
+  python3 "$1" set eDP-1 mode=highrr >/dev/null; grep -qx "mon.eDP-1.mode=highrr" "$0/cfg/settings.conf"' "$MT" "$RMB"
+check "rice-settings monitors-write: заменяет только настройки мониторов, чужие строки и неверные значения отвергает" bash -c '
+  rm -f "$0/cfg/settings.conf" "$0/hypr/settings.lua"; printf "blur=0\nmon.eDP-1.scale=2\nmon.DP-1.vrr=1\n" > "$0/cfg/settings.conf"
+  printf "mon.eDP-1.mode=1920x1080@60.01\nmon.eDP-1.pos=-100x20\n" | bash "$1" monitors-write || exit 1
+  [ "$(grep -c "" "$0/cfg/settings.conf")" = 3 ] && grep -qx "blur=0" "$0/cfg/settings.conf" && grep -qx "mon.eDP-1.pos=-100x20" "$0/cfg/settings.conf" && ! grep -q "DP-1.vrr" "$0/cfg/settings.conf" || exit 2
+  cp "$0/cfg/settings.conf" "$0/before"
+  for bad in "blur=1" "mon.eDP-1.scale=9" "mon.eDP-1.color=red" "mon.eDP-1.mirror=eDP-1" "mon.a.b.mode=preferred" "mon.eDP-1.pos=1920" "mon.eDP-1.rotate=4"; do
+    printf "%s\n" "$bad" | bash "$1" monitors-write 2>/dev/null && { echo "принял: $bad"; exit 3; }
+    cmp -s "$0/before" "$0/cfg/settings.conf" || { echo "изменил при отказе: $bad"; exit 4; }
+  done
+  : | bash "$1" monitors-write; ! grep -q "^mon\." "$0/cfg/settings.conf" && grep -qx "blur=0" "$0/cfg/settings.conf"' "$MT" "$RS"
+check "rice-settings: все поля монитора собираются в одну строку hl.monitor, reset monitors и unset убирают настройки" bash -c '
+  rm -f "$0/cfg/settings.conf" "$0/hypr/settings.lua"
+  printf "mon.DP-1.mode=3840x2160@60.00\nmon.DP-1.pos=1920x0\nmon.DP-1.scale=1.5\nmon.DP-1.rotate=1\nmon.DP-1.vrr=2\nmon.DP-1.mirror=eDP-1\nmon.DP-1.off=1\nmon.eDP-1.rotate=2\n" > "$0/cfg/settings.conf"
+  bash "$1" apply >/dev/null || exit 1
+  grep -qF "try(\"монитор DP-1\", function() hl.monitor({ output = \"DP-1\", mode = \"3840x2160@60.00\", position = \"1920x0\", scale = 1.5, transform = 1, vrr = 2, mirror = \"eDP-1\", disabled = true }) end)" "$0/hypr/settings.lua" || { cat "$0/hypr/settings.lua"; exit 2; }
+  grep -qF "hl.monitor({ output = \"eDP-1\", mode = \"preferred\", position = \"auto\", scale = \"auto\", transform = 2 })" "$0/hypr/settings.lua" || exit 3
+  bash "$1" set mon.eDP-1.scale 1.25 >/dev/null || exit 4
+  ! bash "$1" set mon.eDP-1.scale 5 2>/dev/null && ! bash "$1" set mon.eDP-1.mirror eDP-1 2>/dev/null && ! bash "$1" set mon.eDP-1.zzz 1 2>/dev/null || exit 5
+  bash "$1" unset mon.eDP-1.rotate >/dev/null; grep -qF "scale = 1.25 })" "$0/hypr/settings.lua" && ! grep -q "transform = 2" "$0/hypr/settings.lua" || exit 6
+  bash "$1" reset monitors >/dev/null; ! grep -q "hl.monitor" "$0/hypr/settings.lua" && ! grep -q "^mon\." "$0/cfg/settings.conf"' "$MT" "$RS"
+check "rice up без имени сначала зовёт rice-monitors recover, а rice up ИМЯ нет" bash -c '
+  h="$0/up"; rm -rf "$h"; mkdir -p "$h/home/.local/bin" "$h/run"
+  printf "#!/bin/sh\necho \"monitors \$*\" >> \"%s/calls\"\n" "$h" > "$h/home/.local/bin/rice-monitors"; chmod +x "$h/home/.local/bin/rice-monitors"
+  : > "$h/calls"; HOME="$h/home" XDG_RUNTIME_DIR="$h/run" bash "$1" up autostart </dev/null >/dev/null 2>&1; sleep 0.3
+  ! grep -q recover "$h/calls" || exit 1
+  HOME="$h/home" XDG_RUNTIME_DIR="$h/run" bash "$1" up </dev/null >/dev/null 2>&1; sleep 0.5
+  grep -qx "monitors recover" "$h/calls"; r=$?; rm -rf "$h"; exit $r' "$MT" "$RICE_BIN_F"
+check "README описывает страницу «Мониторы», откат и приоритет user.lua" bash -c 'grep -q "\*Мониторы\*" "$0/README.md" && grep -q "rice-monitors" "$0/README.md" && grep -q "вернуть сейчас" "$0/README.md" && grep -q "hl.monitor" "$0/README.md"' "$ROOT"
+check "Quickshell: страница «Мониторы» подключена к окну настроек и работает через rice-monitors с откатом" bash -c '
+  q="$0"; for w in "rice-monitors" "\"set\"" "\"keep\"" "\"revert\"" "\"reset\"" "pending" "mode=" "scale=" "rotate=" "vrr=" "pos=" "mirror=" "on="; do grep -q -- "$w" "$q/SettingsMonitors.qml" || { echo "нет $w"; exit 1; }; done
+  grep -q "SettingsMonitors" "$q/Settings.qml" && grep -q "SettingsMonitors" "$q/qmldir" && grep -q "id: \"monitors\"" "$q/Settings.qml"' "$D/config/quickshell"
+unset RICE_HYPRCTL RICE_SETTINGS_DIR RICE_HYPR_DIR RICE_STATE_DIR RICE_BIN RICE_SETTINGS_BIN RICE_NO_RELOAD RICE_MON_SECS
+rm -rf "${MT:?}"
 
 echo
 if [ "$FAIL" -eq 0 ]; then echo "все проверки пройдены"; else echo "провалено проверок: $FAIL"; fi

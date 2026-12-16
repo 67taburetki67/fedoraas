@@ -17,6 +17,7 @@ Scope {
   property string dir: ""
   property int pending: -1
   property bool postersTried: false
+  property bool fresh: true       // после каждого открытия лента встаёт на текущие обои
   readonly property string ff: "JetBrains Mono"
   readonly property string theme: Quickshell.env("HOME") + "/.local/bin/theme"
   readonly property var badge: ({ still: "🖼", anim: "🎞", video: "🎬" })
@@ -37,11 +38,12 @@ Scope {
       if (f[3] === "-") miss = true;
       out.push({ current: f[0] === "1", kind: f[1], name: f[2], thumb: f[3] });
     });
-    const first = items.length === 0;
     items = out;
-    if (first || sel >= out.length) {
+    if (fresh || sel >= out.length) {
+      fresh = false;
       sel = Math.max(0, out.findIndex(x => x.current));
-      strip.positionViewAtIndex(sel, ListView.Center);
+      // окно только что показано: размеры ленты и карточки появляются не сразу, поэтому центруем чуть позже
+      centerT.restart();
     }
     // превью анимированных обоев делаются отдельно и не сразу: один раз просим, потом перечитываем
     if (miss && !postersTried) { postersTried = true; posters.running = true; }
@@ -58,7 +60,8 @@ Scope {
     sel = Math.max(0, Math.min(items.length - 1, i));
     strip.positionViewAtIndex(sel, ListView.Contain);
   }
-  onShownChanged: { if (shown) { postersTried = false; reload(); } }
+  onShownChanged: { if (shown) { postersTried = false; fresh = true; reload(); } }
+  Timer { id: centerT; interval: 80; onTriggered: strip.positionViewAtIndex(wk.sel, ListView.Center) }
 
   IpcHandler {
     target: "wallpick"
@@ -127,9 +130,14 @@ Scope {
         WheelHandler {
           target: null
           acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+          // одно «щёлканье» колеса (120) двигает ленту примерно на карточку; быстрые щелчки складываются
           onWheel: (e) => {
             const d = e.angleDelta.y !== 0 ? e.angleDelta.y : e.angleDelta.x;
-            strip.contentX = Math.max(0, Math.min(Math.max(0, strip.contentWidth - strip.width), strip.contentX - d));
+            const base = strip.wheeling ? strip.wheelTarget : strip.contentX;
+            strip.wheelTarget = Math.max(0, Math.min(Math.max(0, strip.contentWidth - strip.width), base - d * 2.5));
+            strip.wheeling = true;
+            wheelT.restart();
+            strip.contentX = strip.wheelTarget;
           }
         }
 
@@ -155,6 +163,11 @@ Scope {
           clip: true
           model: wk.items
           boundsBehavior: Flickable.StopAtBounds
+          property bool wheeling: false
+          property real wheelTarget: 0
+          // плавность только для колеса: перетаскивание и инерция двигают ленту сами
+          Behavior on contentX { enabled: strip.wheeling && !strip.dragging && !strip.flicking; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+          Timer { id: wheelT; interval: 220; onTriggered: strip.wheeling = false }
 
           delegate: Item {
             required property var modelData

@@ -1,0 +1,481 @@
+#!/usr/bin/env python3
+# rice-monitors: мониторы для страницы «Мониторы» окна настроек (SUPER+\). Всё можно делать и руками.
+#
+#   rice-monitors list                        экраны, их режимы и настройки в виде JSON (для окна настроек)
+#   rice-monitors set ЭКРАН поле=значение…    сменить и применить, с откатом (поля ниже)
+#   rice-monitors keep                        оставить сделанное (отменяет откат)
+#   rice-monitors revert                      вернуть прежнее сразу
+#   rice-monitors reset [ЭКРАН]               убрать свои настройки экрана (или всех): станут умолчания Hyprland
+#   rice-monitors status                      idle или «pending СЕКУНД» (сколько осталось до отката)
+#   rice-monitors recover                     если прошлая смена не была подтверждена (перезагрузка, сбой), вернуть прежнее
+#
+# Поля set: mode=1920x1080@144.00 (частота из списка экрана) scale=1.25|auto rotate=0..3 (поворот на 0, 90, 180, 270 градусов)
+#           vrr=0|1|2 (адаптивная синхронизация: выкл, вкл, только в полноэкранных играх) on=0|1 (экран включён)
+#           pos=auto|ИКСxИГРЕК|right-of:ДРУГОЙ|left-of:ДРУГОЙ|above:ДРУГОЙ|below:ДРУГОЙ  mirror=ДРУГОЙ|none (дублировать другой экран)
+#
+# Выбор пишется в ~/.config/fedoraas/settings.conf (ключи mon.ЭКРАН.поле), оттуда rice-settings собирает строки hl.monitor
+# для ~/.config/hypr/settings.lua и перезагружает Hyprland. После смены у тебя 15 секунд, чтобы нажать «оставить»:
+# иначе (или если экран погас и нажать нечем) прежние настройки возвращаются сами. Откат делает отдельный фоновый процесс,
+# он не зависит от Quickshell. Если строка hl.monitor для этого экрана уже есть в ~/.config/hypr/user.lua, она сильнее
+# настроек: тогда set отказывает и просит править её там.
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+BIN = os.environ.get("RICE_BIN", HOME + "/.local/bin")
+SETTINGS = os.environ.get("RICE_SETTINGS_BIN", BIN + "/rice-settings")
+HYPRCTL = os.environ.get("RICE_HYPRCTL", "hyprctl")
+CONF_DIR = os.environ.get("RICE_SETTINGS_DIR", HOME + "/.config/fedoraas")
+CONF = CONF_DIR + "/settings.conf"
+STATE = os.environ.get("RICE_STATE_DIR", HOME + "/.local/share/fedoraas")
+PENDING = STATE + "/monitors-pending"
+USER_LUA = os.environ.get("RICE_HYPR_DIR", HOME + "/.config/hypr") + "/user.lua"
+SECS = int(os.environ.get("RICE_MON_SECS", "15"))
+
+FIELDS = ("mode", "scale", "pos", "rotate", "vrr", "mirror", "off")
+NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+MODE_RE = re.compile(r"^(\d+)x(\d+)@([0-9.]+)Hz$")
+SCALES = (1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3)
+
+
+def die(msg, code=1):
+    print(msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def run(cmd, inp=None, timeout=30):
+    try:
+        r = subprocess.run(cmd, input=inp, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout, r.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", str(e)
+
+
+def fmt_num(x):
+    return ("%.3f" % x).rstrip("0").rstrip(".")
+
+
+# ---------- что есть сейчас ----------
+def live_monitors():
+    rc, out, _ = run([HYPRCTL, "monitors", "all", "-j"], timeout=10)
+    if rc != 0:
+        return None
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return None
+    return data if isinstance(data, list) else None
+
+
+def parse_modes(m):
+    res = []
+    for s in m.get("availableModes") or []:
+        mt = MODE_RE.match(str(s))
+        if mt:
+            res.append((int(mt[1]), int(mt[2]), mt[3]))
+    return res
+
+
+def scale_ok(w, h, s):
+    return all(abs(v / s - round(v / s)) < 0.01 for v in (w, h))
+
+
+def swapped(m):
+    return int(m.get("transform") or 0) in (1, 3, 5, 7)
+
+
+def logical_size(m, scale=None, rotate=None, res=None):
+    """Размер экрана в логических точках (с учётом масштаба и поворота)."""
+    w, h = int(m.get("width") or 0), int(m.get("height") or 0)
+    if res:
+        w, h = res
+    s = float(scale if scale is not None else (m.get("scale") or 1)) or 1.0
+    sw = swapped(m) if rotate is None else int(rotate) in (1, 3)
+    if sw:
+        w, h = h, w
+    return w / s, h / s
+
+
+# ---------- что сохранено ----------
+def read_saved():
+    """{экран: {поле: значение}} из settings.conf."""
+    out = {}
+    try:
+        with open(CONF, encoding="utf-8") as f:
+            for line in f:
+                line = line.rstrip("\n")
+                if not line.startswith("mon.") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                parts = key[4:].rsplit(".", 1)
+                if len(parts) != 2 or not NAME_RE.match(parts[0]) or parts[1] not in FIELDS:
+                    continue
+                out.setdefault(parts[0], {})[parts[1]] = val
+    except OSError:
+        pass
+    return out
+
+
+def flatten(saved):
+    lines = []
+    for n in sorted(saved):
+        for f in FIELDS:
+            if f in saved[n]:
+                lines.append("mon.%s.%s=%s" % (n, f, saved[n][f]))
+    return lines
+
+
+def write_lines(lines):
+    """Заменяет все настройки мониторов и применяет (одна перезагрузка Hyprland). Возвращает замечания конфига."""
+    inp = "\n".join(lines) + ("\n" if lines else "")
+    rc, _, err = run([SETTINGS, "monitors-write"], inp=inp, timeout=60)
+    if rc != 0:
+        msgs = [x for x in err.strip().splitlines() if x]
+        die(msgs[-1] if msgs else "не удалось записать настройки мониторов")
+    return [x for x in err.strip().splitlines() if x]
+
+
+def user_rule(name):
+    """Есть ли в user.lua своя строка hl.monitor для этого экрана (она сильнее настроек)."""
+    try:
+        with open(USER_LUA, encoding="utf-8") as f:
+            txt = f.read()
+    except OSError:
+        return False
+    txt = re.sub(r"--[^\n]*", "", txt)
+    for m in re.finditer(r"hl\.monitor\s*\(([^)]*)\)", txt, re.S):
+        if re.search(r"output\s*=\s*[\"']" + re.escape(name) + r"[\"']", m.group(1)):
+            return True
+    return False
+
+
+# ---------- откат ----------
+def load_pending():
+    try:
+        with open(PENDING, encoding="utf-8") as f:
+            p = json.load(f)
+        return p if isinstance(p, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def save_pending(p):
+    os.makedirs(STATE, exist_ok=True)
+    tmp = PENDING + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(p, f)
+    os.replace(tmp, PENDING)
+
+
+def drop_pending():
+    try:
+        os.remove(PENDING)
+    except OSError:
+        pass
+
+
+def do_revert():
+    p = load_pending()
+    if not p:
+        return False
+    undo = [x for x in p.get("undo", []) if isinstance(x, str)]
+    write_lines(undo)
+    drop_pending()
+    return True
+
+
+def maybe_expire():
+    """Прошлая смена не подтверждена и срок вышел (перезагрузка, сбой фонового процесса): вернуть прежнее."""
+    p = load_pending()
+    if p and time.time() >= float(p.get("deadline", 0)) + 1:
+        do_revert()
+        return True
+    return False
+
+
+def spawn_watch(deadline):
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "expire", str(deadline)],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True, close_fds=True)
+
+
+def commit(lines):
+    """Записать новые настройки и запустить откат; прежние настройки запоминаются один раз на всю серию смен."""
+    p = load_pending()
+    undo = p["undo"] if p and isinstance(p.get("undo"), list) else flatten(read_saved())
+    deadline = int(time.time()) + SECS
+    save_pending({"deadline": deadline, "undo": undo})
+    notes = write_lines(lines)
+    spawn_watch(deadline)
+    print("ok %d" % SECS)
+    for n in notes:
+        print(n)
+
+
+# ---------- проверка значений ----------
+def monitor_by_name(live, name):
+    for m in live:
+        if m.get("name") == name:
+            return m
+    return None
+
+
+def norm_mode(m, val):
+    if val in ("preferred", "highres", "highrr"):
+        return val
+    mt = re.match(r"^(\d{3,5})x(\d{3,5})(?:@([0-9]+(?:\.[0-9]+)?))?$", val)
+    if not mt:
+        die("режим: ШИРИНАxВЫСОТА@ГЦ, например 1920x1080@144.00")
+    w, h = int(mt[1]), int(mt[2])
+    modes = parse_modes(m)
+    if not modes:
+        return val
+    cands = [x for x in modes if x[0] == w and x[1] == h]
+    if not cands:
+        die("экран %s не умеет %dx%d" % (m.get("name"), w, h))
+    if mt[3] is None:
+        best = max(cands, key=lambda x: float(x[2]))
+    else:
+        best = min(cands, key=lambda x: abs(float(x[2]) - float(mt[3])))
+        if abs(float(best[2]) - float(mt[3])) > 0.6:
+            die("%dx%d на частоте %s Гц экран %s не умеет" % (w, h, mt[3], m.get("name")))
+    return "%dx%d@%s" % (w, h, best[2])
+
+
+def norm_scale(val):
+    if val == "auto":
+        return "auto"
+    try:
+        f = float(val)
+    except ValueError:
+        die("масштаб: число от 0.5 до 4 или auto")
+    if not (0.5 <= f <= 4):
+        die("масштаб: число от 0.5 до 4 или auto")
+    return fmt_num(f)
+
+
+def place(live, m, spec, new_scale, new_rotate, new_res):
+    """pos=right-of:ДРУГОЙ и подобное в координаты ИКСxИГРЕК по живым размерам экранов."""
+    if spec == "auto":
+        return "auto"
+    if re.match(r"^-?\d{1,5}x-?\d{1,5}$", spec):
+        return spec
+    mt = re.match(r"^(right-of|left-of|above|below):([A-Za-z0-9_-]+)$", spec)
+    if not mt:
+        die("положение: auto, ИКСxИГРЕК или right-of|left-of|above|below:ЭКРАН")
+    o = monitor_by_name(live, mt[2])
+    if o is None or o.get("name") == m.get("name"):
+        die("нет такого другого экрана: %s" % mt[2])
+    if o.get("disabled"):
+        die("экран %s выключен" % mt[2])
+    ow, oh = logical_size(o)
+    tw, th = logical_size(m, new_scale, new_rotate, new_res)
+    ox, oy = int(o.get("x") or 0), int(o.get("y") or 0)
+    if mt[1] == "right-of":
+        x, y = ox + round(ow), oy
+    elif mt[1] == "left-of":
+        x, y = ox - round(tw), oy
+    elif mt[1] == "above":
+        x, y = ox, oy - round(th)
+    else:
+        x, y = ox, oy + round(oh)
+    return "%dx%d" % (x, y)
+
+
+# ---------- команды ----------
+def cmd_list():
+    maybe_expire()
+    live = live_monitors()
+    if live is None:
+        print(json.dumps({"ok": False, "error": "hyprctl не отвечает: Hyprland запущен?"}, ensure_ascii=False))
+        return
+    saved = read_saved()
+    mons = []
+    for m in live:
+        name = str(m.get("name", ""))
+        if not NAME_RE.match(name):
+            continue
+        modes = parse_modes(m)
+        order, groups = [], {}
+        for w, h, r in modes:
+            k = "%dx%d" % (w, h)
+            if k not in groups:
+                groups[k] = {"res": k, "w": w, "h": h, "rates": [], "scales": []}
+                order.append(k)
+            if r not in groups[k]["rates"]:
+                groups[k]["rates"].append(r)
+        for k in order:
+            g = groups[k]
+            g["rates"].sort(key=lambda x: -float(x))
+            g["scales"] = [fmt_num(s) for s in SCALES if scale_ok(g["w"], g["h"], s)]
+        cur_res = "%dx%d" % (int(m.get("width") or 0), int(m.get("height") or 0))
+        cur_rate = ""
+        if cur_res in groups:
+            rr = float(m.get("refreshRate") or 0)
+            cur_rate = min(groups[cur_res]["rates"], key=lambda x: abs(float(x) - rr))
+        sv = saved.get(name, {})
+        mons.append({
+            "name": name,
+            "desc": str(m.get("description", "")),
+            "enabled": not m.get("disabled"),
+            "res": cur_res,
+            "rate": cur_rate,
+            "x": int(m.get("x") or 0),
+            "y": int(m.get("y") or 0),
+            "scale": fmt_num(float(m.get("scale") or 1)),
+            "rotate": int(m.get("transform") or 0),
+            "vrr": int(sv["vrr"]) if "vrr" in sv else (1 if m.get("vrr") else 0),
+            "mirror": sv.get("mirror", ""),
+            "modes": [groups[k] for k in order],
+            "preferred": ("%dx%d@%s" % modes[0]) if modes else "",
+            "saved": sv,
+            "userlua": user_rule(name),
+        })
+    p = load_pending()
+    left = max(0, int(float(p.get("deadline", 0)) - time.time() + 0.999)) if p else 0
+    print(json.dumps({"ok": True, "monitors": mons, "pending": left}, ensure_ascii=False))
+
+
+def cmd_set(args):
+    if len(args) < 2:
+        die("set ЭКРАН поле=значение… (mode scale rotate vrr on pos mirror)")
+    name, items = args[0], args[1:]
+    if not NAME_RE.match(name):
+        die("имя экрана: буквы, цифры, дефис и подчёркивание")
+    live = live_monitors()
+    if live is None:
+        die("hyprctl не отвечает: Hyprland запущен?")
+    m = monitor_by_name(live, name)
+    if m is None:
+        die("экран %s не найден (есть: %s)" % (name, " ".join(str(x.get("name")) for x in live)))
+    if user_rule(name):
+        die("в ~/.config/hypr/user.lua есть своя строка hl.monitor для %s: она сильнее настроек, правь её там или удали" % name)
+    saved = read_saved()
+    cur = dict(saved.get(name, {}))
+    want = {}
+    for it in items:
+        if "=" not in it:
+            die("ожидалось поле=значение, получено: %s" % it)
+        k, v = it.split("=", 1)
+        if k not in ("mode", "scale", "pos", "rotate", "vrr", "mirror", "on"):
+            die("неизвестное поле: %s (mode scale pos rotate vrr mirror on)" % k)
+        want[k] = v
+    new_res = None
+    if "mode" in want:
+        cur["mode"] = norm_mode(m, want["mode"])
+        mt = re.match(r"^(\d+)x(\d+)", cur["mode"])
+        if mt:
+            new_res = (int(mt[1]), int(mt[2]))
+    if "scale" in want:
+        cur["scale"] = norm_scale(want["scale"])
+    if "rotate" in want:
+        if want["rotate"] not in ("0", "1", "2", "3"):
+            die("поворот: 0, 1, 2 или 3 (на 0, 90, 180, 270 градусов)")
+        cur["rotate"] = want["rotate"]
+    if "vrr" in want:
+        if want["vrr"] not in ("0", "1", "2"):
+            die("vrr: 0 (выкл), 1 (вкл) или 2 (только в полноэкранных играх)")
+        cur["vrr"] = want["vrr"]
+    if "on" in want:
+        if want["on"] not in ("0", "1"):
+            die("on: 0 (выключить экран) или 1 (включить)")
+        if want["on"] == "0":
+            others = [x for x in live if x.get("name") != name and not x.get("disabled")]
+            if not others:
+                die("нельзя выключить единственный включённый экран")
+            cur["off"] = "1"
+        else:
+            cur.pop("off", None)
+    if "mirror" in want:
+        if want["mirror"] in ("none", ""):
+            cur.pop("mirror", None)
+        else:
+            o = monitor_by_name(live, want["mirror"])
+            if o is None or want["mirror"] == name:
+                die("дублировать можно только другой подключённый экран")
+            cur["mirror"] = want["mirror"]
+    if "pos" in want:
+        cur["pos"] = place(live, m, want["pos"], cur.get("scale") if cur.get("scale") not in (None, "auto") else None,
+                           cur.get("rotate"), new_res)
+    if cur:
+        saved[name] = cur
+    else:
+        saved.pop(name, None)
+    commit(flatten(saved))
+
+
+def cmd_reset(args):
+    saved = read_saved()
+    if args:
+        if not NAME_RE.match(args[0]):
+            die("имя экрана: буквы, цифры, дефис и подчёркивание")
+        saved.pop(args[0], None)
+    else:
+        saved = {}
+    commit(flatten(saved))
+
+
+def cmd_keep():
+    p = load_pending()
+    drop_pending()
+    print("ok" if p else "нечего подтверждать")
+
+
+def cmd_revert():
+    if do_revert():
+        print("ok: прежние настройки возвращены")
+    else:
+        print("нечего возвращать")
+
+
+def cmd_status():
+    p = load_pending()
+    if not p:
+        print("idle")
+        return
+    print("pending %d" % max(0, int(float(p.get("deadline", 0)) - time.time() + 0.999)))
+
+
+def cmd_expire(args):
+    try:
+        deadline = int(args[0])
+    except (IndexError, ValueError):
+        return
+    time.sleep(max(0.0, deadline - time.time()) + 0.5)
+    p = load_pending()
+    # если за это время начали новую смену, срок другой: за неё отвечает её собственный процесс
+    if p and int(float(p.get("deadline", 0))) == deadline:
+        do_revert()
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    rest = argv[2:]
+    if cmd == "list":
+        cmd_list()
+    elif cmd == "set":
+        cmd_set(rest)
+    elif cmd == "reset":
+        cmd_reset(rest)
+    elif cmd == "keep":
+        cmd_keep()
+    elif cmd == "revert":
+        cmd_revert()
+    elif cmd == "status":
+        cmd_status()
+    elif cmd == "recover":
+        maybe_expire()
+    elif cmd == "expire":
+        cmd_expire(rest)
+    else:
+        print("rice-monitors list | set ЭКРАН поле=значение… | keep | revert | reset [ЭКРАН] | status | recover", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

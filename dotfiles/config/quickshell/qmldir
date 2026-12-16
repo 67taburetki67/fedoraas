@@ -34,6 +34,7 @@ SettingsAutostart 1.0 SettingsAutostart.qml
 SettingsWifi 1.0 SettingsWifi.qml
 SettingsBluetooth 1.0 SettingsBluetooth.qml
 SettingsSounds 1.0 SettingsSounds.qml
+SettingsMonitors 1.0 SettingsMonitors.qml
 SettingsHealth 1.0 SettingsHealth.qml
 Settings 1.0 Settings.qml
 SoundPad 1.0 SoundPad.qml

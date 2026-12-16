@@ -60,6 +60,7 @@ hl.layer_rule({ match = { namespace = "cheatsheet" },     blur = true, ignore_al
 hl.layer_rule({ match = { namespace = "notes" },          blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "wallpick" },       blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "soundpad" },       blur = true, ignore_alpha = 0.3 })
+hl.layer_rule({ match = { namespace = "clip" },            blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "waybar" },         animation = "slide top" })
 hl.layer_rule({ match = { namespace = "swaync-.*" },      animation = "slide right" })
 
@@ -176,8 +177,9 @@ hl.bind("Print", hl.dsp.exec_cmd("$HOME/.local/bin/shot.sh region"))
 hl.bind(mod .. " + Print", hl.dsp.exec_cmd("$HOME/.local/bin/shot.sh full"))
 hl.bind(mod .. " + SHIFT + Print", hl.dsp.exec_cmd("$HOME/.local/bin/shot.sh edit"))
 hl.bind(mod .. " + CTRL + S", hl.dsp.exec_cmd("$HOME/.local/bin/shot.sh region"))
-hl.bind(mod .. " + SHIFT + V", hl.dsp.exec_cmd("$HOME/.local/bin/clip.sh"))
+hl.bind(mod .. " + SHIFT + V", hl.dsp.exec_cmd("quickshell ipc call clip toggle"))
 hl.bind(mod .. " + SHIFT + P", hl.dsp.exec_cmd("$HOME/.local/bin/perf toggle"))
+hl.bind(mod .. " + L", hl.dsp.exec_cmd("$HOME/.local/bin/rice-lock"))
 
 -- режим, пока открыт оверлей виджетов (входит и выходит Quickshell)
 hl.define_submap("widgets", function()
@@ -188,9 +190,6 @@ end)
 -- запуск сессии: один обработчик
 hl.on("hyprland.start", function()
   hl.exec_cmd("hyprctl setcursor Bibata-Modern-Classic 24")
-  -- история буфера работает только при установленном cliphist
-  hl.exec_cmd("sh -c 'command -v cliphist >/dev/null 2>&1 && exec wl-paste --type text --watch cliphist store'")
-  hl.exec_cmd("sh -c 'command -v cliphist >/dev/null 2>&1 && exec wl-paste --type image --watch cliphist store'")
   hl.exec_cmd("$HOME/.local/bin/theme wall apply")
   hl.exec_cmd("$HOME/.local/bin/rice up")
 end)

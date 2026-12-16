@@ -38,6 +38,7 @@ SettingsMonitors 1.0 SettingsMonitors.qml
 SettingsHealth 1.0 SettingsHealth.qml
 Settings 1.0 Settings.qml
 SoundPad 1.0 SoundPad.qml
+ClipPanel 1.0 ClipPanel.qml
 NotesView 1.0 NotesView.qml
 Launcher 1.0 Launcher.qml
 WTxt 1.0 WTxt.qml

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# rice-lock: заблокировать экран (hyprlock). Зовут кнопка в быстрых настройках, лаунчер, SUPER+L и крышка (rice-lid).
+# hyprlock пишет лог в стандартный вывод: если его запустить с каналом от Quickshell, а канал потом закроется, он умирает
+# от SIGPIPE и экран не блокируется. Поэтому вывод и ввод отвязываются от того, кто нас позвал.
+if ! command -v hyprlock >/dev/null 2>&1; then
+  command -v notify-send >/dev/null 2>&1 && notify-send "Экран блокировки" "hyprlock не установлен: ./install.sh --with-lock"
+  exit 1
+fi
+pgrep -x hyprlock >/dev/null 2>&1 && exit 0     # уже заблокирован: второй hyprlock не нужен
+setsid -f hyprlock >/dev/null 2>&1 </dev/null

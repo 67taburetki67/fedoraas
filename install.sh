@@ -51,13 +51,14 @@ ask()       { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " a; [ "$a" = y ]
 
 # без этих пакетов сессия не заработает; всё остальное лишь отключает отдельные функции
 CRITICAL="hyprland quickshell waybar SwayNotificationCenter foot swaybg wl-clipboard xdg-desktop-portal-hyprland"
-OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox cliphist qt6-qtmultimedia qt6-qtimageformats"
-APPS="btop fastfetch mousepad Thunar loupe evince mpv file-roller"
+OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox wtype qt6-qtmultimedia qt6-qtimageformats"
+APPS="btop fastfetch mousepad Thunar loupe evince mpv file-roller thunar-archive-plugin zip unzip"
 LOCKP="hyprlock hypridle"
 
 feature() {
   case "$1" in
-    cliphist) echo "история буфера обмена (SUPER+SHIFT+V)" ;;
+    wtype) echo "вставка по клику в истории буфера (без него запись только копируется)" ;;
+    thunar-archive-plugin|zip|unzip) echo "«Создать архив» и «Распаковать» в Thunar (zip, tar.gz, tar.xz)" ;;
     satty) echo "разметка скриншотов (без неё сохраняется обычный снимок)" ;;
     hyprsunset) echo "ночной режим (нужен hyprsunset, его нет в репозиториях Fedora)" ;;
     socat) echo "номера рабочих столов в панели" ;;
@@ -70,7 +71,7 @@ feature() {
     jetbrains-mono-fonts) echo "шрифт интерфейса" ;;
     qt6-qtmultimedia) echo "видео в качестве анимированных обоев (GIF работают и без него)" ;;
     qt6-qtimageformats) echo "анимированные WebP-обои" ;;
-    fuzzel) echo "выбор из истории буфера" ;;
+    fuzzel) echo "выбор файла при вставке в заметки" ;;
     *) echo "часть возможностей" ;;
   esac
 }
@@ -78,7 +79,6 @@ feature() {
 # часть пакетов есть только в сторонних репозиториях (COPR), подсказываем где
 hint() {
   case "$1" in
-    cliphist) echo "; есть в COPR alternateved/cliphist: sudo dnf copr enable alternateved/cliphist && sudo dnf install cliphist" ;;
     *) ;;
   esac
 }

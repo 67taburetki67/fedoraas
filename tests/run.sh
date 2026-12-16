@@ -1702,6 +1702,98 @@ check "Quickshell: быстрые настройки: ночной режим ч
   ! grep -q "btscan.sh\", \"12\"\], \"ищу" "$f" || exit 3' "$QSD2"
 rm -rf "${QT:?}"
 
+check "rice-lock: hyprlock получает пустой ввод и вывод (не канал Quickshell), второй не запускается, без hyprlock уведомление и код 1" bash -c 'h="$0/lk"; rm -rf "$h"; mkdir -p "$h/bin"
+  printf "#!/bin/sh\necho \"start \$(readlink /proc/\$\$/fd/0) \$(readlink /proc/\$\$/fd/1) \$(readlink /proc/\$\$/fd/2)\" >> \"%s/calls\"\nsleep 2\n" "$h" > "$h/bin/hyprlock"
+  printf "#!/bin/sh\necho \"notify \$*\" >> \"%s/calls\"\n" "$h" > "$h/bin/notify-send"; chmod +x "$h/bin/"*
+  : > "$h/calls"
+  echo | PATH="$h/bin:$PATH" bash "$1" 2>&1 | cat; sleep 0.4
+  [ "$(grep -c ^start "$h/calls")" = 1 ] && grep -qx "start /dev/null /dev/null /dev/null" "$h/calls" || { cat "$h/calls"; exit 1; }
+  PATH="$h/bin:$PATH" bash "$1" >/dev/null 2>&1; sleep 0.3; [ "$(grep -c ^start "$h/calls")" = 1 ] || exit 2
+  pkill -f "$h/bin/hyprlock"; sleep 0.2; : > "$h/calls"; mkdir -p "$h/empty"; rm -f "$h/bin/hyprlock"
+  PATH="$h/bin:/usr/bin:/bin" bash "$1" >/dev/null 2>&1; rc=$?
+  { ! command -v hyprlock >/dev/null; } || exit 0   # на машине, где hyprlock настоящий, последняя проверка бессмысленна
+  [ "$rc" = 1 ] && grep -q "^notify .*hyprlock" "$h/calls"' "$RSH" "$D/local/bin/rice-lock"
+check "Блокировка: кнопка быстрых настроек, лаунчер и SUPER+L зовут rice-lock, а не голый hyprlock" bash -c 'q="$0/config/quickshell"
+  grep -q "rice-lock" "$q/QuickSettings.qml" && grep -q "rice-lock" "$q/Launcher.qml" && ! grep -q "setsid -f hyprlock" "$q/QuickSettings.qml" "$q/Launcher.qml" &&
+  grep -qF "hl.bind(mod .. \" + L\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/rice-lock\"))" "$0/config/hypr/monochrome.lua" && grep -q "\"SUPER + L\"" "$q/keybinds.json" && grep -q "SUPER+L" "$0/../README.md"' "$D"
+echo "== история буфера (rice-clip, панель SUPER+SHIFT+V), архивы в Thunar =="
+CLB="$D/local/bin/rice-clip"
+CLT=$(mktemp -d); mkdir -p "$CLT/bin"
+printf '#!/bin/sh\n[ "$1" = "--list-types" ] && { cat "$CLIP_TYPES" 2>/dev/null; exit 0; }\n' > "$CLT/bin/wl-paste"
+printf '#!/bin/sh\necho "wlcopy $*" >> "$CLIP_CALLS"; cat > "$CLIP_DATA"\n' > "$CLT/bin/wl-copy"
+printf '#!/bin/sh\necho "wtype $*" >> "$CLIP_CALLS"\n' > "$CLT/bin/wtype"
+printf '#!/bin/sh\necho "{\\"class\\": \\"$CLIP_CLASS\\"}"\n' > "$CLT/bin/hyprctl"
+chmod +x "$CLT/bin/"*
+export CLT CLB
+check "rice-clip: текст и картинка попадают в историю, новые первыми, повтор поднимается наверх без дубля, пустое и бинарное пропускается" bash -c '
+  cr() { PATH="$CLT/bin:$PATH" RICE_CLIP_DIR="$CLT/d1" CLIP_TYPES="$CLT/types" python3 -I "$CLB" "$@"; }
+  rm -rf "$CLT/d1"; : > "$CLT/types"
+  printf "привет\nмир" | cr store text; sleep 0.01; printf "второе" | cr store text; sleep 0.01
+  printf "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x20xx" | cr store image; sleep 0.01
+  printf "привет\nмир" | cr store text
+  printf "   \n\t" | cr store text; printf "a\0b" | cr store text; printf "не картинка" | cr store image
+  [ "$(cr status)" = "on 3" ] || { cr status; exit 1; }
+  cr list | python3 -I -c "
+import json, sys
+d = json.load(sys.stdin); i = d[\"items\"]
+assert d[\"ok\"] and not d[\"paused\"] and [x[\"kind\"] for x in i] == [\"text\", \"image\", \"text\"], [x[\"kind\"] for x in i]
+assert i[0][\"text\"] == \"привет\nмир\" and i[0][\"lines\"] == 2 and i[2][\"text\"] == \"второе\"
+assert i[1][\"w\"] == 16 and i[1][\"h\"] == 32 and i[1][\"path\"].endswith(\".png\")
+"' 
+check "rice-clip: то, что программа пометила как пароль (passwordManagerHint), не запоминается; пауза и «запоминать снова»" bash -c '
+  cr() { PATH="$CLT/bin:$PATH" RICE_CLIP_DIR="$CLT/d2" CLIP_TYPES="$CLT/types" python3 -I "$CLB" "$@"; }
+  rm -rf "$CLT/d2"; printf "text/plain\nx-kde-passwordManagerHint\n" > "$CLT/types"
+  printf "секрет123" | cr store text; [ "$(cr status)" = "on 0" ] || exit 1
+  : > "$CLT/types"; printf "обычный" | cr store text; [ "$(cr status)" = "on 1" ] || exit 2
+  cr pause >/dev/null; printf "в паузе" | cr store text; [ "$(cr status)" = "paused 1" ] || exit 3
+  cr list | python3 -I -c "import json,sys; assert json.load(sys.stdin)[\"paused\"] is True" || exit 4
+  cr resume >/dev/null; printf "после" | cr store text; [ "$(cr status)" = "on 2" ]'
+check "rice-clip: лимит записей, удаление одной записи, очистка, неверный номер отвергается, каталог закрыт для других" bash -c '
+  cr() { PATH="$CLT/bin:$PATH" RICE_CLIP_DIR="$CLT/d3" RICE_CLIP_MAX=5 CLIP_TYPES="$CLT/types" python3 -I "$CLB" "$@"; }
+  rm -rf "$CLT/d3"; : > "$CLT/types"
+  for i in 1 2 3 4 5 6 7 8; do printf "запись $i" | cr store text; done
+  [ "$(cr status)" = "on 5" ] || exit 1
+  cr list | python3 -I -c "import json,sys; t=[x[\"text\"] for x in json.load(sys.stdin)[\"items\"]]; assert t == [\"запись %d\" % n for n in (8,7,6,5,4)], t" || exit 2
+  id=$(cr list | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"items\"][1][\"id\"])")
+  cr delete "$id" >/dev/null && [ "$(cr status)" = "on 4" ] || exit 3
+  ! cr delete "$id" 2>/dev/null && ! cr delete "../../etc/passwd" 2>/dev/null && ! cr copy "1;rm" 2>/dev/null || exit 4
+  [ "$(stat -c %a "$CLT/d3")" = 700 ] || exit 5
+  cr clear >/dev/null; [ "$(cr status)" = "on 0" ]'
+check "rice-clip copy/paste: кладёт в wl-copy с нужным типом, в обычном окне Ctrl+V, в терминале Ctrl+Shift+V, без wtype только копирует" bash -c '
+  cr() { PATH="$CLT/bin:$PATH" RICE_CLIP_DIR="$CLT/d4" CLIP_TYPES="$CLT/types" CLIP_CALLS="$CLT/calls" CLIP_DATA="$CLT/data" CLIP_CLASS="$CLASS" RICE_CLIP_PASTE_DELAY=0 python3 -I "$CLB" "$@"; }
+  rm -rf "$CLT/d4" "$CLT/calls"; : > "$CLT/types"; CLASS=firefox
+  printf "привет\nмир" | cr store text; id=$(cr list | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"items\"][0][\"id\"])")
+  cr copy "$id" >/dev/null; [ "$(cat "$CLT/data")" = "$(printf "привет\nмир")" ] && grep -qx "wlcopy --type text/plain;charset=utf-8" "$CLT/calls" && ! grep -q wtype "$CLT/calls" || { cat "$CLT/calls"; exit 1; }
+  : > "$CLT/calls"; cr paste "$id" | grep -q "вставлено" && grep -qx "wtype -M ctrl -k v -m ctrl" "$CLT/calls" || { cat "$CLT/calls"; exit 2; }
+  : > "$CLT/calls"; CLASS=foot cr paste "$id" >/dev/null; grep -qx "wtype -M ctrl -M shift -k v -m shift -m ctrl" "$CLT/calls" || { cat "$CLT/calls"; exit 3; }
+  printf "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x10yy" | cr store image; iid=$(cr list | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"items\"][0][\"id\"])")
+  : > "$CLT/calls"; cr copy "$iid" >/dev/null; grep -qx "wlcopy --type image/png" "$CLT/calls" || { cat "$CLT/calls"; exit 4; }
+  rm "$CLT/bin/wtype"; : > "$CLT/calls"; out=$(cr paste "$id"); r=$?; printf "#!/bin/sh\necho \"wtype \$*\" >> \"\$CLIP_CALLS\"\n" > "$CLT/bin/wtype"; chmod +x "$CLT/bin/wtype"
+  [ $r = 0 ] && grep -q "wtype" <<<"$out" && grep -q "скопировано" <<<"$out" && ! grep -q "^wtype" "$CLT/calls"'
+check "rice-clip watch: запускает два wl-paste --watch (текст и картинки), по TERM гасит оба, если один упал, выходит с ошибкой" bash -c '
+  h="$CLT/w"; rm -rf "$h"; mkdir -p "$h/bin"; sl="30.$$"
+  printf "#!/bin/sh\necho \"\$*\" >> \"%s/pastes\"\nexec sleep %s\n" "$h" "$sl" > "$h/bin/wl-paste"; chmod +x "$h/bin/wl-paste"
+  PATH="$h/bin:$PATH" python3 -I "$CLB" watch & p=$!; sleep 1.2
+  [ "$(wc -l < "$h/pastes")" = 2 ] && grep -q "^--type text --watch .*rice-clip store text$" "$h/pastes" && grep -q "^--type image --watch .*rice-clip store image$" "$h/pastes" || { cat "$h/pastes"; kill $p; pkill -x -f "sleep $sl"; exit 1; }
+  kill -TERM $p; wait $p 2>/dev/null; sleep 0.5
+  if pgrep -x -f "sleep $sl" >/dev/null; then pkill -x -f "sleep $sl"; exit 2; fi
+  printf "#!/bin/sh\nif [ \"\$2\" = image ]; then exit 3; fi\nexec sleep %s\n" "$sl" > "$h/bin/wl-paste"
+  PATH="$h/bin:$PATH" python3 -I "$CLB" watch; rc=$?; sleep 0.5
+  if pgrep -x -f "sleep $sl" >/dev/null; then pkill -x -f "sleep $sl"; exit 4; fi
+  [ $rc = 1 ]'
+check "rice: служба clip (rice up clip) запускает rice-clip watch под надзором, входит в общий список и в status" bash -c '
+  r="$0/rice"; grep -q "^    clip)" "$r" && grep -q "start clip \"\$HOME/.local/bin/rice-clip\" watch" "$r" && grep -qE "^ALL=\"[^\"]* clip " "$r" && grep -q "rice-clip watch" "$r" &&
+  grep -q "wtype" "$0/rice-check" && ! grep -rq "cliphist" "$0/../config/hypr/monochrome.lua" "$r" "$0/rice-check"' "$D/local/bin"
+check "SUPER+SHIFT+V открывает панель ClipPanel (IPC clip), панель подключена и описана в шпаргалке, старый clip.sh убран" bash -c 'q="$0/config/quickshell"
+  grep -qF "hl.bind(mod .. \" + SHIFT + V\", hl.dsp.exec_cmd(\"quickshell ipc call clip toggle\"))" "$0/config/hypr/monochrome.lua" && grep -q "namespace = \"clip\"" "$0/config/hypr/monochrome.lua" &&
+  grep -q "target: \"clip\"" "$q/ClipPanel.qml" && grep -q "ClipPanel" "$q/shell.qml" && grep -q "ClipPanel 1.0 ClipPanel.qml" "$q/qmldir" &&
+  grep -q "rice-clip" "$q/ClipPanel.qml" && grep -q "\"paste\"" "$q/ClipPanel.qml" && grep -q "\"clear\"" "$q/ClipPanel.qml" && grep -q "\"delete\"" "$q/ClipPanel.qml" && [ ! -e "$0/local/bin/clip.sh" ]' "$D"
+check "install.sh: wtype (вставка по клику), thunar-archive-plugin, zip и unzip в списках пакетов, cliphist из COPR больше не нужен" bash -c 'i="$0/install.sh"
+  grep -E "^OPTIONAL=" "$i" | grep -qw wtype && grep -E "^APPS=" "$i" | grep -qw thunar-archive-plugin && grep -E "^APPS=" "$i" | grep -qw zip && grep -E "^APPS=" "$i" | grep -qw unzip && grep -E "^APPS=" "$i" | grep -qw file-roller && ! grep -q cliphist "$i"' "$ROOT"
+check "README описывает историю буфера и архивы в Thunar" bash -c 'grep -q "rice-clip" "$0/README.md" && grep -q "SUPER+SHIFT+V" "$0/README.md" && grep -q "thunar-archive-plugin" "$0/README.md" && ! grep -q "COPR.*cliphist\|cliphist.*только из COPR" "$0/README.md"' "$ROOT"
+rm -rf "${CLT:?}"
+unset CLT CLB
+
 echo "== мониторы (rice-monitors, страница «Мониторы») =="
 RMB="$D/local/bin/rice-monitors"
 MT=$(mktemp -d)

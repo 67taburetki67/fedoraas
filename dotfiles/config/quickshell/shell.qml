@@ -350,6 +350,7 @@ ShellRoot {
   Cheatsheet { }
   Settings { }
   SoundPad { }
+  ClipPanel { }
   NotesView { id: notesView }
 
   IpcHandler {

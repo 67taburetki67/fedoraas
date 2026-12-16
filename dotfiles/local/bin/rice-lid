@@ -49,7 +49,7 @@ do_logout() {
 }
 do_lock() {
   if command -v hyprlock >/dev/null 2>&1; then
-    pgrep -x hyprlock >/dev/null 2>&1 || setsid -f hyprlock >/dev/null 2>&1 </dev/null
+    "$(dirname "$0")/rice-lock" 2>/dev/null || { pgrep -x hyprlock >/dev/null 2>&1 || setsid -f hyprlock >/dev/null 2>&1 </dev/null; }
   else
     tell "Крышка закрыта, а hyprlock не установлен" "Поставить: ./install.sh --with-lock"
   fi

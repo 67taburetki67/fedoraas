@@ -1005,7 +1005,7 @@ Scope {
           Flow {
             width: parent.width
             spacing: 8
-            Pill { label: "заблокировать"; visible: qk.hasLock; onClicked: { qk.shown = false; qk.run(["sh", "-c", "command -v hyprlock >/dev/null 2>&1 && setsid -f hyprlock || notify-send 'Экран блокировки' 'hyprlock не установлен: ./install.sh --with-lock'"]); } }
+            Pill { label: "заблокировать"; visible: qk.hasLock; onClicked: { qk.shown = false; qk.run([Quickshell.env("HOME") + "/.local/bin/rice-lock"]); } }
             Pill { label: "сон"; visible: !qk.isVm; onClicked: { qk.shown = false; qk.run(["systemctl", "suspend"]); } }
             Pill { label: "выйти"; onClicked: qk.run(["hyprctl", "dispatch", "hl.dsp.exit()"]) }
             Pill { label: qk.confirm === "reboot" ? "точно?" : "перезагрузка"; active: qk.confirm === "reboot"; onClicked: qk.confirmed("reboot", ["systemctl", "reboot"]) }

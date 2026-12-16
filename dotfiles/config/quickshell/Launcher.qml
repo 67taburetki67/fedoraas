@@ -40,7 +40,7 @@ Scope {
       { name: "Шпаргалка клавиш", sub: "все сочетания", kw: "keys cheatsheet бинды клавиши", cmd: ipc("cheatsheet"), key: "a:cheat" },
       { name: "Следующие обои", sub: "в текущей теме", kw: "wallpaper обои", cmd: [ln.bin + "/theme", "wall", "next"], key: "a:wall" },
       { name: "Случайные обои", sub: "в текущей теме", kw: "wallpaper обои random", cmd: [ln.bin + "/theme", "wall", "random"], key: "a:wallr" },
-      { name: "Заблокировать", sub: "экран блокировки", kw: "lock блокировка", cmd: ["sh", "-c", "command -v hyprlock >/dev/null 2>&1 && setsid -f hyprlock || notify-send 'Экран блокировки' 'hyprlock не установлен: ./install.sh --with-lock'"], key: "a:lock" },
+      { name: "Заблокировать", sub: "экран блокировки", kw: "lock блокировка", cmd: [Quickshell.env("HOME") + "/.local/bin/rice-lock"], key: "a:lock" },
       { name: "Сон", sub: "приостановить систему", kw: "suspend sleep сон", cmd: ["sh", "-c", "if systemd-detect-virt -q; then notify-send 'Сон' 'В виртуальной машине сон отключён: она не проснётся'; else systemctl suspend; fi"], key: "a:sleep" },
       { name: "Выйти из сессии", sub: "закрыть Hyprland", kw: "logout exit выход", cmd: ["hyprctl", "dispatch", "hl.dsp.exit()"], key: "a:exit", confirm: true },
       { name: "Перезагрузка", sub: "перезагрузить компьютер", kw: "reboot restart перезагрузка", cmd: ["systemctl", "reboot"], key: "a:reboot", confirm: true },

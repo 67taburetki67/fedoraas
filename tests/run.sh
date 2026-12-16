@@ -1713,6 +1713,57 @@ check "rice-lock: hyprlock получает пустой ввод и вывод 
   PATH="$h/bin:/usr/bin:/bin" bash "$1" >/dev/null 2>&1; rc=$?
   { ! command -v hyprlock >/dev/null; } || exit 0   # на машине, где hyprlock настоящий, последняя проверка бессмысленна
   [ "$rc" = 1 ] && grep -q "^notify .*hyprlock" "$h/calls"' "$RSH" "$D/local/bin/rice-lock"
+check "rice-lock info: приветствие по времени суток с именем из системной записи, батарея с состоянием, без батареи пусто" bash -c '
+  h="$0/lkinfo"; rm -rf "$h"; mkdir -p "$h/bin" "$h/ps/BAT0" "$h/ps/AC"
+  printf "#!/bin/sh\necho \"anna:x:1000:1000:Анна Иванова,,,:/home/anna:/bin/bash\"\n" > "$h/bin/getent"; printf "#!/bin/sh\necho anna\n" > "$h/bin/id"; chmod +x "$h/bin/"*
+  g() { PATH="$h/bin:$PATH" RICE_LOCK_HOUR="$1" bash "$2" info greeting; }
+  [ "$(g 04 "$1")" = "Доброй ночи, Анна" ] && [ "$(g 05 "$1")" = "Доброе утро, Анна" ] && [ "$(g 10 "$1")" = "Доброе утро, Анна" ] && [ "$(g 11 "$1")" = "Добрый день, Анна" ] &&
+  [ "$(g 16 "$1")" = "Добрый день, Анна" ] && [ "$(g 17 "$1")" = "Добрый вечер, Анна" ] && [ "$(g 22 "$1")" = "Добрый вечер, Анна" ] && [ "$(g 23 "$1")" = "Доброй ночи, Анна" ] && [ "$(g 08 "$1")" = "Доброе утро, Анна" ] || exit 1
+  printf "#!/bin/sh\necho \"anna:x:1000:1000::/home/anna:/bin/bash\"\n" > "$h/bin/getent"
+  [ "$(g 12 "$1")" = "Добрый день, anna" ] || exit 2
+  echo 87 > "$h/ps/BAT0/capacity"; echo Charging > "$h/ps/BAT0/status"
+  b() { RICE_POWER_SUPPLY="$h/ps" bash "$1" info battery; }
+  [ "$(b "$1")" = "Батарея 87%  ·  заряжается" ] || exit 3
+  echo Discharging > "$h/ps/BAT0/status"; [ "$(b "$1")" = "Батарея 87%" ] || exit 4
+  echo Full > "$h/ps/BAT0/status"; echo 100 > "$h/ps/BAT0/capacity"; [ "$(b "$1")" = "Батарея 100%  ·  заряжена" ] || exit 5
+  rm -rf "$h/ps/BAT0"; [ -z "$(b "$1")" ] || exit 6
+  ! bash "$1" info nonsense 2>/dev/null' "$RSH" "$D/local/bin/rice-lock"
+check "экран блокировки: шаблон hyprlock.conf с карточкой, приветствием и батареей, только известные hyprlock ключи (опечатка показалась бы красным текстом на экране)" python3 -I - "$D/config/themes/templates/hyprlock.conf" <<'PY'
+import re, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+known = {
+    "general": {"hide_cursor"},
+    "background": {"monitor", "path", "color", "blur_passes", "blur_size", "brightness", "noise", "contrast", "vibrancy"},
+    "label": {"monitor", "text", "color", "font_size", "font_family", "position", "halign", "valign"},
+    "shape": {"monitor", "size", "color", "rounding", "border_size", "border_color", "position", "halign", "valign"},
+    "input-field": {"monitor", "size", "outline_thickness", "rounding", "dots_size", "dots_spacing", "dots_center", "outer_color",
+                    "inner_color", "font_color", "check_color", "fail_color", "capslock_color", "fade_on_empty", "placeholder_text",
+                    "fail_text", "position", "halign", "valign"},
+}
+kinds = []
+depth = 0
+cur = None
+for raw in src.splitlines():
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        continue
+    m = re.match(r"^([a-z-]+)\s*\{$", line)
+    if m and depth == 0:
+        cur = m.group(1); kinds.append(cur); depth = 1
+        assert cur in known, "неизвестный блок " + cur
+        continue
+    if line == "}":
+        depth = 0; cur = None
+        continue
+    if depth == 1:
+        key = line.split("=")[0].strip()
+        if key == "{{LOCKBG}}":
+            continue
+        assert key in known[cur], "ключ %s не знаком блоку %s" % (key, cur)
+assert kinds.count("shape") == 1 and kinds.count("input-field") == 1 and kinds.count("background") == 1 and kinds.count("label") >= 4, kinds
+assert "rice-lock info greeting" in src and "rice-lock info battery" in src and "{{LOCKBG}}" in src
+assert "#" not in "".join(l for l in src.splitlines() if not l.strip().startswith("#")), "решётка внутри значения: hyprlang примет её за комментарий"
+PY
 check "Блокировка: кнопка быстрых настроек, лаунчер и SUPER+L зовут rice-lock, а не голый hyprlock" bash -c 'q="$0/config/quickshell"
   grep -q "rice-lock" "$q/QuickSettings.qml" && grep -q "rice-lock" "$q/Launcher.qml" && ! grep -q "setsid -f hyprlock" "$q/QuickSettings.qml" "$q/Launcher.qml" &&
   grep -qF "hl.bind(mod .. \" + L\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/rice-lock\"))" "$0/config/hypr/monochrome.lua" && grep -q "\"SUPER + L\"" "$q/keybinds.json" && grep -q "SUPER+L" "$0/../README.md"' "$D"

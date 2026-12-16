@@ -1,7 +1,35 @@
 #!/usr/bin/env bash
 # rice-lock: заблокировать экран (hyprlock). Зовут кнопка в быстрых настройках, лаунчер, SUPER+L и крышка (rice-lid).
+#   rice-lock                  заблокировать
+#   rice-lock info greeting    «Добрый вечер, Имя» для экрана блокировки (по времени суток; имя из системной учётной записи)
+#   rice-lock info battery     «Батарея 87%» (+ «заряжается» или «заряжена»); пусто, если батареи нет
 # hyprlock пишет лог в стандартный вывод: если его запустить с каналом от Quickshell, а канал потом закроется, он умирает
 # от SIGPIPE и экран не блокируется. Поэтому вывод и ввод отвязываются от того, кто нас позвал.
+# Для тестов: RICE_LOCK_HOUR (час вместо текущего), RICE_POWER_SUPPLY (вместо /sys/class/power_supply).
+if [ "${1:-}" = info ]; then
+  case "${2:-}" in
+    greeting)
+      h=${RICE_LOCK_HOUR:-$(date +%H)}; h=$((10#$h))
+      if [ "$h" -ge 5 ] && [ "$h" -lt 11 ]; then g="Доброе утро"
+      elif [ "$h" -ge 11 ] && [ "$h" -lt 17 ]; then g="Добрый день"
+      elif [ "$h" -ge 17 ] && [ "$h" -lt 23 ]; then g="Добрый вечер"
+      else g="Доброй ночи"; fi
+      u=$(id -un 2>/dev/null)
+      n=$(getent passwd "$u" 2>/dev/null | cut -d: -f5 | cut -d, -f1)
+      n=${n%% *}
+      printf '%s, %s\n' "$g" "${n:-$u}" ;;
+    battery)
+      for d in "${RICE_POWER_SUPPLY:-/sys/class/power_supply}"/BAT*; do
+        [ -r "$d/capacity" ] || continue
+        c=$(cat "$d/capacity" 2>/dev/null); s=$(cat "$d/status" 2>/dev/null)
+        case "$s" in Charging) s="  ·  заряжается" ;; Full) s="  ·  заряжена" ;; *) s="" ;; esac
+        printf 'Батарея %s%%%s\n' "$c" "$s"
+        break
+      done ;;
+    *) echo "rice-lock info greeting|battery" >&2; exit 2 ;;
+  esac
+  exit 0
+fi
 if ! command -v hyprlock >/dev/null 2>&1; then
   command -v notify-send >/dev/null 2>&1 && notify-send "Экран блокировки" "hyprlock не установлен: ./install.sh --with-lock"
   exit 1

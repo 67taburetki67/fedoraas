@@ -159,12 +159,27 @@ wrule("игра не даёт гаснуть экрану", { name = "game-idle"
 -- тирринг включается отдельно командой «game tearing on»; правило без неё ничего не делает
 wrule("игра с тирингом", { name = "game-immediate", match = { class = GAME }, immediate = true })
 -- Telegram и Discord живут на скрытых столах и всплывают плавающим окном по SUPER+T / SUPER+Y
-local function scratch_rule(name, class, ws)
-  wrule(name .. ": на скрытый стол", { name = name .. "-ws", match = { class = class }, workspace = ws .. " silent" })
-  wrule(name .. ": плавающее окно", { name = name .. "-float", match = { class = class }, float = true, size = "70% 80%", center = true })
+-- размер окна запоминает rice-scratchd (~/.local/state/fedoraas/scratch-size.conf, строки «tg 1344 864»); нет файла: 70% x 80%
+local function saved_size(key)
+  local ok, res = pcall(function()
+    local f = io.open((os.getenv("HOME") or "") .. "/.local/state/fedoraas/scratch-size.conf", "r")
+    if not f then return nil end
+    local found
+    for l in f:lines() do
+      local n, w, h = l:match("^(%S+) (%d+) (%d+)%s*$")
+      if n == key then found = w .. "x" .. h end
+    end
+    f:close()
+    return found
+  end)
+  return ok and res or nil
 end
-scratch_rule("telegram", "^(org\\.telegram\\.desktop|TelegramDesktop)$", "special:tg")
-scratch_rule("discord", "(?i)^(discord|vesktop|webcord|legcord|armcord)$", "special:dc")
+local function scratch_rule(name, key, class, ws)
+  wrule(name .. ": на скрытый стол", { name = name .. "-ws", match = { class = class }, workspace = ws .. " silent" })
+  wrule(name .. ": плавающее окно", { name = name .. "-float", match = { class = class }, float = true, size = saved_size(key) or "70% 80%", center = true })
+end
+scratch_rule("telegram", "tg", "^(org\\.telegram\\.desktop|TelegramDesktop)$", "special:tg")
+scratch_rule("discord", "dc", "(?i)^(discord|vesktop|webcord|legcord|armcord)$", "special:dc")
 
 -- скрытые окна: стандартный SUPER+SHIFT+S только прячет окно в special:magic, а вернуть его нечем.
 -- Свой вариант переключает: спрятать окно или, если оно уже спрятано, вернуть на текущий рабочий стол.

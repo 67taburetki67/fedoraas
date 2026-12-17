@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+# rice-scratchd: присмотр за окнами Telegram и Discord на скрытых столах (SUPER+T, SUPER+Y). Держит `rice up scratchd`.
+#
+# 1. Чужое окно, которое открылось, пока на экране скрытый стол Telegram или Discord (файл из чата, ссылка, «показать в папке»),
+#    переезжает на обычный рабочий стол, а скрытый стол убирается: файл виден сразу, а не прячется вместе с чатом.
+#    Не трогаются плавающие окна (диалоги открытия и сохранения файлов), окна самого приложения и порталы.
+# 2. Размер окна Telegram и Discord запоминается (когда скрытый стол убирают) в ~/.local/state/fedoraas/scratch-size.conf
+#    и подставляется при следующем запуске приложения (правила окон в monochrome.lua читают этот файл).
+#
+# 3. Окно самого приложения, которое появилось на скрытом столе, пока тот не на экране (нажали значок в трее, уведомление),
+#    показывается: скрытый стол выезжает. В первые RICE_SCRATCH_QUIET секунд (90) после запуска службы так не делается:
+#    при входе в сеанс приложения из автозапуска открывают свои окна сами и должны остаться спрятанными, пока их не позовут.
+#    Исключение: окно, которое перед этим закрывали (Telegram и Discord «сворачиваются в трей» закрытием окна).
+#
+# Слушает сокет событий Hyprland напрямую (socat не нужен). Список приложений берёт у `scratch list`.
+# Переменные для тестов: RICE_HYPRCTL, RICE_SCRATCH_SOCK, RICE_SCRATCH_STATE, RICE_SCRATCH_BIN, RICE_SCRATCH_DELAY.
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+RUN = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+SOCK = os.environ.get("RICE_SCRATCH_SOCK") or "%s/hypr/%s/.socket2.sock" % (RUN, os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "none"))
+HYPRCTL = os.environ.get("RICE_HYPRCTL") or "hyprctl"
+STATE = os.environ.get("RICE_SCRATCH_STATE") or os.path.join(HOME, ".local/state/fedoraas/scratch-size.conf")
+SCRATCH = os.environ.get("RICE_SCRATCH_BIN") or os.path.join(HOME, ".local/bin/scratch")
+DELAY = float(os.environ.get("RICE_SCRATCH_DELAY") or 0.25)
+QUIET = float(os.environ.get("RICE_SCRATCH_QUIET") or 90)
+START = time.time()
+MIN_SIDE = 300
+
+
+def hypr(*args):
+    try:
+        r = subprocess.run([HYPRCTL] + list(args), capture_output=True, text=True, timeout=4)
+        return r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def jhypr(*args):
+    try:
+        return json.loads(hypr(*args) or "null")
+    except ValueError:
+        return None
+
+
+def apps():
+    """{имя: регулярное выражение класса}: то, что знает `scratch list` (tg, dc и свои из scratch.conf)."""
+    try:
+        out = subprocess.run([SCRATCH, "list"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    res = {}
+    for line in out.splitlines():
+        name, _, cls = line.partition("|")
+        if name and cls:
+            try:
+                res[name] = re.compile(cls, re.I)
+            except re.error:
+                pass
+    return res
+
+
+def clients():
+    c = jhypr("clients", "-j")
+    return c if isinstance(c, list) else []
+
+
+def read_state():
+    out = {}
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r"^(\S+) (\d+) (\d+)$", line.strip())
+                if m:
+                    out[m.group(1)] = (int(m.group(2)), int(m.group(3)))
+    except OSError:
+        pass
+    return out
+
+
+def save_sizes(known):
+    """Размеры плавающих окон приложений на их скрытых столах (окно просмотра медиа Telegram не считается)."""
+    cur = read_state()
+    new = dict(cur)
+    for c in clients():
+        ws = (c.get("workspace") or {}).get("name", "")
+        if not ws.startswith("special:"):
+            continue
+        name = ws[len("special:"):]
+        rx = known.get(name)
+        if rx is None or not rx.fullmatch(str(c.get("class", ""))) or not c.get("floating"):
+            continue
+        if "media viewer" in str(c.get("title", "")).lower():
+            continue
+        size = c.get("size") or [0, 0]
+        if len(size) == 2 and size[0] >= MIN_SIDE and size[1] >= MIN_SIDE:
+            new[name] = (int(size[0]), int(size[1]))
+    if new != cur:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        tmp = STATE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            for n in sorted(new):
+                f.write("%s %d %d\n" % (n, new[n][0], new[n][1]))
+        os.replace(tmp, STATE)
+
+
+def active_addr():
+    w = jhypr("activewindow", "-j")
+    return (w or {}).get("address", "") if isinstance(w, dict) else ""
+
+
+def focus(addr):
+    """Лёгкого способа сослаться на окно по адресу в Lua-диспетчерах нет: сначала убеждаемся, что окно уже в фокусе,
+    иначе пробуем обе записи селектора и проверяем результат."""
+    if active_addr() == addr:
+        return True
+    for sel in ("address:" + addr, addr):
+        hypr("dispatch", 'hl.dsp.focus({ window = "%s" })' % sel)
+        if active_addr() == addr:
+            return True
+    return False
+
+
+def evict(addr, name):
+    """Чужое окно на видимом скрытом столе: на обычный стол текущего монитора, скрытый стол убрать."""
+    mons = jhypr("monitors", "-j")
+    if not isinstance(mons, list) or not mons:
+        return False
+    m = next((x for x in mons if x.get("focused")), mons[0])
+    if (m.get("specialWorkspace") or {}).get("name") != "special:" + name:
+        return False   # скрытый стол не на экране: окно не видно и не мешает, не трогаем
+    target = (m.get("activeWorkspace") or {}).get("id")
+    if not isinstance(target, int) or target < 1 or not focus(addr):
+        return False
+    hypr("dispatch", "hl.dsp.window.move({ workspace = %d })" % target)
+    hypr("dispatch", 'hl.dsp.workspace.toggle_special("%s")' % name)
+    return True
+
+
+def norm(addr):
+    """Адрес в событиях приходит без 0x, в JSON с ним."""
+    addr = addr.strip()
+    return addr if addr.startswith("0x") else "0x" + addr
+
+
+def visible_special(name):
+    mons = jhypr("monitors", "-j")
+    if not isinstance(mons, list) or not mons:
+        return None
+    m = next((x for x in mons if x.get("focused")), mons[0])
+    return (m.get("specialWorkspace") or {}).get("name") == "special:" + name
+
+
+def reveal(name):
+    if visible_special(name) is False:
+        hypr("dispatch", 'hl.dsp.workspace.toggle_special("%s")' % name)
+
+
+def app_of(cls, known):
+    for name, rx in known.items():
+        if rx.fullmatch(cls):
+            return name
+    return None
+
+
+def on_open(line, known, closed, wins):
+    parts = line.split(",", 3)
+    if len(parts) < 3:
+        return
+    addr, ws, cls = parts[0], parts[1], parts[2]
+    own = app_of(cls, known)
+    if own:
+        wins[norm(addr)] = own
+    if not ws.startswith("special:"):
+        return
+    name = ws[len("special:"):]
+    rx = known.get(name)
+    if rx is not None and rx.fullmatch(cls):
+        if closed.pop(name, False) or time.time() - START >= QUIET:
+            time.sleep(DELAY)
+            reveal(name)
+        return
+    if rx is None or "portal" in cls.lower():
+        return
+    time.sleep(DELAY)   # правила окон успевают применить плавающий режим диалогам
+    addr = norm(addr)
+    info = next((c for c in clients() if c.get("address") == addr), None)
+    if info is None or info.get("floating"):
+        return
+    evict(addr, name)
+
+
+def main():
+    known = apps()
+    if not known:
+        print("rice-scratchd: нет списка приложений (scratch list)", file=sys.stderr)
+        return 1
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(SOCK)
+    except OSError as e:
+        print("rice-scratchd: нет сокета событий Hyprland (%s)" % e, file=sys.stderr)
+        return 1
+    closed = {}   # приложение -> его окно перед этим закрывали
+    wins = {}     # адрес окна -> приложение
+    for c in clients():
+        n = app_of(str(c.get("class", "")), known)
+        if n and c.get("address"):
+            wins[c["address"]] = n
+    buf = b""
+    while True:
+        data = s.recv(65536)
+        if not data:
+            return 1   # Hyprland закрылся: надзор перезапустит
+        buf += data
+        while b"\n" in buf:
+            raw, buf = buf.split(b"\n", 1)
+            line = raw.decode("utf-8", "replace")
+            ev, _, rest = line.partition(">>")
+            try:
+                if ev == "openwindow":
+                    on_open(rest, known, closed, wins)
+                elif ev == "closewindow":
+                    a = norm(rest)
+                    if a in wins:
+                        closed[wins.pop(a)] = True
+                elif ev == "activespecial":
+                    save_sizes(known)
+            except Exception as e:   # один сбой не должен останавливать присмотр
+                print("rice-scratchd: %s" % e, file=sys.stderr)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

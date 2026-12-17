@@ -290,6 +290,28 @@ ShellRoot {
     evKeys = keys;
   }
 
+  // события правятся по тексту файла: чужие строки и комментарии остаются как есть
+  property string evRaw: ""
+  function writeEvents(txt) {
+    evRaw = txt;
+    parseEvents(txt);
+    evFile.setText(txt);
+  }
+  function addEvent(date, text) {
+    const t = String(text || "").replace(/[\r\n]+/g, " ").trim();
+    if (t === "" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const base = evRaw === "" || evRaw.endsWith("\n") ? evRaw : evRaw + "\n";
+    writeEvents(base + date + " " + t + "\n");
+    return true;
+  }
+  function delEvent(date, text) {
+    const lines = evRaw.split("\n");
+    const i = lines.findIndex(l => { const m = l.trim().match(/^(\d{4}-\d{2}-\d{2})\s+(.+)$/); return m !== null && m[1] === date && m[2] === text; });
+    if (i < 0) return;
+    lines.splice(i, 1);
+    writeEvents(lines.join("\n"));
+  }
+
   function pmSet(mode) { pmMode = mode; pmLeft = pmDur[mode]; pmRunning = false; }
   function pmNext() { pmSet(pmMode === "work" ? "short" : (pmMode === "short" ? "long" : "work")); }
   function pmToggle() { pmRunning = !pmRunning; }
@@ -325,7 +347,7 @@ ShellRoot {
     path: root.home + "/.config/quickshell/events.txt"
     watchChanges: true
     onFileChanged: reload()
-    onLoaded: root.parseEvents(evFile.text())
+    onLoaded: { root.evRaw = evFile.text(); root.parseEvents(root.evRaw); }
   }
   FileView {
     id: themeCur

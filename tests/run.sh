@@ -1845,6 +1845,208 @@ check "README описывает историю буфера и архивы в 
 rm -rf "${CLT:?}"
 unset CLT CLB
 
+echo "== rice deps, polkit-агент, пакеты файлового менеджера =="
+RICEB="$D/local/bin/rice"
+DPT=$(mktemp -d); mkdir -p "$DPT/bin" "$DPT/home/.local/bin" "$DPT/run"
+cat > "$DPT/list" <<'EOF'
+critical|hyprland|без него сеанс не заработает
+optional|wtype|вставка по клику
+apps|gvfs|корзина
+apps|tumbler|превью
+lockp|hyprlock|экран блокировки
+EOF
+# rpm: стоят только перечисленные в файле installed
+printf '#!/bin/sh\nfor p in "$@"; do case "$p" in -q) ;; *) grep -qx "$p" "$DEPS_INSTALLED" || exit 1 ;; esac; done\nexit 0\n' > "$DPT/bin/rpm"
+printf '#!/bin/sh\nexec "$@"\n' > "$DPT/bin/sudo"
+printf '#!/bin/sh\necho "dnf $*" >> "$DEPS_CALLS"\nfor p in "$@"; do case "$p" in -*|install) ;; tumbler) ;; *) echo "$p" >> "$DEPS_INSTALLED" ;; esac; done\nexit 0\n' > "$DPT/bin/dnf"
+chmod +x "$DPT/bin/"*
+export DPT RICEB
+dr() { PATH="$DPT/bin:$PATH" HOME="$DPT/home" RICE_PKG_LIST="$DPT/list" DEPS_INSTALLED="$DPT/inst" DEPS_CALLS="$DPT/calls" bash "$RICEB" deps "$@"; }
+export -f dr
+check "rice deps: показывает, каких пакетов не хватает (без пакетов экрана блокировки), count и list ничего не ставят" bash -c '
+  printf "hyprland\nwtype\n" > "$DPT/inst"; : > "$DPT/calls"
+  out=$(dr list) || exit 1
+  grep -q "^не хватает пакетов: 2" <<<"$out" && grep -q "gvfs .*корзина" <<<"$out" && grep -q "tumbler .*превью" <<<"$out" && ! grep -q "hyprlock" <<<"$out" && ! grep -q "wtype" <<<"$out" || { echo "$out"; exit 2; }
+  [ "$(dr count)" = 2 ] && [ "$(dr count --lock)" = 3 ] && [ ! -s "$DPT/calls" ] || exit 3
+  printf "hyprland\n" > "$DPT/inst"; out=$(dr list); grep -q "hyprland.*сеанс" <<<"$out" && exit 4
+  printf "hyprland\nwtype\ngvfs\ntumbler\n" > "$DPT/inst"; [ "$(dr count)" = 0 ] && dr list | grep -q "все пакеты"'
+check "rice deps --yes: ставит недостающее одной командой dnf, честно называет то, что не поставилось; без «y» ничего не ставит" bash -c '
+  printf "hyprland\n" > "$DPT/inst"; : > "$DPT/calls"
+  out=$(dr --yes); rc=$?
+  grep -q "^dnf install -y --skip-unavailable --skip-broken wtype gvfs tumbler$" "$DPT/calls" || { cat "$DPT/calls"; exit 1; }
+  [ $rc = 1 ] && grep -q "не поставились.*tumbler" <<<"$out" && ! grep -q "не поставились.*wtype" <<<"$out" || { echo "$out"; exit 2; }
+  printf "hyprland\n" > "$DPT/inst"; : > "$DPT/calls"
+  echo n | dr >/dev/null; [ ! -s "$DPT/calls" ] || exit 3
+  dr </dev/null >/dev/null; [ ! -s "$DPT/calls" ] || exit 4
+  echo y | dr >/dev/null; grep -q "dnf install" "$DPT/calls"'
+check "rice deps: без списка пакетов подсказывает запустить install.sh, неверный аргумент отвергается" bash -c '
+  ! PATH="$DPT/bin:$PATH" HOME="$DPT/home" RICE_PKG_LIST="$DPT/нет" bash "$RICEB" deps 2>"$DPT/err" && grep -q "install.sh" "$DPT/err" || exit 1
+  ! dr --bogus 2>/dev/null'
+check "install.sh: список packages.list пишется всегда (с --no-packages тоже), в нём gvfs, udisks2, thunar-volman, tumbler, gvfs-mtp, hyprpolkitagent и пакеты экрана блокировки отдельной группой" bash -c '
+  i="$0/install.sh"; t=$(mktemp -d)
+  { grep -E "^(CRITICAL|OPTIONAL|APPS|LOCKP)=" "$i"; sed -n "/^feature() {/,/^}/p" "$i"; sed -n "/^write_pkg_list() {/,/^}/p" "$i"; echo write_pkg_list; } > "$t/x.sh"
+  XDG_CONFIG_HOME="$t" bash "$t/x.sh" || exit 1
+  f="$t/fedoraas/packages.list"
+  for p in gvfs gvfs-mtp udisks2 thunar-volman tumbler hyprpolkitagent thunar-archive-plugin wtype; do grep -q "^[a-z]*|$p|." "$f" || { echo "нет $p"; exit 2; }; done
+  grep -q "^lockp|hyprlock|" "$f" && grep -q "^critical|hyprland|" "$f" && ! grep -q "^[a-z]*|[^|]*|$" "$f" || exit 3
+  grep -q "^write_pkg_list$" "$i" && [ "$(grep -n "^write_pkg_list$" "$i" | cut -d: -f1)" -lt "$(grep -n "&& packages$" "$i" | cut -d: -f1)" ]' "$ROOT"
+cat > "$DPT/pk.sh" <<'PKEOF'
+# отдельным файлом: в командной строке проверки не должно быть слов, по которым rice ищет уже работающий агент
+h="$DPT/pk"; rm -rf "$h"; mkdir -p "$h/bin" "$h/home/.local/bin" "$h/run"
+printf '#!/bin/sh\necho "$*" >> "%s/sup"\n' "$h" > "$h/home/.local/bin/supervise"; chmod +x "$h/home/.local/bin/supervise"
+printf '#!/bin/sh\nexec sleep 1\n' > "$h/bin/hyprpolkitagent"; chmod +x "$h/bin/hyprpolkitagent"
+HOME="$h/home" XDG_RUNTIME_DIR="$h/run" PATH="$h/bin:$PATH" bash "$RICEB" up polkit; sleep 0.4
+grep -q "^polkit .*/hyprpolkitagent$" "$h/sup" || { cat "$h/sup" 2>/dev/null; exit 1; }
+grep -qE '^ALL="[^"]* polkit ' "$RICEB" && grep -q "polkit) pkill" "$RICEB" && grep -q "polkit       " "$RICEB"
+PKEOF
+check "rice up polkit: запускает найденный агент под надзором, rice stop и status знают службу" bash "$DPT/pk.sh"
+rm -rf "${DPT:?}"
+unset DPT RICEB
+
+echo "== календарь: события =="
+if command -v node >/dev/null 2>&1; then
+check "календарь: события добавляются и удаляются по тексту файла (чужие строки и комментарии остаются, неверная дата и пустой текст отвергаются)" node - "$D/config/quickshell/shell.qml" <<'JS'
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const a = src.indexOf("  function parseEvents(txt) {");
+const b = src.indexOf("  function pmSet(mode) {");
+if (a < 0 || b < a) { console.error("не нашёл функции событий"); process.exit(1); }
+let body = src.slice(a, b).replace(/^\s*property string evRaw: ""\s*$/m, "");
+const run = new Function("written", `
+  let events = [], evKeys = {}, evRaw = "";
+  const evFile = { setText: t => { written.push(t); } };
+  ${body}
+  return { add: addEvent, del: delEvent, state: () => ({ events, evKeys, evRaw }), load: t => { evRaw = t; parseEvents(t); } };
+`);
+const assert = require("assert");
+const written = [];
+const c = run(written);
+c.load("# мои дела\n2026-12-20 день рождения\n\nпросто строка\n2026-12-18 стоматолог\n");
+assert.deepStrictEqual(c.state().events.map(e => e.date + "|" + e.text), ["2026-12-18|стоматолог", "2026-12-20|день рождения"]);
+assert.strictEqual(c.add("2026-12-25", "  Новый год\n"), true);
+let t = written[written.length - 1];
+assert.ok(t.startsWith("# мои дела\n2026-12-20 день рождения\n\nпросто строка\n2026-12-18 стоматолог\n"), t);
+assert.ok(t.endsWith("2026-12-25 Новый год\n"), JSON.stringify(t));
+assert.strictEqual(c.state().evKeys["2026-12-25"], true);
+assert.strictEqual(c.add("2026-12-25", "   "), false);
+assert.strictEqual(c.add("25.12", "не та дата"), false);
+assert.strictEqual(c.add("2026-12-25", ""), false);
+const n = written.length;
+c.del("2026-12-20", "день рождения");
+t = written[written.length - 1];
+assert.ok(!t.includes("день рождения") && t.includes("# мои дела") && t.includes("просто строка") && t.includes("стоматолог") && t.includes("Новый год"), t);
+c.del("2026-01-01", "такого нет");
+assert.strictEqual(written.length, n + 1, "удаление несуществующего ничего не пишет");
+// файл без конечного перевода строки и пустой файл
+const c2 = run([]); c2.load("2026-12-18 a");
+c2.add("2026-12-19", "b"); assert.strictEqual(c2.state().evRaw, "2026-12-18 a\n2026-12-19 b\n");
+const c3 = run([]); c3.load(""); c3.add("2026-12-19", "b"); assert.strictEqual(c3.state().evRaw, "2026-12-19 b\n");
+JS
+else echo " [skip] node не установлен"; fi
+check "календарь SUPER+W: стрелки месяцев, выбор дня, поле нового события и удаление, события пишутся через sh.addEvent/delEvent" bash -c 'q="$0/config/quickshell"
+  for w in "w.mo -= 1" "w.mo += 1" "selKey" "evIn" "sh.addEvent" "sh.delEvent" "новое событие на"; do grep -qF -- "$w" "$q/WCalendar.qml" || { echo "нет $w"; exit 1; }; done
+  grep -q "function addEvent" "$q/shell.qml" && grep -q "function delEvent" "$q/shell.qml" && ! grep -q "events.txt)" "$q/WCalendar.qml"' "$D"
+
+echo "== Telegram и Discord: rice-scratchd, scratch list =="
+SDB="$D/local/bin/rice-scratchd"
+SDT=$(mktemp -d); mkdir -p "$SDT/bin"
+cat > "$SDT/bin/hyprctl" <<'EOF'
+#!/bin/sh
+case "$1 $2" in
+  "clients -j") cat "$SD_CLIENTS" ;;
+  "monitors -j") cat "$SD_MONS" ;;
+  "activewindow -j") cat "$SD_ACTIVE" ;;
+  dispatch*) shift; echo "$*" >> "$SD_CALLS" ;;
+esac
+EOF
+printf '#!/bin/sh\nprintf "tg|org\\\\.telegram\\\\.desktop|TelegramDesktop\\ndc|discord|vesktop\\n"\n' > "$SDT/bin/scratch"
+chmod +x "$SDT/bin/"*
+cat > "$SDT/server.py" <<'EOF'
+import os, socket, sys, time
+path = sys.argv[1]
+if os.path.exists(path): os.unlink(path)
+s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1)
+c, _ = s.accept()
+for line in sys.stdin.read().splitlines():
+    c.sendall((line + "\n").encode()); time.sleep(0.15)
+time.sleep(0.6)
+c.close()
+EOF
+export SDT SDB
+sdrun() {  # sdrun "события": запускает сервер событий и демон, ждёт конец
+  : > "$SDT/calls"
+  printf '%s\n' "$1" | python3 -I "$SDT/server.py" "$SDT/sock" & local sp=$!
+  sleep 0.4
+  SD_CLIENTS="$SDT/clients.json" SD_MONS="$SDT/mons.json" SD_ACTIVE="$SDT/active.json" SD_CALLS="$SDT/calls" PATH="$SDT/bin:$PATH" \
+  RICE_HYPRCTL="$SDT/bin/hyprctl" RICE_SCRATCH_SOCK="$SDT/sock" RICE_SCRATCH_STATE="$SDT/state.conf" RICE_SCRATCH_BIN="$SDT/bin/scratch" RICE_SCRATCH_DELAY=0.05 RICE_SCRATCH_QUIET="${SD_QUIET:-999}" \
+  timeout 15 python3 -I "$SDB"; local rc=$?; wait $sp; return $rc
+}
+export -f sdrun
+cat > "$SDT/mons.json" <<'EOF'
+[{"name":"eDP-1","focused":true,"activeWorkspace":{"id":2,"name":"2"},"specialWorkspace":{"id":-98,"name":"special:tg"}}]
+EOF
+check "rice-scratchd: чужое обычное окно, открывшееся поверх Telegram, переезжает на текущий рабочий стол, скрытый стол убирается" bash -c '
+  printf "%s" "[{\"address\":\"0xabc\",\"class\":\"org.gnome.Loupe\",\"title\":\"photo\",\"floating\":false,\"workspace\":{\"name\":\"special:tg\"},\"size\":[800,600]}]" > "$SDT/clients.json"
+  printf "%s" "{\"address\":\"0xabc\"}" > "$SDT/active.json"
+  sdrun "openwindow>>abc,special:tg,org.gnome.Loupe,photo"; [ $? = 1 ] || exit 1
+  grep -qx "hl.dsp.window.move({ workspace = 2 })" "$SDT/calls" && grep -qx "hl.dsp.workspace.toggle_special(\"tg\")" "$SDT/calls" || { cat "$SDT/calls"; exit 2; }
+  [ "$(grep -n "window.move" "$SDT/calls" | cut -d: -f1)" -lt "$(grep -n toggle_special "$SDT/calls" | cut -d: -f1)" ]'
+check "rice-scratchd: не трогает окна самого Telegram, плавающие диалоги, порталы, окна на других столах и скрытый (не видимый) стол" bash -c '
+  one() { printf "%s" "[{\"address\":\"0xabc\",\"class\":\"$1\",\"title\":\"t\",\"floating\":$2,\"workspace\":{\"name\":\"$3\"},\"size\":[800,600]}]" > "$SDT/clients.json"
+          printf "%s" "{\"address\":\"0xabc\"}" > "$SDT/active.json"; sdrun "openwindow>>abc,$3,$1,t"; [ -s "$SDT/calls" ] && echo "тронул: $1 $2 $3" && return 1; return 0; }
+  one org.telegram.desktop false special:tg && one TelegramDesktop false special:tg && one org.gnome.Loupe true special:tg &&
+  one xdg-desktop-portal-gtk false special:tg && one org.gnome.Loupe false 2 && one org.gnome.Loupe false special:magic || exit 1
+  cat > "$SDT/mons.json" <<EOT
+[{"name":"eDP-1","focused":true,"activeWorkspace":{"id":2,"name":"2"},"specialWorkspace":{"id":0,"name":""}}]
+EOT
+  one org.gnome.Loupe false special:tg; r=$?
+  cat > "$SDT/mons.json" <<EOT
+[{"name":"eDP-1","focused":true,"activeWorkspace":{"id":2,"name":"2"},"specialWorkspace":{"id":-98,"name":"special:tg"}}]
+EOT
+  exit $r'
+check "rice-scratchd: размер окна Telegram и Discord запоминается при закрытии скрытого стола (окно просмотра медиа и крошечные размеры не в счёт)" bash -c '
+  cat > "$SDT/clients.json" <<EOT
+[{"address":"0x1","class":"org.telegram.desktop","title":"Telegram (3)","floating":true,"workspace":{"name":"special:tg"},"size":[1344,864]},
+ {"address":"0x2","class":"org.telegram.desktop","title":"Media viewer","floating":true,"workspace":{"name":"special:tg"},"size":[900,700]},
+ {"address":"0x3","class":"discord","title":"Discord","floating":true,"workspace":{"name":"special:dc"},"size":[1100,700]},
+ {"address":"0x4","class":"firefox","title":"x","floating":true,"workspace":{"name":"special:tg"},"size":[500,500]}]
+EOT
+  printf "%s" "{}" > "$SDT/active.json"; rm -f "$SDT/state.conf"
+  sdrun "activespecial>>,eDP-1"; [ $? = 1 ] || exit 1
+  [ "$(sort "$SDT/state.conf")" = "$(printf "dc 1100 700\ntg 1344 864")" ] || { cat "$SDT/state.conf"; exit 2; }
+  sed -i "s/\[1344,864\]/[120,90]/" "$SDT/clients.json"
+  sdrun "activespecial>>,eDP-1"; grep -qx "tg 1344 864" "$SDT/state.conf"'
+check "scratch list: tg и dc с регулярными выражениями классов, свои приложения из scratch.conf добавляются" bash -c '
+  out=$(XDG_CONFIG_HOME="$SDT/xdg" bash "$0" list); grep -q "^tg|.*TelegramDesktop" <<<"$out" && grep -q "^dc|.*vesktop" <<<"$out" || exit 1
+  mkdir -p "$SDT/xdg/fedoraas"; printf "# мои\nnotes|^notes-app$|notes-app --x\n" > "$SDT/xdg/fedoraas/scratch.conf"
+  out=$(XDG_CONFIG_HOME="$SDT/xdg" bash "$0" list); grep -Fqx "notes|^notes-app\$" <<<"$out" && [ "$(wc -l <<<"$out")" = 3 ]' "$D/local/bin/scratch"
+check "rice-scratchd: значок в трее: окно приложения, появившееся на скрытом столе, показывается; сразу после входа (автозапуск) нет, кроме окна, которое перед этим закрывали" bash -c '
+  hidden() { cat > "$SDT/mons.json" <<EOT
+[{"name":"eDP-1","focused":true,"activeWorkspace":{"id":2,"name":"2"},"specialWorkspace":{"id":0,"name":""}}]
+EOT
+  }
+  win() { printf "%s" "[{\"address\":\"0xabc\",\"class\":\"org.telegram.desktop\",\"title\":\"Telegram\",\"floating\":true,\"workspace\":{\"name\":\"special:tg\"},\"size\":[1000,700]}]" > "$SDT/clients.json"; printf "%s" "{}" > "$SDT/active.json"; }
+  hidden; win
+  # 1) тишина после входа: окно из автозапуска остаётся спрятанным
+  SD_QUIET=999 sdrun "openwindow>>def,special:tg,org.telegram.desktop,Telegram"; ! grep -q toggle_special "$SDT/calls" || { echo "всплыло при входе"; exit 1; }
+  # 2) тишина кончилась: значок в трее, окно появилось: показываем
+  SD_QUIET=0 sdrun "openwindow>>def,special:tg,org.telegram.desktop,Telegram"; grep -qx "hl.dsp.workspace.toggle_special(\"tg\")" "$SDT/calls" || { echo "не показал"; exit 2; }
+  # 3) окно закрыли, потом открыли: показываем даже в тишине
+  SD_QUIET=999 sdrun "closewindow>>abc
+openwindow>>def,special:tg,org.telegram.desktop,Telegram"; grep -qx "hl.dsp.workspace.toggle_special(\"tg\")" "$SDT/calls" || { echo "после закрытия не показал"; exit 3; }
+  # 4) скрытый стол уже на экране (SUPER+T): второго переключения нет
+  cat > "$SDT/mons.json" <<EOT
+[{"name":"eDP-1","focused":true,"activeWorkspace":{"id":2,"name":"2"},"specialWorkspace":{"id":-98,"name":"special:tg"}}]
+EOT
+  SD_QUIET=0 sdrun "openwindow>>def,special:tg,org.telegram.desktop,Telegram"; ! grep -q toggle_special "$SDT/calls" || exit 4
+  hidden; true'
+check "scratch: после первого запуска не переключает скрытый стол второй раз, если rice-scratchd уже показал окно" bash -c 'grep -q "special_shown()" "$0" && grep -q "special_shown \"\$name\" || disp" "$0"' "$D/local/bin/scratch"
+check "monochrome.lua читает запомненный размер окон Telegram и Discord, rice держит службу scratchd" bash -c 'm="$0/config/hypr/monochrome.lua"; r="$0/local/bin/rice"
+  grep -q "scratch-size.conf" "$m" && grep -q "saved_size(key) or \"70% 80%\"" "$m" && grep -q "scratch_rule(\"telegram\", \"tg\"" "$m" && grep -q "scratch_rule(\"discord\", \"dc\"" "$m" &&
+  grep -q "^    scratchd)" "$r" && grep -qE "^ALL=\"[^\"]* scratchd " "$r" && grep -q "start scratchd" "$r"' "$D"
+rm -rf "${SDT:?}"
+unset SDT SDB
+
 echo "== мониторы (rice-monitors, страница «Мониторы») =="
 RMB="$D/local/bin/rice-monitors"
 MT=$(mktemp -d)

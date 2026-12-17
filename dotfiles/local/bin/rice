@@ -20,6 +20,17 @@ up() {
     clip)
       # история буфера (SUPER+SHIFT+V): `rice-clip watch` держит две копии wl-paste --watch, надзор перезапускает при падении
       [ -x "$HOME/.local/bin/rice-clip" ] && command -v wl-paste >/dev/null 2>&1 && start clip "$HOME/.local/bin/rice-clip" watch ;;
+    scratchd)
+      # присмотр за окнами Telegram/Discord: чужие окна со скрытого стола на обычный, размер окна запоминается
+      [ -x "$HOME/.local/bin/rice-scratchd" ] && command -v python3 >/dev/null 2>&1 && start scratchd "$HOME/.local/bin/rice-scratchd" ;;
+    polkit)
+      # агент polkit: без него окна «введи пароль» (монтирование дисков, pkexec, системные настройки) не появляются
+      pgrep -f 'polkit.*(agent|authentication)|hyprpolkitagent' >/dev/null 2>&1 && return 0
+      local b
+      for b in /usr/libexec/hyprpolkitagent /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/libexec/polkit-gnome-authentication-agent-1 \
+               /usr/libexec/kf6/polkit-kde-authentication-agent-1 /usr/libexec/polkit-kde-authentication-agent-1 "$(command -v hyprpolkitagent 2>/dev/null)"; do
+        [ -n "$b" ] && [ -x "$b" ] && { start polkit "$b"; return 0; }
+      done ;;
     mic)
       # виртуальный микрофон саундпада как микрофон по умолчанию (страница «Звуки»): один раз при входе, в фоне, без ошибок;
       # без PWSP и при выключенной настройке `sounds mic auto` ничего не трогает
@@ -68,6 +79,8 @@ stop_one() {
     wsd) pkill -f ws-daemon.sh 2>/dev/null ;;
     gamed) pkill -f "$HOME/.local/bin/game daemon" 2>/dev/null ;;
     lid) pkill -f "$HOME/.local/bin/rice-lid" 2>/dev/null ;;
+    scratchd) pkill -f "$HOME/.local/bin/rice-scratchd" 2>/dev/null ;;
+    polkit) pkill -f 'hyprpolkitagent|polkit-gnome-authentication-agent|polkit-kde-authentication-agent' 2>/dev/null ;;
     clip) pkill -f "$HOME/.local/bin/rice-clip watch" 2>/dev/null; pkill -f "wl-paste .*--watch .*rice-clip" 2>/dev/null ;;
     idle) pkill -x hypridle 2>/dev/null ;;
     mic|autostart) ;;   # разовые действия при входе: останавливать нечего
@@ -75,7 +88,48 @@ stop_one() {
   esac
   return 0
 }
-ALL="wsd gamed waybar swaync quickshell clip lid idle mic autostart"
+# rice deps: каких пакетов из списка установщика не хватает (список пишет ./install.sh в ~/.config/fedoraas/packages.list)
+#   rice deps            показать недостающее и предложить поставить
+#   rice deps list       только показать
+#   rice deps count      число недостающих пакетов (для rice-check)
+#   rice deps --yes      поставить без вопроса;  --lock: считать и пакеты экрана блокировки (hyprlock, hypridle)
+deps_cmd() {
+  local list="${RICE_PKG_LIST:-$HOME/.config/fedoraas/packages.list}" yes=0 lock=0 mode=ask a g p d i
+  local miss=() grp=() des=()
+  for a in "$@"; do
+    case "$a" in
+      --yes|-y) yes=1 ;;
+      --lock) lock=1 ;;
+      list|count) mode="$a" ;;
+      *) echo "rice deps [list|count] [--yes] [--lock]" >&2; return 2 ;;
+    esac
+  done
+  [ -r "$list" ] || { echo "нет списка пакетов ($list): один раз запусти ./install.sh (можно с --no-packages)" >&2; return 1; }
+  while IFS='|' read -r g p d; do
+    [ -n "$p" ] || continue
+    [ "$g" = lockp ] && [ "$lock" = 0 ] && continue
+    rpm -q "$p" >/dev/null 2>&1 && continue
+    miss+=("$p"); grp+=("$g"); des+=("$d")
+  done < "$list"
+  if [ "$mode" = count ]; then echo "${#miss[@]}"; return 0; fi
+  if [ "${#miss[@]}" = 0 ]; then echo "все пакеты из списка установлены"; return 0; fi
+  echo "не хватает пакетов: ${#miss[@]}"
+  for i in "${!miss[@]}"; do
+    printf '  %-24s %s%s\n' "${miss[$i]}" "${des[$i]}" "$([ "${grp[$i]}" = critical ] && echo '  [нужен для сеанса]')"
+  done
+  [ "$mode" = list ] && return 0
+  if [ "$yes" = 0 ]; then
+    local ans=""
+    read -r -p "Поставить через dnf? [y/N] " ans || true
+    [ "$ans" = y ] || [ "$ans" = Y ] || { echo "ничего не ставлю"; return 0; }
+  fi
+  sudo dnf install -y --skip-unavailable --skip-broken "${miss[@]}"
+  local left=()
+  for p in "${miss[@]}"; do rpm -q "$p" >/dev/null 2>&1 || left+=("$p"); done
+  if [ "${#left[@]}" -gt 0 ]; then echo "не поставились (нет в репозиториях Fedora или конфликт): ${left[*]}"; return 1; fi
+  echo "готово; службам, которым нужен новый пакет, поможет «rice up» или перезапуск сеанса"
+}
+ALL="wsd gamed waybar swaync quickshell clip scratchd polkit lid idle mic autostart"
 case "${1:-}" in
   up)
     # если смена монитора со страницы «Мониторы» не была подтверждена (сбой, перезагрузка), прежние настройки возвращаются при входе
@@ -97,6 +151,8 @@ case "${1:-}" in
     if pgrep -f "local/bin/game daemon" >/dev/null; then echo "gamed        работает"; else echo "gamed        НЕ запущен"; fi
     # крышка и гашение экрана нужны не везде (ноутбук, hypridle, выбор на странице «Питание»): о них молчим, пока не запущены
     if pgrep -f "local/bin/rice-clip watch" >/dev/null; then echo "clip         работает ($("$HOME/.local/bin/rice-clip" status 2>/dev/null | awk '{ print $2 }') записей в истории буфера)"; else echo "clip         НЕ запущен (история буфера не пишется)"; fi
+    if pgrep -f 'polkit.*(agent|authentication)|hyprpolkitagent' >/dev/null; then echo "polkit       работает (окна «введи пароль»)"; else echo "polkit       НЕ запущен (нет агента: окна «введи пароль» не появятся; пакет hyprpolkitagent, rice deps)"; fi
+    if pgrep -f "local/bin/rice-scratchd" >/dev/null; then echo "scratchd     работает (окна Telegram/Discord)"; else echo "scratchd     НЕ запущен (файл из чата откроется на скрытом столе, размер окна не запомнится)"; fi
     pgrep -f "local/bin/rice-lid" >/dev/null && echo "lid          работает (крышка: $(setting power_lid logout))"
     pgrep -x hypridle >/dev/null && echo "idle         работает (экран гаснет через $(setting power_screen_off 5) мин)"
     echo; echo "последние события надзора:"; tail -qn 2 "$RUN"/supervise-*.log 2>/dev/null ;;
@@ -111,9 +167,10 @@ case "${1:-}" in
         echo "выбранный режим: $(render_mode); оболочка сейчас: $now" ;;
       *) echo "rice render auto | software | reset | status" ;;
     esac ;;
+  deps) shift; deps_cmd "$@" ;;
   logs) tail -n 40 "$RUN/supervise-${2:-quickshell}.log" ;;
   doctor)
     # одна система проверок: rice-check знает все зависимости, файлы и службы
     "$HOME/.local/bin/rice-check"; echo; "$0" status ;;
-  *) echo "rice up | restart [имя] | stop [имя] | status | render auto|software|reset|status | logs [имя] | doctor" ;;
+  *) echo "rice up | restart [имя] | stop [имя] | status | render auto|software|reset|status | logs [имя] | doctor | deps [list|count] [--yes] [--lock]" ;;
 esac

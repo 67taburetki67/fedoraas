@@ -17,6 +17,11 @@ Flickable {
   property int pending: 0
   property var queue: []
   readonly property string bin: Quickshell.env("HOME") + "/.local/bin/rice-monitors"
+  readonly property string recAudio: info.rec_audio || "system"
+  readonly property var recChoices: [
+    { v: "none", name: "без звука" }, { v: "system", name: "что играет" },
+    { v: "mic", name: "микрофон" }, { v: "both", name: "и то и другое" }
+  ]
   readonly property var rotations: [
     { v: "0", name: "0°" }, { v: "1", name: "90°" }, { v: "2", name: "180°" }, { v: "3", name: "270°" }
   ]
@@ -347,6 +352,26 @@ Flickable {
       color: Theme.bright
       topPadding: 6
       text: pg.msg
+    }
+    WTxt { text: "запись экрана"; font.pixelSize: 13; color: Theme.dim; topPadding: 16; bottomPadding: 4 }
+    SettingsRow {
+      title: "Звук в записи"
+      hint: "Запись: SUPER+ALT+R (область) и SUPER+ALT+SHIFT+R (весь экран), ещё раз то же сочетание останавливает. Ролики лежат в ~/Videos/Recordings. Нужен пакет wf-recorder (rice deps)."
+    }
+    Flow {
+      x: 16
+      width: parent.width - 16
+      spacing: 6
+      bottomPadding: 8
+      Repeater {
+        model: pg.recChoices
+        WPill {
+          u: 0.9
+          label: modelData.name
+          active: pg.recAudio === modelData.v
+          onClicked: pg.call(["set", "rec_audio", modelData.v])
+        }
+      }
     }
     WTxt {
       width: parent.width

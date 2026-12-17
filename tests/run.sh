@@ -1382,10 +1382,10 @@ check "Quickshell: страницы «Wi-Fi» и «Bluetooth» в окне на�
   grep -q "rice-net" "$0/README.md" && grep -q "nightlight" "$0/README.md"' "$ROOT"
 # Waybar: набор модулей
 check "rice-settings bar: пока набор не менялся, своего конфига нет, а по умолчанию набор совпадает с базовым" bash -c 'test ! -e "$0/home/.config/fedoraas/waybar.jsonc" && r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar list | grep -q "^left: ws$" && r "$1" bar list | grep -q "^center: clock$"' "$RSH" "$RS"
-check "rice-settings bar: добавление модуля попадает в свой конфиг Waybar в нужную часть, определение модуля берётся из базового" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar add pulseaudio right 2 && f="$0/home/.config/fedoraas/waybar.jsonc" && grep "\"modules-right\"" "$f" | grep -q "\"custom/game\", \"pulseaudio\", \"hyprland/language\"" && grep -q "\"pulseaudio\":" "$f" && grep "\"modules-left\"" "$f" | grep -q "custom/ws10"' "$RSH" "$RS"
+check "rice-settings bar: добавление модуля попадает в свой конфиг Waybar в нужную часть, определение модуля берётся из базового" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar add pulseaudio right 2 && f="$0/home/.config/fedoraas/waybar.jsonc" && grep "\"modules-right\"" "$f" | grep -q "\"custom/rec\", \"pulseaudio\", \"custom/game\"" && grep -q "\"pulseaudio\":" "$f" && grep "\"modules-left\"" "$f" | grep -q "custom/ws10"' "$RSH" "$RS"
 check "rice-settings bar: сгенерированный конфиг Waybar это корректный JSON" bash -c 'if command -v jq >/dev/null 2>&1; then jq -e . "$0/home/.config/fedoraas/waybar.jsonc"; else python3 -c "import json,sys;json.load(open(sys.argv[1]))" "$0/home/.config/fedoraas/waybar.jsonc"; fi' "$RSH"
-check "rice-settings bar: shift двигает модуль внутри части, rm убирает и в dump он попадает в bar_off" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar shift pulseaudio +1 && r "$1" bar list | grep -q "^right: custom/game,hyprland/language,pulseaudio" && r "$1" bar shift pulseaudio -1 && r "$1" bar list | grep -q "^right: custom/game,pulseaudio" && r "$1" bar rm pulseaudio && ! r "$1" bar list | grep "^right" | grep -q pulseaudio && r "$1" dump | grep "^bar_off=" | grep -q pulseaudio' "$RSH" "$RS"
-check "rice-settings bar: перенос модуля в другую часть убирает его из прежней (дублей нет)" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar move clock right 1 && r "$1" bar list | grep -q "^center: *$" && r "$1" bar list | grep "^right" | grep -q "^right: clock,custom/game" && [ "$(grep "^  \"modules-" "$0/home/.config/fedoraas/waybar.jsonc" | grep -o "\"clock\"" | wc -l)" -eq 1 ]' "$RSH" "$RS"
+check "rice-settings bar: shift двигает модуль внутри части, rm убирает и в dump он попадает в bar_off" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar shift pulseaudio +1 && r "$1" bar list | grep -q "^right: custom/rec,custom/game,pulseaudio" && r "$1" bar shift pulseaudio -1 && r "$1" bar list | grep -q "^right: custom/rec,pulseaudio" && r "$1" bar rm pulseaudio && ! r "$1" bar list | grep "^right" | grep -q pulseaudio && r "$1" dump | grep "^bar_off=" | grep -q pulseaudio' "$RSH" "$RS"
+check "rice-settings bar: перенос модуля в другую часть убирает его из прежней (дублей нет)" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar move clock right 1 && r "$1" bar list | grep -q "^center: *$" && r "$1" bar list | grep "^right" | grep -q "^right: clock,custom/rec" && [ "$(grep "^  \"modules-" "$0/home/.config/fedoraas/waybar.jsonc" | grep -o "\"clock\"" | wc -l)" -eq 1 ]' "$RSH" "$RS"
 check "rice-settings bar: модуль, которого нет в каталоге, отвергается" bash -c '! HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" bar add nonsense left 2>/dev/null && ! HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" bar add clock middle 2>/dev/null' "$RSH" "$RS"
 check "rice-settings bar: reset возвращает набор и удаляет свой конфиг Waybar" bash -c 'HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" bar reset && test ! -e "$0/home/.config/fedoraas/waybar.jsonc"' "$RSH" "$RS"
 check "rice-settings: каждый модуль каталога, кроме «ws», описан в базовом конфиге Waybar" bash -c 'for m in $(HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" dump | sed -n "s/^mod\.//p" | cut -d= -f1); do [ "$m" = ws ] && m=custom/ws1; grep -q "^  \"$m\":" "$2" || { echo "нет в config.jsonc: $m"; exit 1; }; done' "$RSH" "$RS" "$D/config/waybar/config.jsonc"
@@ -1525,7 +1525,7 @@ check "rice up autostart: зовёт autostart run только если ком�
 check "Quickshell: страница «Автозапуск» зовёт autostart list|apps|add|remove|on|off|delay|quiet; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "\"list\"" "\"apps\"" "\"add\"" "\"remove\"" "\"delay\"" "\"quiet\"" "\"off\" : \"on\"" ".local/bin/autostart"; do grep -q -- "$w" "$q/SettingsAutostart.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsAutostart 1.0 SettingsAutostart.qml" "$q/qmldir" && grep -q "id: \"autostart\"" "$q/Settings.qml" && grep -q "SettingsAutostart {" "$q/Settings.qml" || exit 2
-  grep -q "тринадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
+  grep -q "четырнадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
 rm -rf "$AT"
 
 echo "== здоровье системы (rice-health, страница «Здоровье») =="
@@ -1654,7 +1654,7 @@ check "rice-health updates: нет обновлений, есть (считае�
 check "Quickshell: страница «Здоровье» зовёт rice-health status|updates и rice-check, обновляется только пока открыта; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "rice-health" "\"status\"" "\"updates\"" "rice-check" "running: pg.visible"; do grep -q -- "$w" "$q/SettingsHealth.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsHealth 1.0 SettingsHealth.qml" "$q/qmldir" && grep -q "id: \"health\"" "$q/Settings.qml" && grep -q "SettingsHealth {" "$q/Settings.qml" || exit 2
-  grep -q "тринадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
+  grep -q "четырнадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
 rm -rf "${HT:?}"
 
 echo "== быстрые настройки (SUPER+N): звук, Bluetooth, ночной режим =="
@@ -1868,6 +1868,76 @@ check "Quickshell: страница «Мышь и тачпад» подключ�
   grep -q "SettingsMouse" "$q/Settings.qml" && grep -q "SettingsMouse" "$q/qmldir" && grep -q "id: \"mouse\"" "$q/Settings.qml"' "$D/config/quickshell"
 check "README описывает страницу «Мышь и тачпад», жест и приоритет user.lua" bash -c 'grep -q "\*Мышь и тачпад\*" "$0/README.md" && grep -q "три пальца" "$0/README.md" && grep -qi "не проверен" "$0/README.md"' "$ROOT"
 
+echo "== запись экрана (rec, SUPER+ALT+R) =="
+RECB="$D/local/bin/rec"
+RECT=$(mktemp -d)
+mkdir -p "$RECT/bin"
+printf '%s\n' '#!/bin/bash' 'echo "$*" >> "$RECT/wf.args"' 'f=; while [ $# -gt 0 ]; do case "$1" in -f) f=$2; shift ;; esac; shift; done' "trap 'echo data > \"\$f\"; exit 0' INT TERM" 'while :; do sleep 0.1; done' > "$RECT/bin/wf-recorder"
+printf '%s\n' '#!/bin/sh' '[ -n "$SLURP_CANCEL" ] && exit 1' 'echo "10,20 300x200"' > "$RECT/bin/slurp"
+printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$RECT/pactl.log"' 'case "$1" in get-default-sink) echo alsa_out ;; get-default-source) echo alsa_in ;; load-module) n=$(cat "$RECT/mod.n" 2>/dev/null || echo 40); n=$((n + 1)); echo $n > "$RECT/mod.n"; echo $n ;; esac' > "$RECT/bin/pactl"
+printf '%s\n' '#!/bin/sh' 'printf "Monitor DP-1 (ID 0):\n\tfocused: no\nMonitor eDP-1 (ID 1):\n\tfocused: yes\n"' > "$RECT/bin/hyprctl"
+printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$RECT/notify.log"' > "$RECT/bin/notify-send"
+chmod +x "$RECT"/bin/*
+rec() { RECT="$RECT" HOME="$RECT/home" PATH="$RECT/bin:$PATH" RICE_REC_STATE="$RECT/st" RICE_REC_DIR="$RECT/vid" RICE_REC_BIN="${RICE_REC_BIN:-$RECT/bin/wf-recorder}" RICE_REC_SLURP="$RECT/bin/slurp" RICE_REC_PACTL="$RECT/bin/pactl" RICE_REC_HYPRCTL="$RECT/bin/hyprctl" bash "$RECB" "$@"; }
+recreset() { rec stop >/dev/null 2>&1; rm -rf "$RECT/st" "$RECT/vid" "$RECT/wf.args" "$RECT/pactl.log" "$RECT/notify.log" "$RECT/mod.n"; }
+export -f rec recreset
+export RECB
+check "rec: область со звуком системы: wf-recorder получает область, mp4 в папке роликов и звук монитора колонок; status и waybar видят запись; повторный toggle сохраняет файл" bash -c '
+  RECT="$0"; RECB="$1"; recreset
+  RICE_REC_AUDIO=system rec toggle region; a=$(cat "$RECT/wf.args")
+  case "$a" in *"-g 10,20 300x200"*) ;; *) echo "нет области: $a"; exit 1 ;; esac
+  case "$a" in *"--audio=alsa_out.monitor"*) ;; *) echo "нет звука системы: $a"; exit 2 ;; esac
+  case "$a" in *"$RECT/vid/"*".mp4"*) ;; *) echo "нет файла: $a"; exit 3 ;; esac
+  rec status | grep -q "^recording " || exit 4
+  j=$(rec waybar); case "$j" in *"●"*"\"class\":\"rec\""*) ;; *) echo "waybar: $j"; exit 5 ;; esac
+  printf "%s" "$j" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"class\"]==\"rec\" and \"00:0\" in d[\"text\"]" || exit 6
+  rec toggle region; ! rec status >/dev/null || exit 7
+  f=$(ls "$RECT"/vid/*.mp4) && [ -s "$f" ] || exit 8
+  grep -q "Запись сохранена" "$RECT/notify.log" || exit 9
+  [ "$(rec waybar)" = "{\"text\":\"\",\"class\":\"idle\"}" ]' "$RECT" "$RECB"
+check "rec: весь экран берёт тот монитор, где фокус (focused: yes), без slurp" bash -c '
+  RECT="$0"; RECB="$1"; recreset
+  SLURP_CANCEL=1 RICE_REC_AUDIO=none rec toggle full; a=$(cat "$RECT/wf.args")
+  case "$a" in *"-o eDP-1"*) ;; *) echo "не тот экран: $a"; exit 1 ;; esac
+  case "$a" in *"-g "*|*"--audio"*) echo "лишнее: $a"; exit 2 ;; esac
+  rec stop; ! rec status >/dev/null' "$RECT" "$RECB"
+check "rec: звук «микрофон» берёт источник по умолчанию, «без звука» ничего не просит, мусор в rec_audio означает «система»" bash -c '
+  RECT="$0"; RECB="$1"; recreset
+  RICE_REC_AUDIO=mic rec toggle full; grep -q -- "--audio=alsa_in" "$RECT/wf.args" || exit 1; rec stop
+  recreset; RICE_REC_AUDIO=bogus rec toggle full; grep -q -- "--audio=alsa_out.monitor" "$RECT/wf.args" || exit 2; rec stop' "$RECT" "$RECB"
+check "rec: звук «оба»: создаётся смесь rice_rec с двумя связками, пишется её монитор, после остановки всё выгружено в обратном порядке" bash -c '
+  RECT="$0"; RECB="$1"; recreset
+  RICE_REC_AUDIO=both rec toggle full; grep -q -- "--audio=rice_rec.monitor" "$RECT/wf.args" || { cat "$RECT/wf.args"; exit 1; }
+  [ "$(grep -c "^load-module" "$RECT/pactl.log")" = 3 ] && grep -q "module-null-sink sink_name=rice_rec" "$RECT/pactl.log" && grep -q "module-loopback source=alsa_out.monitor sink=rice_rec" "$RECT/pactl.log" && grep -q "module-loopback source=alsa_in sink=rice_rec" "$RECT/pactl.log" || exit 2
+  rec stop; u=$(grep "^unload-module" "$RECT/pactl.log" | tr "\n" " "); [ "$u" = "unload-module 43 unload-module 42 unload-module 41 " ] || { echo "выгрузка: $u"; exit 3; }
+  [ ! -e "$RECT/st/mods" ]' "$RECT" "$RECB"
+check "rec: нет wf-recorder или отменён выбор области: понятное сообщение или тишина, процесса нет, состояния нет" bash -c '
+  RECT="$0"; RECB="$1"; recreset
+  SLURP_CANCEL=1 RICE_REC_AUDIO=none rec toggle region; r=$?; [ $r = 0 ] && ! rec status >/dev/null && [ ! -s "$RECT/wf.args" ] || exit 1
+  RICE_REC_BIN="$RECT/нет" rec start full 2>/dev/null; r=$?; [ $r = 1 ] && grep -q "wf-recorder" "$RECT/notify.log" || exit 2
+  rec start nonsense 2>/dev/null; [ $? = 2 ]' "$RECT" "$RECB"
+check "rec: уже идущую запись второй start не дублирует; stop без записи ничего не ломает" bash -c '
+  RECT="$0"; RECB="$1"; recreset
+  RICE_REC_AUDIO=none rec start full; RICE_REC_AUDIO=none rec start full; [ "$(wc -l < "$RECT/wf.args")" = 1 ] || exit 1
+  grep -q "уже идёт" "$RECT/notify.log" || exit 2
+  rec stop; rec stop; ! rec status >/dev/null' "$RECT" "$RECB"
+check "rec: подключён везде: бинды SUPER+ALT+R и SUPER+ALT+SHIFT+R, шпаргалка, модуль Waybar (сигнал 11, в modules-right и в каталоге панели), стиль, wf-recorder в установщике и rice-check" bash -c '
+  d="$0"; grep -q "ALT + R\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/rec toggle region\")" "$d/config/hypr/monochrome.lua" && grep -q "ALT + SHIFT + R\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/rec toggle full\")" "$d/config/hypr/monochrome.lua" || exit 1
+  for k in "SUPER + ALT + R" "SUPER + ALT + SHIFT + R"; do jq -e --arg k "$k" "[.[].items[].keys] | index(\$k)" "$d/config/quickshell/keybinds.json" >/dev/null || { echo "шпаргалка: $k"; exit 2; }; done
+  jq -e ".\"custom/rec\".signal == 11 and (.\"modules-right\" | index(\"custom/rec\")) and (.\"custom/rec\".\"on-click\" | test(\"rec stop\")) and (.\"custom/rec\".exec | test(\"rec waybar\"))" "$d/config/waybar/config.jsonc" >/dev/null || exit 3
+  grep -q "^custom/rec|" "$d/local/bin/rice-settings" && grep -q "^DEF_RIGHT=\"custom/rec," "$d/local/bin/rice-settings" || exit 4
+  grep -q "#custom-rec" "$d/config/themes/templates/waybar-style.css" || exit 5
+  grep -q "wf-recorder" "$d/../install.sh" && grep -q "dep wf-recorder" "$d/local/bin/rice-check" || exit 6
+  grep -q "RTMIN+11" "$d/local/bin/rec"' "$D"
+check "rice-settings: rec_audio: умолчание system, допустимы none/system/mic/both, мусор отвергается, reset rec возвращает, страница «Мониторы» показывает выбор" bash -c 'h="$0/rs"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; rsb="$1"
+  r "$rsb" dump | grep -qx "rec_audio=system" || exit 1
+  for v in none mic both system; do r "$rsb" set rec_audio $v && [ "$(r "$rsb" get rec_audio)" = $v ] || exit 2; done
+  ! r "$rsb" set rec_audio loud 2>/dev/null || exit 3
+  r "$rsb" set rec_audio mic && r "$rsb" reset rec && r "$rsb" dump | grep -qx "rec_audio=system" || exit 4
+  grep -q "rec_audio" "$2/SettingsMonitors.qml" && grep -q "wf-recorder" "$2/SettingsMonitors.qml"' "$RECT" "$RS" "$D/config/quickshell"
+recreset; rm -rf "${RECT:?}"
+
 echo "== rice deps, polkit-агент, пакеты файлового менеджера =="
 RICEB="$D/local/bin/rice"
 DPT=$(mktemp -d); mkdir -p "$DPT/bin" "$DPT/home/.local/bin" "$DPT/run"
@@ -1918,8 +1988,8 @@ cat > "$DPT/pk.sh" <<'PKEOF'
 h="$DPT/pk"; rm -rf "$h"; mkdir -p "$h/bin" "$h/home/.local/bin" "$h/run"
 printf '#!/bin/sh\necho "$*" >> "%s/sup"\n' "$h" > "$h/home/.local/bin/supervise"; chmod +x "$h/home/.local/bin/supervise"
 printf '#!/bin/sh\nexec sleep 1\n' > "$h/bin/hyprpolkitagent"; chmod +x "$h/bin/hyprpolkitagent"
-HOME="$h/home" XDG_RUNTIME_DIR="$h/run" PATH="$h/bin:$PATH" bash "$RICEB" up polkit; sleep 0.4
-grep -q "^polkit .*/hyprpolkitagent$" "$h/sup" || { cat "$h/sup" 2>/dev/null; exit 1; }
+RICE_POLKIT_PAT="^нет-такого-агента$" HOME="$h/home" XDG_RUNTIME_DIR="$h/run" PATH="$h/bin:$PATH" bash "$RICEB" up polkit; sleep 0.4
+grep -q "^polkit .*/hyprpolkitagent$" "$h/sup" || { cat "$h/sup" 2>/dev/null; pgrep -af "polkit.*(agent|authentication)|hyprpolkitagent" | cut -c1-200; exit 1; }
 grep -qE '^ALL="[^"]* polkit ' "$RICEB" && grep -q "polkit) pkill" "$RICEB" && grep -q "polkit       " "$RICEB"
 PKEOF
 check "rice up polkit: запускает найденный агент под надзором, rice stop и status знают службу" bash "$DPT/pk.sh"

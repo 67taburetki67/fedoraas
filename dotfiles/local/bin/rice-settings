@@ -8,7 +8,7 @@
 #   rice-settings bar list|add|rm|move|shift|reset   модули Waybar
 #   rice-settings apply [--no-reload]     пересоздать файлы и применить (--no-reload: только файлы, для установщика)
 #   rice-settings monitors-write [ФАЙЛ]  заменить все настройки мониторов строками mon.* (из файла или со входа); для rice-monitors
-#   rice-settings reset [kb|win|islands|bar|wall|power|sounds|monitors|input|all]
+#   rice-settings reset [kb|win|islands|bar|wall|power|sounds|monitors|input|rec|all]
 #   rice-settings about [--copy]          сведения о системе (--copy: готовый отчёт в буфер обмена, для вопроса в issue)
 #
 # Выбор лежит в ~/.config/fedoraas/settings.conf (строки ключ=значение), обновления райса его не трогают.
@@ -24,6 +24,7 @@
 # snd_bind.ЗВУК (сочетание клавиш на звук) snd_vol.ЗВУК (громкость звука, 5–200 %); ЗВУК: «имя» или «группа/имя»
 # mon.ЭКРАН.mode|scale|pos|rotate|vrr|mirror|off (страница «Мониторы», ставит `rice-monitors`; в settings.lua из них строки hl.monitor)
 # mouse_speed (-1…1) mouse_accel (adaptive|flat) mouse_left (левша) scroll_speed (множитель 0.1–5) tp_natural tp_tap tp_dwt (отключать при печати)
+# rec_audio (none|system|mic|both, звук записи экрана, команда `rec`)
 # tp_clickfinger (клик двумя пальцами правая, тремя средняя) tp_gesture (три пальца листают столы), страница «Мышь и тачпад»
 # bar_left bar_center bar_right.
 DIR="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}"
@@ -48,6 +49,7 @@ SOUND_BIND="CTRL + slash"
 # модуль|название|подсказка. «ws» — десять кружков рабочих столов (custom/ws1…custom/ws10)
 CATALOG='ws|Рабочие столы|кружки 1–10, клик переключает стол
 clock|Часы|клик открывает остров с часами
+custom/rec|Запись экрана|красная точка и таймер, пока идёт запись; клик останавливает
 custom/game|Игровой режим|появляется, когда включён игровой режим
 hyprland/language|Раскладка|клик переключает язык
 cpu|Процессор|клик открывает остров с нагрузкой
@@ -85,7 +87,7 @@ battery|profile|Профиль питания'
 ZONES="left center right"
 DEF_LEFT="ws"
 DEF_CENTER="clock"
-DEF_RIGHT="custom/game,hyprland/language,cpu,memory,network,battery,custom/notification"
+DEF_RIGHT="custom/rec,custom/game,hyprland/language,cpu,memory,network,battery,custom/notification"
 # коды раскладок для окна настроек (в списке окна показываются только они, но руками можно поставить любую из системных)
 LAYOUTS='us:English;ru:Русский;ua:Українська;by:Беларуская;kz:Қазақша;de:Deutsch;fr:Français;es:Español;it:Italiano;pl:Polski;cz:Čeština;tr:Türkçe;gb:English (UK)'
 # способ переключения: короткое имя|параметр XKB|название
@@ -127,6 +129,7 @@ dflt() {
   case "$1" in
     blur|blur_terminal|island_*|wall_anim|sounds_close|tp_tap|tp_dwt) echo 1 ;;
     mouse_left|tp_natural|tp_clickfinger|tp_gesture) echo 0 ;;
+    rec_audio) echo system ;;
     mouse_speed) echo 0 ;;
     mouse_accel) echo adaptive ;;
     scroll_speed) echo 1 ;;
@@ -251,6 +254,8 @@ check_value() {
       case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
     mouse_left|tp_natural|tp_tap|tp_dwt|tp_clickfinger|tp_gesture)
       case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
+    rec_audio)
+      case "$v" in none|system|mic|both) printf '%s\n' "$v" ;; *) echo "звук записи: none (без звука), system (что играет), mic (микрофон) или both (оба)" >&2; return 1 ;; esac ;;
     mouse_accel)
       case "$v" in adaptive|flat) printf '%s\n' "$v" ;; *) echo "ускорение мыши: adaptive (как в системе) или flat (плоская, без ускорения)" >&2; return 1 ;; esac ;;
     mouse_speed)
@@ -645,6 +650,7 @@ dump() {
   printf '%s\n' "$TOGGLES" | awk -F'|' '{ print "toggle." $1 "=" $3 }'
   l=$(raw kb_layouts >/dev/null && echo 1 || echo 0)
   echo "kb_custom=$l"
+  echo "rec_audio=$(getv rec_audio)"
   for k in mouse_speed mouse_accel mouse_left scroll_speed tp_natural tp_tap tp_dwt tp_clickfinger tp_gesture; do echo "$k=$(getv "$k")"; done
   echo "input_has_touchpad=$(has_touchpad)"
 }
@@ -804,14 +810,15 @@ case "$cmd" in
       power) conf_del power_lid; conf_del power_screen_off ;;
       sounds) conf_del_prefix "sounds_"; conf_del_prefix "snd_" ;;
       monitors) conf_del_prefix "mon." ;;
+      rec) conf_del rec_audio ;;
       input) conf_del_prefix "mouse_"; conf_del_prefix "tp_"; conf_del scroll_speed ;;
       bar) conf_del bar_left; conf_del bar_center; conf_del bar_right ;;
       all) : > "$CONF" ;;
-      *) die "reset kb | win | islands | bar | wall | power | sounds | monitors | input | all" ;;
+      *) die "reset kb | win | islands | bar | wall | power | sounds | monitors | input | rec | all" ;;
     esac
     apply_hypr && apply_bar && case "${1:-all}" in power|all) apply_service lid && apply_service idle ;; esac
     case "${1:-all}" in sounds|all) sounds_bg monitor; sounds_bg mic apply ;; esac ;;
   *)
-    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|power|sounds|monitors|input|all] | monitors-write [ФАЙЛ] | about [--copy|--text]" >&2
+    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|power|sounds|monitors|input|rec|all] | monitors-write [ФАЙЛ] | about [--copy|--text]" >&2
     exit 2 ;;
 esac

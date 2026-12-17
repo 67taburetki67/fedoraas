@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# rec: запись экрана через wf-recorder. Ролики лежат в ~/Videos/Recordings (mp4).
+#   rec toggle region|full    начать запись (область выделяется мышью или весь текущий экран), если идёт, остановить
+#   rec start region|full     только начать
+#   rec stop                  остановить и сохранить
+#   rec status                «recording файл секунды» или «idle»; код 0 только во время записи
+#   rec waybar                строка JSON для модуля custom/rec в Waybar (пусто, пока записи нет)
+# Звук: rice-settings, ключ rec_audio (none, system: что играет из колонок, mic, both). Окно настроек, страница «Мониторы».
+# Для «both» на время записи создаётся виртуальное устройство rice_rec, после остановки оно убирается.
+# Для проверок: RICE_REC_BIN RICE_REC_STATE RICE_REC_DIR RICE_REC_SLURP RICE_REC_PACTL RICE_REC_AUDIO RICE_REC_HYPRCTL.
+
+ST="${RICE_REC_STATE:-${XDG_RUNTIME_DIR:-/tmp}/rice-rec}"
+OUT="${RICE_REC_DIR:-$HOME/Videos/Recordings}"
+REC="${RICE_REC_BIN:-wf-recorder}"
+SLURP="${RICE_REC_SLURP:-slurp}"
+PACTL="${RICE_REC_PACTL:-pactl}"
+HCTL="${RICE_REC_HYPRCTL:-hyprctl}"
+RSB="$(command -v rice-settings 2>/dev/null || echo "$HOME/.local/bin/rice-settings")"
+
+sig() { pkill -RTMIN+11 -x waybar 2>/dev/null; return 0; }
+note() { command -v notify-send >/dev/null 2>&1 && notify-send -a "Запись экрана" "$@" 2>/dev/null; return 0; }
+
+running() {
+  local p c b
+  p=$(cat "$ST/pid" 2>/dev/null) || return 1
+  [ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 1
+  c=$(cat "/proc/$p/comm" 2>/dev/null) || return 1
+  b=$(basename "$REC"); [ "$c" = "${b:0:15}" ]
+}
+
+audio_mode() {
+  local a="${RICE_REC_AUDIO:-}"
+  [ -n "$a" ] || a=$("$RSB" get rec_audio 2>/dev/null)
+  case "$a" in none|system|mic|both) printf '%s\n' "$a" ;; *) echo system ;; esac
+}
+
+# устройство для wf-recorder по выбранному режиму; пусто, если звук не нужен или записать его нечем
+audio_device() {
+  local mode sink mic id
+  mode=$(audio_mode); [ "$mode" = none ] && return 0
+  command -v "$PACTL" >/dev/null 2>&1 || { note "Звук не пишется" "нет pactl (пакет pulseaudio-utils), запись идёт без звука"; return 0; }
+  sink=$("$PACTL" get-default-sink 2>/dev/null); mic=$("$PACTL" get-default-source 2>/dev/null)
+  case "$mode" in
+    system) [ -n "$sink" ] && echo "$sink.monitor" || note "Звук не пишется" "не найден выход звука" ;;
+    mic) [ -n "$mic" ] && echo "$mic" || note "Звук не пишется" "не найден микрофон" ;;
+    both)
+      if [ -z "$sink" ] || [ -z "$mic" ]; then note "Звук не пишется" "нужны и выход звука, и микрофон"; return 0; fi
+      : > "$ST/mods"
+      id=$("$PACTL" load-module module-null-sink sink_name=rice_rec "sink_properties=device.description=rice-rec" 2>/dev/null) || { note "Звук не пишется" "не удалось создать смесь"; return 0; }
+      echo "$id" >> "$ST/mods"
+      id=$("$PACTL" load-module module-loopback "source=$sink.monitor" sink=rice_rec latency_msec=30 2>/dev/null) && echo "$id" >> "$ST/mods"
+      id=$("$PACTL" load-module module-loopback "source=$mic" sink=rice_rec latency_msec=30 2>/dev/null) && echo "$id" >> "$ST/mods"
+      echo "rice_rec.monitor" ;;
+  esac
+}
+unload_mix() {
+  local id
+  [ -s "$ST/mods" ] || return 0
+  # в обратном порядке: сначала связки, потом сама смесь
+  for id in $(tac "$ST/mods" 2>/dev/null); do "$PACTL" unload-module "$id" >/dev/null 2>&1; done
+  rm -f "$ST/mods"
+}
+
+# имя текущего экрана: из `hyprctl monitors` берём тот, где «focused: yes»
+focused_output() {
+  "$HCTL" monitors 2>/dev/null | awk '/^Monitor /{ n=$2 } /focused: yes/{ print n; exit }'
+}
+
+fmt() {
+  local s=$1
+  if [ "$s" -ge 3600 ]; then printf '%d:%02d:%02d' $((s / 3600)) $((s % 3600 / 60)) $((s % 60))
+  else printf '%02d:%02d' $((s / 60)) $((s % 60)); fi
+}
+
+start() {
+  local what="$1" geo="" outn="" dev file args=()
+  command -v "$REC" >/dev/null 2>&1 || { note "Запись экрана" "не установлен wf-recorder: sudo dnf install wf-recorder (или rice deps)"; exit 1; }
+  mkdir -p "$ST" "$OUT" 2>/dev/null
+  running && { note "Запись уже идёт" "остановить: тот же бинд или клик по точке в панели"; exit 0; }
+  case "$what" in
+    region)
+      command -v "$SLURP" >/dev/null 2>&1 || { note "Запись экрана" "не установлен slurp (пакет slurp), область выбрать нечем"; exit 1; }
+      geo=$("$SLURP") || exit 0
+      [ -n "$geo" ] || exit 0
+      args+=(-g "$geo") ;;
+    full)
+      outn=$(focused_output)
+      [ -n "$outn" ] && args+=(-o "$outn") ;;
+    *) echo "rec start region|full" >&2; exit 2 ;;
+  esac
+  file="$OUT/$(date +%Y-%m-%d_%H-%M-%S).mp4"
+  dev=$(audio_device)
+  [ -n "$dev" ] && args+=("--audio=$dev")
+  args+=(-p preset=veryfast -p crf=23 -f "$file")
+  rm -f "$ST/pid" "$ST/start" "$ST/file"
+  ( trap '' HUP; trap - INT; exec "$REC" "${args[@]}" ) >"$ST/log" 2>&1 </dev/null &
+  echo $! > "$ST/pid"; date +%s > "$ST/start"; echo "$file" > "$ST/file"
+  sleep 0.6
+  if ! running; then
+    note "Запись не началась" "$(tail -n 2 "$ST/log" 2>/dev/null | tr '\n' ' ')"
+    unload_mix; rm -f "$ST/pid" "$ST/start" "$ST/file"; sig; exit 1
+  fi
+  sig
+  # пока идёт запись, раз в секунду просим Waybar перерисовать таймер
+  ( while running; do sleep 1; sig; done; sig ) >/dev/null 2>&1 </dev/null &
+  note "Идёт запись" "остановить: тот же бинд или клик по красной точке в панели"
+}
+
+stop() {
+  local p file i
+  if ! running; then rm -f "$ST/pid" "$ST/start"; unload_mix; sig; return 0; fi
+  p=$(cat "$ST/pid"); file=$(cat "$ST/file" 2>/dev/null)
+  kill -INT "$p" 2>/dev/null
+  # wf-recorder по SIGINT дописывает файл; ждём до десяти секунд
+  for i in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
+  kill -0 "$p" 2>/dev/null && kill -TERM "$p" 2>/dev/null
+  unload_mix
+  rm -f "$ST/pid" "$ST/start" "$ST/file"
+  sig
+  if [ -s "$file" ]; then note "Запись сохранена" "${file/#"$HOME"/\~}"
+  else note "Запись не получилась" "файл пустой: смотри $ST/log"; fi
+}
+
+case "${1:-}" in
+  toggle) if running; then stop; else start "${2:-region}"; fi ;;
+  start) start "${2:-region}" ;;
+  stop) stop ;;
+  status)
+    if running; then echo "recording $(cat "$ST/file" 2>/dev/null) $(( $(date +%s) - $(cat "$ST/start" 2>/dev/null || date +%s) ))"
+    else echo idle; exit 1; fi ;;
+  waybar)
+    if running; then
+      s=$(( $(date +%s) - $(cat "$ST/start" 2>/dev/null || date +%s) )); [ "$s" -ge 0 ] || s=0
+      printf '{"text":"<span foreground=\\"#e5484d\\">●</span> %s","class":"rec","tooltip":"Идёт запись. Клик останавливает."}\n' "$(fmt "$s")"
+    else
+      echo '{"text":"","class":"idle"}'
+    fi ;;
+  *) echo "rec toggle region|full | start region|full | stop | status | waybar" >&2; exit 2 ;;
+esac

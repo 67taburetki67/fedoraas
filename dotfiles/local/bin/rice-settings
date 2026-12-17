@@ -8,7 +8,7 @@
 #   rice-settings bar list|add|rm|move|shift|reset   модули Waybar
 #   rice-settings apply [--no-reload]     пересоздать файлы и применить (--no-reload: только файлы, для установщика)
 #   rice-settings monitors-write [ФАЙЛ]  заменить все настройки мониторов строками mon.* (из файла или со входа); для rice-monitors
-#   rice-settings reset [kb|win|islands|bar|wall|power|sounds|monitors|all]
+#   rice-settings reset [kb|win|islands|bar|wall|power|sounds|monitors|input|all]
 #   rice-settings about [--copy]          сведения о системе (--copy: готовый отчёт в буфер обмена, для вопроса в issue)
 #
 # Выбор лежит в ~/.config/fedoraas/settings.conf (строки ключ=значение), обновления райса его не трогают.
@@ -23,6 +23,8 @@
 # sounds_dir sounds_bind sounds_stop_bind (пусто: без бинда) sounds_close sounds_overlap sounds_hear (0|30|100) sounds_mic (саундпад, см. `sounds`)
 # snd_bind.ЗВУК (сочетание клавиш на звук) snd_vol.ЗВУК (громкость звука, 5–200 %); ЗВУК: «имя» или «группа/имя»
 # mon.ЭКРАН.mode|scale|pos|rotate|vrr|mirror|off (страница «Мониторы», ставит `rice-monitors`; в settings.lua из них строки hl.monitor)
+# mouse_speed (-1…1) mouse_accel (adaptive|flat) mouse_left (левша) scroll_speed (множитель 0.1–5) tp_natural tp_tap tp_dwt (отключать при печати)
+# tp_clickfinger (клик двумя пальцами правая, тремя средняя) tp_gesture (три пальца листают столы), страница «Мышь и тачпад»
 # bar_left bar_center bar_right.
 DIR="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}"
 CONF="$DIR/settings.conf"
@@ -123,7 +125,11 @@ raw() {
 }
 dflt() {
   case "$1" in
-    blur|blur_terminal|island_*|wall_anim|sounds_close) echo 1 ;;
+    blur|blur_terminal|island_*|wall_anim|sounds_close|tp_tap|tp_dwt) echo 1 ;;
+    mouse_left|tp_natural|tp_clickfinger|tp_gesture) echo 0 ;;
+    mouse_speed) echo 0 ;;
+    mouse_accel) echo adaptive ;;
+    scroll_speed) echo 1 ;;
     power_lid) echo logout ;;
     power_screen_off) echo 5 ;;
     sounds_dir) echo "~/Sounds" ;;
@@ -243,6 +249,16 @@ check_value() {
       case "$v" in tl|tr|bl|br|random) printf '%s\n' "$v" ;; *) echo "угол: tl, tr, bl, br или random" >&2; return 1 ;; esac ;;
     blur|blur_terminal|wall_anim|island_clock|island_cpu|island_ram|island_game|island_wifi|island_battery)
       case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
+    mouse_left|tp_natural|tp_tap|tp_dwt|tp_clickfinger|tp_gesture)
+      case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
+    mouse_accel)
+      case "$v" in adaptive|flat) printf '%s\n' "$v" ;; *) echo "ускорение мыши: adaptive (как в системе) или flat (плоская, без ускорения)" >&2; return 1 ;; esac ;;
+    mouse_speed)
+      [[ "$v" =~ ^-?[0-9](\.[0-9]{1,2})?$ ]] && awk -v x="$v" 'BEGIN { exit !(x >= -1 && x <= 1) }' || { echo "скорость мыши: число от -1 до 1 (0: как есть, минус медленнее, плюс быстрее)" >&2; return 1; }
+      awk -v x="$v" 'BEGIN { if (x == 0) x = 0; printf "%g\n", x + 0 }' ;;
+    scroll_speed)
+      [[ "$v" =~ ^[0-9](\.[0-9]{1,2})?$ ]] && awk -v x="$v" 'BEGIN { exit !(x >= 0.1 && x <= 5) }' || { echo "скорость прокрутки: множитель от 0.1 до 5 (1: как есть)" >&2; return 1; }
+      awk -v x="$v" 'BEGIN { printf "%g\n", x + 0 }' ;;
     opacity_active|opacity_inactive)
       opacity_ok "$v" || { echo "прозрачность: число от 0.30 до 1.00" >&2; return 1; }
       opacity_norm "$v"; echo ;;
@@ -467,6 +483,29 @@ lua_gen() {
       [ -n "$val" ] || continue
       echo "try(\"бинд звука ${k#snd_bind.}\", function() hl.bind(\"$val\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/sounds bind '${k#snd_bind.}'\")) end)"
     done < <(snd_binds)
+    # мышь и тачпад (страница «Мышь и тачпад»): пишем только то, что выбрано; чего нет в настройках, то умолчание Hyprland
+    if v=$(raw mouse_speed); then
+      echo "try(\"скорость мыши\", function() hl.config({ input = { sensitivity = $v } }) end)"
+    fi
+    if v=$(raw mouse_accel); then
+      echo "try(\"ускорение мыши\", function() hl.config({ input = { accel_profile = \"$v\" } }) end)"
+    fi
+    if v=$(raw mouse_left); then
+      [ "$v" = 1 ] && val=true || val=false
+      echo "try(\"левая рука\", function() hl.config({ input = { left_handed = $val } }) end)"
+    fi
+    if v=$(raw scroll_speed); then
+      echo "try(\"скорость прокрутки\", function() hl.config({ input = { scroll_factor = $v, touchpad = { scroll_factor = $v } } }) end)"
+    fi
+    for k in tp_natural:natural_scroll tp_tap:tap_to_click tp_dwt:disable_while_typing tp_clickfinger:clickfinger_behavior; do
+      if v=$(raw "${k%%:*}"); then
+        [ "$v" = 1 ] && val=true || val=false
+        echo "try(\"тачпад ${k#*:}\", function() hl.config({ input = { touchpad = { ${k#*:} = $val } } }) end)"
+      fi
+    done
+    if [ "$(getv tp_gesture)" = 1 ]; then
+      echo 'try("жест тачпада: три пальца переключают стол", function() hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" }) end)'
+    fi
     # прозрачность отдельных приложений: множитель к общей, 1.00 = как у всех
     while IFS='|' read -r k val; do
       [ -n "$k" ] || continue
@@ -554,7 +593,7 @@ apply_bar() {
 }
 apply_for_key() {
   case "$1" in
-    kb_*|blur|blur_terminal|opacity_*|app.*|sounds_bind|sounds_stop_bind|snd_bind.*|mon.*) apply_hypr ;;
+    kb_*|blur|blur_terminal|opacity_*|app.*|sounds_bind|sounds_stop_bind|snd_bind.*|mon.*|mouse_*|scroll_speed|tp_*) apply_hypr ;;
     sounds_hear) sounds_bg monitor ;;
     sounds_mic) sounds_bg mic apply ;;
     bar_*) apply_bar ;;
@@ -606,7 +645,11 @@ dump() {
   printf '%s\n' "$TOGGLES" | awk -F'|' '{ print "toggle." $1 "=" $3 }'
   l=$(raw kb_layouts >/dev/null && echo 1 || echo 0)
   echo "kb_custom=$l"
+  for k in mouse_speed mouse_accel mouse_left scroll_speed tp_natural tp_tap tp_dwt tp_clickfinger tp_gesture; do echo "$k=$(getv "$k")"; done
+  echo "input_has_touchpad=$(has_touchpad)"
 }
+# есть ли в системе тачпад (ядро перечисляет устройства ввода текстом)
+has_touchpad() { grep -qiE 'touchpad|trackpad' "$PROC/bus/input/devices" 2>/dev/null && echo yes || echo no; }
 
 # ---------- о системе ----------
 # значение одной строки сведений; пусто, если узнать нечем (такие строки окно не показывает)
@@ -761,13 +804,14 @@ case "$cmd" in
       power) conf_del power_lid; conf_del power_screen_off ;;
       sounds) conf_del_prefix "sounds_"; conf_del_prefix "snd_" ;;
       monitors) conf_del_prefix "mon." ;;
+      input) conf_del_prefix "mouse_"; conf_del_prefix "tp_"; conf_del scroll_speed ;;
       bar) conf_del bar_left; conf_del bar_center; conf_del bar_right ;;
       all) : > "$CONF" ;;
-      *) die "reset kb | win | islands | bar | wall | power | sounds | monitors | all" ;;
+      *) die "reset kb | win | islands | bar | wall | power | sounds | monitors | input | all" ;;
     esac
     apply_hypr && apply_bar && case "${1:-all}" in power|all) apply_service lid && apply_service idle ;; esac
     case "${1:-all}" in sounds|all) sounds_bg monitor; sounds_bg mic apply ;; esac ;;
   *)
-    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|power|sounds|monitors|all] | monitors-write [ФАЙЛ] | about [--copy|--text]" >&2
+    echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|power|sounds|monitors|input|all] | monitors-write [ФАЙЛ] | about [--copy|--text]" >&2
     exit 2 ;;
 esac

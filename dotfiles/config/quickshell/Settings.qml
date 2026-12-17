@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Окно настроек (SUPER+\): раскладки, окна (размытие и прозрачность), острова и их блоки, обои (смена), панель Waybar, автозапуск программ, Wi-Fi и Bluetooth (известные сети и устройства), питание (крышка, экран, ночной режим), звуки (саундпад), мониторы (разрешение, частота, масштаб, положение), здоровье системы, сведения о системе.
+// Окно настроек (SUPER+\): раскладки, мышь и тачпад, окна (размытие и прозрачность), острова и их блоки, обои (смена), панель Waybar, автозапуск программ, Wi-Fi и Bluetooth (известные сети и устройства), питание (крышка, экран, ночной режим), звуки (саундпад), мониторы (разрешение, частота, масштаб, положение), здоровье системы, сведения о системе.
 // Окно ничего не решает само: данные берёт у `rice-settings dump`, изменения отдаёт командам `rice-settings set|unset|bar|reset`.
 // Так то же самое можно сделать из терминала, а логику проверяют обычные тесты.
 Scope {
@@ -19,6 +19,7 @@ Scope {
   readonly property string ff: "JetBrains Mono"
   readonly property var pages: [
     { id: "keyboard", name: "Клавиатура" },
+    { id: "mouse", name: "Мышь и тачпад" },
     { id: "windows", name: "Окна" },
     { id: "islands", name: "Острова" },
     { id: "wallpaper", name: "Обои" },
@@ -131,6 +132,7 @@ Scope {
           width: box.width - 208 - 28
           height: box.height - 76 - 56
           SettingsKeyboard { anchors.fill: parent; visible: st.page === "keyboard"; info: st.info; onCall: (args) => st.call(args) }
+          SettingsMouse { anchors.fill: parent; visible: st.page === "mouse"; info: st.info; onCall: (args) => st.call(args) }
           SettingsWindows { anchors.fill: parent; visible: st.page === "windows"; info: st.info; onCall: (args) => st.call(args); onRefresh: st.reload() }
           SettingsIslands { anchors.fill: parent; visible: st.page === "islands"; info: st.info; onCall: (args) => st.call(args) }
           SettingsWallpaper { anchors.fill: parent; visible: st.page === "wallpaper"; info: st.info; onCall: (args) => st.call(args) }

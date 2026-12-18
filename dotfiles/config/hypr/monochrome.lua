@@ -160,24 +160,34 @@ wrule("игра не даёт гаснуть экрану", { name = "game-idle"
 wrule("игра с тирингом", { name = "game-immediate", match = { class = GAME }, immediate = true })
 -- Telegram и Discord живут на скрытых столах и всплывают плавающим окном по SUPER+T / SUPER+Y
 -- размер окна запоминает rice-scratchd (~/.local/state/fedoraas/scratch-size.conf, строки «tg 1344 864»); нет файла: 70% x 80%
-local function saved_size(key)
+-- запомненные размер и положение окна приложения (пишет rice-scratchd): строка «имя ширина высота [x y]»
+local function saved_geometry(key)
   local ok, res = pcall(function()
     local f = io.open((os.getenv("HOME") or "") .. "/.local/state/fedoraas/scratch-size.conf", "r")
     if not f then return nil end
-    local found
+    local size, pos
     for l in f:lines() do
-      local n, w, h = l:match("^(%S+) (%d+) (%d+)%s*$")
-      -- Hyprland принимает размер как «ширина высота» через пробел («1344x864» отвергает: vec2 requires two expressions separated by whitespace)
-      if n == key then found = w .. " " .. h end
+      local n, w, h, x, y = l:match("^(%S+) (%d+) (%d+) (%-?%d+) (%-?%d+)%s*$")
+      if not n then n, w, h = l:match("^(%S+) (%d+) (%d+)%s*$") end
+      if n == key then
+        -- Hyprland принимает размер и положение как «число число» через пробел («1344x864» отвергает: vec2 requires two expressions separated by whitespace)
+        size = w .. " " .. h
+        pos = x and (x .. " " .. y) or nil
+      end
     end
     f:close()
-    return found
+    return { size = size, pos = pos }
   end)
-  return ok and res or nil
+  if ok and res then return res.size, res.pos end
+  return nil, nil
 end
 local function scratch_rule(name, key, class, ws)
   wrule(name .. ": на скрытый стол", { name = name .. "-ws", match = { class = class }, workspace = ws .. " silent" })
-  wrule(name .. ": плавающее окно", { name = name .. "-float", match = { class = class }, float = true, size = saved_size(key) or "70% 80%", center = true })
+  local size, pos = saved_geometry(key)
+  local r = { name = name .. "-float", match = { class = class }, float = true, size = size or "70% 80%" }
+  -- есть запомненное положение: ставим туда, иначе по центру
+  if pos then r.move = pos else r.center = true end
+  wrule(name .. ": плавающее окно", r)
 end
 scratch_rule("telegram", "tg", "^(org\\.telegram\\.desktop|TelegramDesktop)$", "special:tg")
 scratch_rule("discord", "dc", "(?i)^(discord|vesktop|webcord|legcord|armcord)$", "special:dc")

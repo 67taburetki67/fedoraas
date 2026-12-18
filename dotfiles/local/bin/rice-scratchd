@@ -4,8 +4,9 @@
 # 1. Чужое окно, которое открылось, пока на экране скрытый стол Telegram или Discord (файл из чата, ссылка, «показать в папке»),
 #    переезжает на обычный рабочий стол, а скрытый стол убирается: файл виден сразу, а не прячется вместе с чатом.
 #    Не трогаются плавающие окна (диалоги открытия и сохранения файлов), окна самого приложения и порталы.
-# 2. Размер окна Telegram и Discord запоминается (когда скрытый стол убирают) в ~/.local/state/fedoraas/scratch-size.conf
-#    и подставляется при следующем запуске приложения (правила окон в monochrome.lua читают этот файл).
+# 2. Размер и положение окна Telegram и Discord запоминаются (когда скрытый стол убирают) в ~/.local/state/fedoraas/scratch-size.conf
+#    (строка «имя ширина высота x y», положение от левого верхнего угла того экрана, где окно стояло) и подставляются при следующем
+#    запуске приложения (правила окон в monochrome.lua читают этот файл). Нет положения в файле: окно по центру.
 #
 # 3. Окно самого приложения, которое появилось на скрытом столе, пока тот не на экране (нажали значок в трее, уведомление),
 #    показывается: скрытый стол выезжает. В первые RICE_SCRATCH_QUIET секунд (90) после запуска службы так не делается:
@@ -76,9 +77,10 @@ def read_state():
     try:
         with open(STATE, encoding="utf-8") as f:
             for line in f:
-                m = re.match(r"^(\S+) (\d+) (\d+)$", line.strip())
+                m = re.match(r"^(\S+) (\d+) (\d+)(?: (-?\d+) (-?\d+))?$", line.strip())
                 if m:
-                    out[m.group(1)] = (int(m.group(2)), int(m.group(3)))
+                    pos = (int(m.group(4)), int(m.group(5))) if m.group(4) is not None else (None, None)
+                    out[m.group(1)] = (int(m.group(2)), int(m.group(3))) + pos
     except OSError:
         pass
     return out
@@ -88,6 +90,10 @@ def save_sizes(known):
     """Размеры плавающих окон приложений на их скрытых столах (окно просмотра медиа Telegram не считается)."""
     cur = read_state()
     new = dict(cur)
+    mons = {}
+    for m in jhypr("monitors", "-j") or []:
+        if isinstance(m, dict) and "id" in m:
+            mons[m["id"]] = (int(m.get("x", 0)), int(m.get("y", 0)))
     for c in clients():
         ws = (c.get("workspace") or {}).get("name", "")
         if not ws.startswith("special:"):
@@ -100,13 +106,21 @@ def save_sizes(known):
             continue
         size = c.get("size") or [0, 0]
         if len(size) == 2 and size[0] >= MIN_SIDE and size[1] >= MIN_SIDE:
-            new[name] = (int(size[0]), int(size[1]))
+            at, mon = c.get("at"), mons.get(c.get("monitor"))
+            if isinstance(at, list) and len(at) == 2 and mon is not None:
+                new[name] = (int(size[0]), int(size[1]), int(at[0]) - mon[0], int(at[1]) - mon[1])
+            else:
+                new[name] = (int(size[0]), int(size[1]), None, None)
     if new != cur:
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
         tmp = STATE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             for n in sorted(new):
-                f.write("%s %d %d\n" % (n, new[n][0], new[n][1]))
+                w, h, x, y = new[n]
+                if x is None:
+                    f.write("%s %d %d\n" % (n, w, h))
+                else:
+                    f.write("%s %d %d %d %d\n" % (n, w, h, x, y))
         os.replace(tmp, STATE)
 
 

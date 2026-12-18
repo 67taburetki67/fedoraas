@@ -1848,25 +1848,25 @@ unset CLT CLB
 echo "== мышь и тачпад (страница «Мышь и тачпад») =="
 check "rice-settings: мышь и тачпад: умолчания в dump, мусор отвергается, ничего не выбрано — в settings.lua пусто" bash -c 'h="$0/ms"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas" "$h/proc/bus/input"; printf "N: Name=\"SYNA Touchpad\"\n" > "$h/proc/bus/input/devices"
   r() { HOME="$h/home" RICE_NO_RELOAD=1 RICE_PROC="$h/proc" bash "$1" "${@:2}"; }
-  rsb="$1"; d=$(r "$1" dump); for x in mouse_speed=0 mouse_accel=adaptive mouse_left=0 scroll_speed=1 tp_natural=0 tp_tap=1 tp_dwt=1 tp_clickfinger=0 tp_gesture=0 input_has_touchpad=yes; do printf "%s\n" "$d" | grep -qx "$x" || { echo "нет $x"; exit 1; }; done
+  rsb="$1"; d=$(r "$1" dump); for x in mouse_speed=0 mouse_accel=adaptive mouse_left=0 scroll_speed=1 tp_natural=0 tp_tap=1 tp_dwt=1 tp_clickfinger=0 input_has_touchpad=yes; do printf "%s\n" "$d" | grep -qx "$x" || { echo "нет $x"; exit 1; }; done
   r "$1" apply >/dev/null; ! grep -q "sensitivity\|touchpad\|scroll_factor\|gesture" "$h/home/.config/hypr/settings.lua" || exit 2
-  for kv in "mouse_speed 2" "mouse_speed -1.5" "mouse_speed abc" "mouse_speed 0.123" "mouse_accel fast" "mouse_left 2" "scroll_speed 0" "scroll_speed 6" "scroll_speed x" "tp_tap yes" "tp_gesture 5"; do set -- $kv; ! r "$rsb" set "$1" "$2" 2>/dev/null || { echo "принято: $kv"; exit 3; }; done
+  for kv in "mouse_speed 2" "mouse_speed -1.5" "mouse_speed abc" "mouse_speed 0.123" "mouse_accel fast" "mouse_left 2" "scroll_speed 0" "scroll_speed 6" "scroll_speed x" "tp_tap yes" "tp_gesture 1"; do set -- $kv; ! r "$rsb" set "$1" "$2" 2>/dev/null || { echo "принято: $kv"; exit 3; }; done
   rm -rf "$h/proc"; r "$rsb" dump | grep -qx "input_has_touchpad=no"' "$RSH" "$RS"
-check "rice-settings: мышь и тачпад: значения попадают в settings.lua как hl.config, жест как hl.gesture, всё в try" bash -c 'h="$0/ms2"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas"
+check "rice-settings: мышь и тачпад: значения попадают в settings.lua как hl.config, жеста нет (ключ tp_gesture убран), всё в try" bash -c 'h="$0/ms2"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas"
   r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; f="$h/home/.config/hypr/settings.lua"
-  r "$1" set mouse_speed -0.25 && r "$1" set mouse_accel flat && r "$1" set mouse_left 1 && r "$1" set scroll_speed 1.50 && r "$1" set tp_natural 1 && r "$1" set tp_tap 0 && r "$1" set tp_dwt 0 && r "$1" set tp_clickfinger 1 && r "$1" set tp_gesture 1 || exit 1
-  for w in "sensitivity = -0.25" "accel_profile = \"flat\"" "left_handed = true" "scroll_factor = 1.5, touchpad = { scroll_factor = 1.5 }" "natural_scroll = true" "tap_to_click = false" "disable_while_typing = false" "clickfinger_behavior = true" "hl.gesture({ fingers = 3, direction = \"horizontal\", action = \"workspace\" })"; do grep -qF -- "$w" "$f" || { echo "нет: $w"; exit 2; }; done
+  r "$1" set mouse_speed -0.25 && r "$1" set mouse_accel flat && r "$1" set mouse_left 1 && r "$1" set scroll_speed 1.50 && r "$1" set tp_natural 1 && r "$1" set tp_tap 0 && r "$1" set tp_dwt 0 && r "$1" set tp_clickfinger 1 || exit 1
+  for w in "sensitivity = -0.25" "accel_profile = \"flat\"" "left_handed = true" "scroll_factor = 1.5, touchpad = { scroll_factor = 1.5 }" "natural_scroll = true" "tap_to_click = false" "disable_while_typing = false" "clickfinger_behavior = true"; do grep -qF -- "$w" "$f" || { echo "нет: $w"; exit 2; }; done
   ! grep -v "^try(\|^local function try\|^--" "$f" | grep -q . || exit 3
   r "$1" set mouse_speed 0.00 && grep -qF "sensitivity = 0 " "$f" || exit 4
-  r "$1" set tp_gesture 0 && ! grep -q "hl.gesture" "$f" || exit 5' "$RSH" "$RS"
+  ! grep -q "gesture" "$f" || exit 5' "$RSH" "$RS"
 check "rice-settings: reset input возвращает умолчания Hyprland и чистит только свои ключи" bash -c 'h="$0/ms3"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas"
   r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; c="$h/home/.config/fedoraas/settings.conf"
   r "$1" set blur 0 && r "$1" set mouse_left 1 && r "$1" set tp_natural 1 && r "$1" set scroll_speed 2 && r "$1" reset input || exit 1
   grep -qx "blur=0" "$c" && ! grep -q "mouse_\|tp_\|scroll_speed" "$c" && ! grep -q "scroll_factor\|natural_scroll" "$h/home/.config/hypr/settings.lua"' "$RSH" "$RS"
 check "Quickshell: страница «Мышь и тачпад» подключена к окну настроек и пишет только через rice-settings" bash -c '
-  q="$0"; for w in mouse_speed mouse_accel mouse_left scroll_speed tp_natural tp_tap tp_dwt tp_clickfinger tp_gesture input_has_touchpad "\"reset\", \"input\""; do grep -q -- "$w" "$q/SettingsMouse.qml" || { echo "нет $w"; exit 1; }; done
+  q="$0"; for w in mouse_speed mouse_accel mouse_left scroll_speed tp_natural tp_tap tp_dwt tp_clickfinger input_has_touchpad "\"reset\", \"input\""; do grep -q -- "$w" "$q/SettingsMouse.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsMouse" "$q/Settings.qml" && grep -q "SettingsMouse" "$q/qmldir" && grep -q "id: \"mouse\"" "$q/Settings.qml"' "$D/config/quickshell"
-check "README описывает страницу «Мышь и тачпад», жест и приоритет user.lua" bash -c 'grep -q "\*Мышь и тачпад\*" "$0/README.md" && grep -q "три пальца" "$0/README.md" && grep -qi "не проверен" "$0/README.md"' "$ROOT"
+check "README описывает страницу «Мышь и тачпад» и приоритет user.lua" bash -c 'grep -q "\*Мышь и тачпад\*" "$0/README.md" && grep -q "клик двумя и тремя пальцами" "$0/README.md"' "$ROOT"
 
 echo "== запись экрана (rec, SUPER+ALT+R) =="
 RECB="$D/local/bin/rec"
@@ -2109,6 +2109,18 @@ EOT
   [ "$(sort "$SDT/state.conf")" = "$(printf "dc 1100 700\ntg 1344 864")" ] || { cat "$SDT/state.conf"; exit 2; }
   sed -i "s/\[1344,864\]/[120,90]/" "$SDT/clients.json"
   sdrun "activespecial>>,eDP-1"; grep -qx "tg 1344 864" "$SDT/state.conf"'
+check "rice-scratchd: положение окна запоминается от угла того экрана, где оно стоит; без данных об экране остаётся только размер" bash -c '
+  cat > "$SDT/clients.json" <<EOT
+[{"address":"0x1","class":"org.telegram.desktop","title":"Telegram","floating":true,"workspace":{"name":"special:tg"},"size":[1344,864],"at":[2020,50],"monitor":1},
+ {"address":"0x3","class":"discord","title":"Discord","floating":true,"workspace":{"name":"special:dc"},"size":[1100,700],"at":[30,40],"monitor":7}]
+EOT
+  printf "%s" "[{\"id\":0,\"x\":0,\"y\":0},{\"id\":1,\"x\":1920,\"y\":0}]" > "$SDT/mons.json"
+  printf "%s" "{}" > "$SDT/active.json"; rm -f "$SDT/state.conf"
+  sdrun "activespecial>>,eDP-1"
+  [ "$(sort "$SDT/state.conf")" = "$(printf "dc 1100 700\ntg 1344 864 100 50")" ] || { cat "$SDT/state.conf"; exit 1; }
+  rm -f "$SDT/mons.json"; rm -f "$SDT/state.conf"; sdrun "activespecial>>,eDP-1"
+  [ "$(sort "$SDT/state.conf")" = "$(printf "dc 1100 700\ntg 1344 864")" ] || { cat "$SDT/state.conf"; exit 2; }
+  printf "tg 800 600 10 20\n" > "$SDT/state.conf"; sdrun "activespecial>>,eDP-1"; grep -qx "tg 1344 864" "$SDT/state.conf"' 
 check "scratch list: tg и dc с регулярными выражениями классов, свои приложения из scratch.conf добавляются" bash -c '
   out=$(XDG_CONFIG_HOME="$SDT/xdg" bash "$0" list); grep -q "^tg|.*TelegramDesktop" <<<"$out" && grep -q "^dc|.*vesktop" <<<"$out" || exit 1
   mkdir -p "$SDT/xdg/fedoraas"; printf "# мои\nnotes|^notes-app$|notes-app --x\n" > "$SDT/xdg/fedoraas/scratch.conf"
@@ -2135,8 +2147,8 @@ EOT
   hidden; true'
 check "scratch: после первого запуска не переключает скрытый стол второй раз, если rice-scratchd уже показал окно" bash -c 'grep -q "special_shown()" "$0" && grep -q "special_shown \"\$name\" || disp" "$0"' "$D/local/bin/scratch"
 check "monochrome.lua читает запомненный размер окон Telegram и Discord, rice держит службу scratchd" bash -c 'm="$0/config/hypr/monochrome.lua"; r="$0/local/bin/rice"
-  grep -q "scratch-size.conf" "$m" && grep -q "saved_size(key) or \"70% 80%\"" "$m" && grep -q "scratch_rule(\"telegram\", \"tg\"" "$m" && grep -q "scratch_rule(\"discord\", \"dc\"" "$m" &&
-  grep -q "found = w \.\. \" \" \.\. h" "$m" && ! grep -q "w \.\. \"x\" \.\. h" "$m" &&
+  grep -q "scratch-size.conf" "$m" && grep -q "size or \"70% 80%\"" "$m" && grep -q "r.move = pos else r.center = true" "$m" && grep -q "scratch_rule(\"telegram\", \"tg\"" "$m" && grep -q "scratch_rule(\"discord\", \"dc\"" "$m" &&
+  grep -q "size = w \.\. \" \" \.\. h" "$m" && ! grep -q "w \.\. \"x\" \.\. h" "$m" && grep -q "pos = x and (x \.\. \" \" \.\. y)" "$m" &&
   grep -q "^    scratchd)" "$r" && grep -qE "^ALL=\"[^\"]* scratchd " "$r" && grep -q "start scratchd" "$r"' "$D"
 rm -rf "${SDT:?}"
 unset SDT SDB

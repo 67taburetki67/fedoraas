@@ -25,7 +25,7 @@
 # mon.ЭКРАН.mode|scale|pos|rotate|vrr|mirror|off (страница «Мониторы», ставит `rice-monitors`; в settings.lua из них строки hl.monitor)
 # mouse_speed (-1…1) mouse_accel (adaptive|flat) mouse_left (левша) scroll_speed (множитель 0.1–5) tp_natural tp_tap tp_dwt (отключать при печати)
 # rec_audio (none|system|mic|both, звук записи экрана, команда `rec`)
-# tp_clickfinger (клик двумя пальцами правая, тремя средняя) tp_gesture (три пальца листают столы), страница «Мышь и тачпад»
+# tp_clickfinger (клик двумя пальцами правая, тремя средняя), страница «Мышь и тачпад»
 # bar_left bar_center bar_right.
 DIR="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}"
 CONF="$DIR/settings.conf"
@@ -128,7 +128,7 @@ raw() {
 dflt() {
   case "$1" in
     blur|blur_terminal|island_*|wall_anim|sounds_close|tp_tap|tp_dwt) echo 1 ;;
-    mouse_left|tp_natural|tp_clickfinger|tp_gesture) echo 0 ;;
+    mouse_left|tp_natural|tp_clickfinger) echo 0 ;;
     rec_audio) echo system ;;
     mouse_speed) echo 0 ;;
     mouse_accel) echo adaptive ;;
@@ -252,7 +252,7 @@ check_value() {
       case "$v" in tl|tr|bl|br|random) printf '%s\n' "$v" ;; *) echo "угол: tl, tr, bl, br или random" >&2; return 1 ;; esac ;;
     blur|blur_terminal|wall_anim|island_clock|island_cpu|island_ram|island_game|island_wifi|island_battery)
       case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
-    mouse_left|tp_natural|tp_tap|tp_dwt|tp_clickfinger|tp_gesture)
+    mouse_left|tp_natural|tp_tap|tp_dwt|tp_clickfinger)
       case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
     rec_audio)
       case "$v" in none|system|mic|both) printf '%s\n' "$v" ;; *) echo "звук записи: none (без звука), system (что играет), mic (микрофон) или both (оба)" >&2; return 1 ;; esac ;;
@@ -508,9 +508,6 @@ lua_gen() {
         echo "try(\"тачпад ${k#*:}\", function() hl.config({ input = { touchpad = { ${k#*:} = $val } } }) end)"
       fi
     done
-    if [ "$(getv tp_gesture)" = 1 ]; then
-      echo 'try("жест тачпада: три пальца переключают стол", function() hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" }) end)'
-    fi
     # прозрачность отдельных приложений: множитель к общей, 1.00 = как у всех
     while IFS='|' read -r k val; do
       [ -n "$k" ] || continue
@@ -651,7 +648,7 @@ dump() {
   l=$(raw kb_layouts >/dev/null && echo 1 || echo 0)
   echo "kb_custom=$l"
   echo "rec_audio=$(getv rec_audio)"
-  for k in mouse_speed mouse_accel mouse_left scroll_speed tp_natural tp_tap tp_dwt tp_clickfinger tp_gesture; do echo "$k=$(getv "$k")"; done
+  for k in mouse_speed mouse_accel mouse_left scroll_speed tp_natural tp_tap tp_dwt tp_clickfinger; do echo "$k=$(getv "$k")"; done
   echo "input_has_touchpad=$(has_touchpad)"
 }
 # есть ли в системе тачпад (ядро перечисляет устройства ввода текстом)

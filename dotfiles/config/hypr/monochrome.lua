@@ -167,7 +167,8 @@ local function saved_size(key)
     local found
     for l in f:lines() do
       local n, w, h = l:match("^(%S+) (%d+) (%d+)%s*$")
-      if n == key then found = w .. "x" .. h end
+      -- Hyprland принимает размер как «ширина высота» через пробел («1344x864» отвергает: vec2 requires two expressions separated by whitespace)
+      if n == key then found = w .. " " .. h end
     end
     f:close()
     return found

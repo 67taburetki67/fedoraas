@@ -2136,6 +2136,7 @@ EOT
 check "scratch: после первого запуска не переключает скрытый стол второй раз, если rice-scratchd уже показал окно" bash -c 'grep -q "special_shown()" "$0" && grep -q "special_shown \"\$name\" || disp" "$0"' "$D/local/bin/scratch"
 check "monochrome.lua читает запомненный размер окон Telegram и Discord, rice держит службу scratchd" bash -c 'm="$0/config/hypr/monochrome.lua"; r="$0/local/bin/rice"
   grep -q "scratch-size.conf" "$m" && grep -q "saved_size(key) or \"70% 80%\"" "$m" && grep -q "scratch_rule(\"telegram\", \"tg\"" "$m" && grep -q "scratch_rule(\"discord\", \"dc\"" "$m" &&
+  grep -q "found = w \.\. \" \" \.\. h" "$m" && ! grep -q "w \.\. \"x\" \.\. h" "$m" &&
   grep -q "^    scratchd)" "$r" && grep -qE "^ALL=\"[^\"]* scratchd " "$r" && grep -q "start scratchd" "$r"' "$D"
 rm -rf "${SDT:?}"
 unset SDT SDB

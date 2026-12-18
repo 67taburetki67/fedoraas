@@ -169,8 +169,9 @@ case "${1:-}" in
     esac ;;
   deps) shift; deps_cmd "$@" ;;
   logs) tail -n 40 "$RUN/supervise-${2:-quickshell}.log" ;;
+  report) shift; exec "$HOME/.local/bin/rice-report" "$@" ;;
   doctor)
     # одна система проверок: rice-check знает все зависимости, файлы и службы
     "$HOME/.local/bin/rice-check"; echo; "$0" status ;;
-  *) echo "rice up | restart [имя] | stop [имя] | status | render auto|software|reset|status | logs [имя] | doctor | deps [list|count] [--yes] [--lock]" ;;
+  *) echo "rice up | restart [имя] | stop [имя] | status | render auto|software|reset|status | logs [имя] | doctor | report [--stdout|--copy] | deps [list|count] [--yes] [--lock]" ;;
 esac

@@ -16,6 +16,8 @@ Flickable {
   property var checkLines: []
   property string checkSum: ""
   property bool checkBusy: false
+  property bool repBusy: false
+  property string repMsg: ""
   readonly property string home: Quickshell.env("HOME") + "/.local/bin/"
   contentWidth: width
   contentHeight: col.height + 24
@@ -70,6 +72,18 @@ Flickable {
       }
     }
     onExited: pg.checkBusy = false
+  }
+  // отчёт для разбора бага: файл ~/rice-report.txt и копия в буфере обмена
+  Process {
+    id: rep
+    command: [pg.home + "rice-report", "--copy"]
+    stdout: StdioCollector { id: repOut }
+    stderr: StdioCollector { id: repErr }
+    onExited: (code) => {
+      pg.repBusy = false;
+      const t = (repOut.text + repErr.text).trim().split("\n");
+      pg.repMsg = code === 0 ? (t[t.length - 1] || "отчёт готов") : (t[t.length - 1] || "отчёт не собрался");
+    }
   }
 
   Column {
@@ -135,7 +149,8 @@ Flickable {
     }
 
     Item { width: 1; height: 14 }
-    Row {
+    Flow {
+      width: parent.width
       spacing: 8
       WPill { label: "обновить"; onClicked: pg.load() }
       WPill {
@@ -148,6 +163,11 @@ Flickable {
         active: pg.checkBusy
         onClicked: { if (!pg.checkBusy) { pg.checkBusy = true; pg.checkSum = ""; pg.checkLines = []; chk.running = true; } }
       }
+      WPill {
+        label: pg.repBusy ? "собираю отчёт…" : "отчёт для разбора бага"
+        active: pg.repBusy
+        onClicked: { if (!pg.repBusy) { pg.repBusy = true; pg.repMsg = ""; rep.running = true; } }
+      }
     }
     WTxt {
       visible: pg.updMsg !== ""
@@ -157,6 +177,15 @@ Flickable {
       color: Theme.bright
       topPadding: 8
       text: pg.updMsg
+    }
+    WTxt {
+      visible: pg.repMsg !== ""
+      width: parent.width
+      wrapMode: Text.WordWrap
+      font.pixelSize: 12
+      color: Theme.bright
+      topPadding: 8
+      text: pg.repMsg
     }
     WTxt {
       visible: pg.checkSum !== ""

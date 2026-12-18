@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# rice-report [--stdout] [--copy] [файл]: всё, что нужно для разбора бага, одним текстовым файлом.
+#   по умолчанию пишет в ~/rice-report.txt и называет путь; --stdout печатает в терминал; --copy ещё кладёт в буфер обмена
+# Внутри: версии и железо, ошибки конфига Hyprland, службы райса, rice-check, нужные пакеты, настройки, user.lua, хвосты логов.
+# Пароли сети и содержимое буфера обмена не читаются. Путь домашней папки, имя пользователя и имя компьютера в тексте заменяются.
+# Перед отправкой всё равно просмотри файл: он твой. Команда же `rice report`.
+# Переменные для проверок: RICE_REPORT_OUT, RICE_REPORT_LINES.
+BIN="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+OUT="${RICE_REPORT_OUT:-$HOME/rice-report.txt}"
+LINES="${RICE_REPORT_LINES:-80}"
+STDOUT=0; COPY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --stdout) STDOUT=1 ;;
+    --copy) COPY=1 ;;
+    -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "rice report [--stdout] [--copy] [файл]" >&2; exit 2 ;;
+    *) OUT="$1" ;;
+  esac
+  shift
+done
+
+have() { command -v "$1" >/dev/null 2>&1; }
+# запускаем с ограничением по времени, чтобы зависшая команда не повесила отчёт
+run() { if have timeout; then timeout 10 "$@" 2>&1; else "$@" 2>&1; fi; }
+# рядом лежащая команда райса, иначе из PATH
+rbin() { if [ -x "$BIN/$1" ]; then echo "$BIN/$1"; elif have "$1"; then command -v "$1"; fi; }
+sec() { printf '\n== %s ==\n' "$1"; }
+cut_lines() { head -n "$LINES"; }
+
+report() {
+  echo "rice report, $(date '+%Y-%m-%d %H:%M')"
+
+  sec "сведения"
+  b=$(rbin rice-settings); [ -n "$b" ] && run "$b" about --text || echo "нет rice-settings"
+
+  sec "Hyprland: ошибки конфига"
+  if have hyprctl; then
+    e=$(run hyprctl configerrors); [ -n "$e" ] && printf '%s\n' "$e" | cut_lines || echo "(нет)"
+  else echo "нет hyprctl (отчёт запущен вне сеанса Hyprland?)"; fi
+
+  sec "Hyprland: экраны"
+  if have hyprctl; then
+    # серийные номера и названия моделей в отчёт не нужны
+    run hyprctl monitors | grep -viE '^[[:space:]]*(serial|description|make|model):' | cut_lines
+  fi
+
+  sec "службы райса"
+  b=$(rbin rice); [ -n "$b" ] && run "$b" status | cut_lines || echo "нет rice"
+
+  sec "rice-check"
+  b=$(rbin rice-check); [ -n "$b" ] && run "$b" | cut_lines || echo "нет rice-check"
+
+  sec "пакеты"
+  if have rpm; then
+    for p in hyprland quickshell waybar swaync wl-clipboard grim slurp wf-recorder wtype hyprlock hypridle hyprpolkitagent \
+             thunar gvfs udisks2 pipewire wireplumber xdg-desktop-portal-hyprland ddcutil; do
+      rpm -q --qf '%{NAME} %{VERSION}-%{RELEASE}\n' "$p" 2>/dev/null || echo "$p: не установлен"
+    done
+  else echo "нет rpm"; fi
+
+  sec "настройки (settings.conf)"
+  f="${XDG_CONFIG_HOME:-$HOME/.config}/fedoraas/settings.conf"
+  if [ -r "$f" ]; then grep -viE 'pass|token|secret' "$f" | cut_lines; else echo "(файла нет: всё по умолчанию)"; fi
+
+  sec "user.lua"
+  f="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/user.lua"
+  if [ -r "$f" ]; then grep -vE '^[[:space:]]*(--.*)?$' "$f" | cut_lines; else echo "(нет)"; fi
+
+  sec "лог Hyprland (ошибки и предупреждения)"
+  d="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr"
+  l="$d/${HYPRLAND_INSTANCE_SIGNATURE:-none}/hyprland.log"
+  [ -r "$l" ] || l=$(ls -t "$d"/*/hyprland.log 2>/dev/null | head -n1)
+  if [ -n "$l" ] && [ -r "$l" ]; then grep -iE 'err|warn|fail|crash|lua' "$l" | tail -n "$LINES"; else echo "(лога нет)"; fi
+
+  sec "журнал пользователя (предупреждения и ошибки с последней загрузки)"
+  if have journalctl; then
+    run journalctl --user -b -p warning --no-pager -n 400 | grep -iE 'quickshell|waybar|swaync|hypr|rice|supervise|wireplumber|pipewire' | tail -n "$LINES"
+  else echo "нет journalctl"; fi
+
+  sec "логи райса"
+  r="${XDG_RUNTIME_DIR:-/tmp}"
+  n=0
+  for f in "$r"/supervise-*.log "$r"/rice-*.log "$r"/rice-rec/log; do
+    [ -s "$f" ] || continue
+    n=$((n + 1)); echo "--- ${f#"$r"/}"; tail -n 20 "$f"
+  done
+  [ "$n" = 0 ] && echo "(пусто)"
+
+  sec "процессы райса"
+  pgrep -a -f 'supervise|rice-|quickshell|waybar|swaync|hypridle|hyprpolkit' 2>/dev/null | grep -v 'pgrep\|rice-report' | cut -c1-200 | cut_lines
+}
+
+# домашняя папка, имя пользователя и имя компьютера прячем (короткие и общие имена не трогаем: заменили бы лишнее)
+esc() { printf '%s' "$1" | sed 's/[][\.*^$/|]/\\&/g'; }
+redact() {
+  local u h args=()
+  u=$(id -un 2>/dev/null); h=$(hostname 2>/dev/null)
+  [ -n "$HOME" ] && [ "$HOME" != / ] && args+=(-e "s|$(esc "$HOME")|~|g")
+  [ "${#u}" -ge 3 ] && args+=(-e "s/\\b$(esc "$u")\\b/user/g")
+  case "$h" in ""|fedora|localhost|localhost.localdomain) ;; *) [ "${#h}" -ge 4 ] && args+=(-e "s/\\b$(esc "$h")\\b/host/g") ;; esac
+  if [ "${#args[@]}" -gt 0 ]; then sed "${args[@]}"; else cat; fi
+}
+
+if [ "$STDOUT" = 1 ]; then
+  report | redact
+  exit 0
+fi
+mkdir -p "$(dirname "$OUT")" 2>/dev/null
+report | redact > "$OUT" || { echo "не удалось записать $OUT" >&2; exit 1; }
+if [ "$COPY" = 1 ]; then
+  if have wl-copy; then wl-copy < "$OUT" >/dev/null 2>&1 9>&- && echo "и скопирован в буфер обмена"; else echo "wl-copy нет (пакет wl-clipboard), в буфер не скопировал" >&2; fi
+fi
+echo "отчёт: ${OUT/#"$HOME"/\~} ($(wc -l < "$OUT") строк), просмотри его и отправь"

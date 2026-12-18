@@ -1938,6 +1938,40 @@ check "rice-settings: rec_audio: умолчание system, допустимы n
   grep -q "rec_audio" "$2/SettingsMonitors.qml" && grep -q "wf-recorder" "$2/SettingsMonitors.qml"' "$RECT" "$RS" "$D/config/quickshell"
 recreset; rm -rf "${RECT:?}"
 
+echo "== rice report (диагностика одним файлом) =="
+RPB="$D/local/bin/rice-report"
+RPT=$(mktemp -d)
+mkdir -p "$RPT/bin" "$RPT/home/.config/fedoraas" "$RPT/home/.config/hypr" "$RPT/run/hypr/sig"
+printf '%s\n' '#!/bin/sh' 'case "$1" in configerrors) echo "$HOME/.config/hypr/monochrome.lua:152: hl.window_rule: boom" ;; monitors) printf "Monitor eDP-1 (ID 0):\n\t2560x1600@165.0 at 0x0\n\tdescription: Секретная панель\n\tserial: XYZ123\n\tscale: 1.00\n" ;; version) echo "Hyprland 9.9.9 built from branch main" ;; esac' > "$RPT/bin/hyprctl"
+printf '%s\n' '#!/bin/sh' 'cat > "$RPT_COPY"' > "$RPT/bin/wl-copy"
+chmod +x "$RPT/bin/"*
+printf 'blur=0\nwifi_password=hunter2\nmouse_left=1\n' > "$RPT/home/.config/fedoraas/settings.conf"
+printf -- '-- свой конфиг\nhl.monitor({ output = "eDP-1", mode = "2560x1600@165" })\n' > "$RPT/home/.config/hypr/user.lua"
+printf 'INFO всё хорошо\nERR: не вышло с правилом\nINFO ещё раз\n' > "$RPT/run/hypr/sig/hyprland.log"
+rpt() { HOME="$RPT/home" XDG_RUNTIME_DIR="$RPT/run" HYPRLAND_INSTANCE_SIGNATURE=sig RPT_COPY="$RPT/copied" PATH="$RPT/bin:$PATH" bash "$RPB" "$@"; }
+export -f rpt; export RPT RPB
+check "rice-report --stdout: есть ошибки конфига Hyprland и настройки, домашняя папка спрятана, пароль, серийник и описание экрана не попадают, user.lua без комментариев" bash -c '
+  o=$(rpt --stdout) || exit 1
+  for w in "== Hyprland: ошибки конфига ==" "== службы райса ==" "== rice-check ==" "== пакеты ==" "== настройки (settings.conf) ==" "== user.lua ==" "Hyprland: экраны"; do printf "%s\n" "$o" | grep -qF -- "$w" || { echo "нет раздела: $w"; exit 2; }; done
+  printf "%s\n" "$o" | grep -qF "~/.config/hypr/monochrome.lua:152: hl.window_rule: boom" || { echo "ошибка конфига не там или не спрятан путь"; exit 3; }
+  ! printf "%s\n" "$o" | grep -qF "$RPT/home" || { echo "домашняя папка в тексте"; exit 4; }
+  printf "%s\n" "$o" | grep -qx "blur=0" && printf "%s\n" "$o" | grep -qx "mouse_left=1" || exit 5
+  ! printf "%s\n" "$o" | grep -qiE "hunter2|wifi_password|XYZ123|Секретная" || { echo "утекло лишнее"; exit 6; }
+  printf "%s\n" "$o" | grep -qF "2560x1600@165.0" && printf "%s\n" "$o" | grep -qF "hl.monitor({ output = \"eDP-1\"" && ! printf "%s\n" "$o" | grep -qF "свой конфиг" || exit 7
+  printf "%s\n" "$o" | grep -qF "ERR: не вышло с правилом" && ! printf "%s\n" "$o" | grep -qF "INFO всё хорошо" || { echo "лог Hyprland не отфильтрован"; exit 8; }'
+check "rice-report: без аргументов пишет файл и называет путь; --copy кладёт тот же текст в буфер; чужой параметр отвергается, пустой лог и конфиг не ломают отчёт" bash -c '
+  rm -f "$RPT/copied" "$RPT/home/rice-report.txt"
+  m=$(rpt --copy) || exit 1
+  [ -s "$RPT/home/rice-report.txt" ] && printf "%s\n" "$m" | grep -q "~/rice-report.txt" || { echo "нет файла: $m"; exit 2; }
+  cmp -s "$RPT/home/rice-report.txt" "$RPT/copied" || exit 3
+  rpt --nonsense 2>/dev/null; [ $? = 2 ] || exit 4
+  rm -rf "$RPT/home/.config" "$RPT/run/hypr"; o=$(rpt --stdout) && printf "%s\n" "$o" | grep -q "(файла нет" && printf "%s\n" "$o" | grep -q "(лога нет)"'
+check "rice report подключён: команда rice, кнопка на странице «Здоровье», README" bash -c '
+  d="$0"; grep -q "report) shift; exec \"\$HOME/.local/bin/rice-report\"" "$d/local/bin/rice" && grep -q "rice-report" "$d/config/quickshell/SettingsHealth.qml" && grep -q "\"--copy\"" "$d/config/quickshell/SettingsHealth.qml" || exit 1
+  grep -q "rice report" "$d/../README.md"' "$D"
+rm -rf "${RPT:?}"
+unset RPT RPB
+
 echo "== rice deps, polkit-агент, пакеты файлового менеджера =="
 RICEB="$D/local/bin/rice"
 DPT=$(mktemp -d); mkdir -p "$DPT/bin" "$DPT/home/.local/bin" "$DPT/run"

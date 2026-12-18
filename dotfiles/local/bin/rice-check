@@ -131,7 +131,7 @@ fc-list 2>/dev/null | grep -qi 'JetBrains Mono' && ok "шрифт JetBrains Mono
 for c in hyprctl quickshell waybar swaync foot swaybg wl-copy; do have "$c" && continue; bad "нет обязательной программы: $c"; done
 dep() { have "$1" || warn "нет $1: не будет функции «$2»"; }
 dep nmcli "панель Wi-Fi"; dep wpctl "громкость"; dep playerctl "плеер"; dep cava "визуализатор"
-dep grim "скриншоты"; dep slurp "скриншот области"; dep wf-recorder "запись экрана (SUPER+ALT+R)"; dep socat "номера рабочих столов в панели"; dep fuzzel "выбор файла при вставке в заметки"
+dep grim "скриншоты"; dep slurp "скриншот области"; dep wf-recorder "запись экрана (SUPER+ALT+R)"; dep ddcutil "яркость внешнего монитора"; dep socat "номера рабочих столов в панели"; dep fuzzel "выбор файла при вставке в заметки"
 dep wl-paste "история буфера (SUPER+SHIFT+V)"; dep wtype "вставка по клику в истории буфера"; { have satty || [ -x "$HOME/.cargo/bin/satty" ]; } || warn "нет satty: не будет функции «разметка скриншотов» (собирается через cargo, см. ./install.sh)"; have hyprsunset || echo " [info] hyprsunset не установлен: ночной режим недоступен (в репозиториях Fedora его нет, только в COPR)"
 dep brightnessctl "яркость"; dep notify-send "уведомления из скриптов"
 for c in btop fastfetch mousepad magick; do have "$c" || warn "необязательно, но нет: $c"; done
@@ -175,6 +175,13 @@ if ls "$SYSR"/class/power_supply/BAT* >/dev/null 2>&1; then
   ok "ноутбук: батарея найдена"
   { systemctl is-active --quiet tuned-ppd 2>/dev/null || systemctl is-active --quiet power-profiles-daemon 2>/dev/null; } && ok "служба профилей питания работает" || warn "профили питания не работают (sudo systemctl enable --now tuned-ppd)"
   have brightnessctl && ok "яркость: brightnessctl есть" || warn "нет brightnessctl: клавиши яркости не заработают"
+fi
+# внешние экраны: яркость по DDC (клавиши яркости, когда в фокусе внешний монитор)
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && have hyprctl && have ddcutil && [ -x "$HOME/.local/bin/rice-ddc" ]; then
+  for m in $(hyprctl monitors 2>/dev/null | awk '/^Monitor /{ print $2 }'); do
+    case "$m" in eDP*|LVDS*|DSI*) continue ;; esac
+    "$HOME/.local/bin/rice-ddc" ok "$m" >/dev/null 2>&1 && ok "яркость $m: по DDC работает" || warn "яркость внешнего монитора $m по DDC не читается: rice ddc-setup (один раз, нужен sudo); монитор должен поддерживать DDC/CI (в меню монитора включить)"
+  done
 fi
 if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && have hyprctl && have python3; then
   while read -r name w h cur best scale; do

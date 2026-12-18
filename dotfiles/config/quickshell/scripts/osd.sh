@@ -13,6 +13,26 @@ case "$1" in
     fi
     exit 0 ;;
 esac
+# клавиши яркости, а в фокусе внешний монитор: двигаем его яркость по DDC (rice-ddc, нужен ddcutil и один раз `rice ddc-setup`);
+# встроенный экран ноутбука, нет DDC или экран не отвечает: как раньше, brightnessctl
+ext_monitor() {
+  command -v hyprctl >/dev/null 2>&1 || return 1
+  local m
+  m=$(hyprctl monitors 2>/dev/null | awk '/^Monitor /{ n = $2 } /focused: yes/{ print n; exit }')
+  case "$m" in ""|eDP*|LVDS*|DSI*) return 1 ;; esac
+  echo "$m"
+}
+case "$1" in
+  briup|bridown)
+    if m=$(ext_monitor) && [ -x "$HOME/.local/bin/rice-ddc" ]; then
+      d=+5; [ "$1" = bridown ] && d=-5
+      pct=$("$HOME/.local/bin/rice-ddc" step "$m" "$d" 2>/dev/null); rc=$?
+      case "$rc" in
+        0) quickshell ipc call osd display bri "$pct"; exit 0 ;;
+        3) exit 0 ;;   # предыдущий шаг ещё идёт: этот пропускаем, встроенный экран не трогаем
+      esac
+    fi ;;
+esac
 case "$1" in
   volup)   wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+ ;;
   voldown) wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- ;;

@@ -2021,6 +2021,62 @@ check "страница «Приложения» подключена: rice-defa
 rm -rf "${RDT:?}"
 unset RDT RDB
 
+echo "== яркость внешнего монитора (rice-ddc, Fn+F5/F6) =="
+DDB="$D/local/bin/rice-ddc"
+DDT=$(mktemp -d)
+mkdir -p "$DDT/bin" "$DDT/home/.local/bin" "$DDT/cache"
+printf '%s\n' '#!/bin/bash' 'echo "$*" >> "$DDT/ddc.log"' 'if [ "$1" = detect ]; then' '  printf "Display 1\n   I2C bus:             /dev/i2c-5\n   DRM connector:       card1-DP-1\n   Monitor:             DEL:Test\n\nDisplay 2\n   I2C bus:             /dev/i2c-7\n   DRM connector:       card1-HDMI-A-1\n"' '  exit 0' 'fi' 'bus=$2; cmd=$3' 'case "$cmd" in' '  getvcp) [ -s "$DDT/vcp.$bus" ] || exit 1; echo "VCP 10 C $(cat "$DDT/vcp.$bus")" ;;' '  setvcp) echo "$5 $(cat "$DDT/max.$bus")" > "$DDT/vcp.$bus"; echo "$5" > "$DDT/last.$bus" ;;' 'esac' > "$DDT/bin/ddcutil"
+chmod +x "$DDT/bin/ddcutil"
+reset_ddc() { rm -f "$DDT"/ddc.log "$DDT"/last.* "$DDT"/cache/*; echo 100 > "$DDT/max.5"; echo 255 > "$DDT/max.7"; echo "45 100" > "$DDT/vcp.5"; echo "128 255" > "$DDT/vcp.7"; }
+ddc() { DDT="$DDT" RICE_DDC_BIN="${RICE_DDC_BIN:-$DDT/bin/ddcutil}" RICE_DDC_CACHE="$DDT/cache" bash "$DDB" "$@"; }
+export -f ddc reset_ddc; export DDT DDB
+check "rice-ddc: яркость читается в процентах по имени экрана из Hyprland (разные максимумы), у встроенного и неизвестного экрана её нет" bash -c '
+  reset_ddc
+  [ "$(ddc get DP-1)" = 45 ] && [ "$(ddc get HDMI-A-1)" = 50 ] || { echo "get: $(ddc get DP-1) $(ddc get HDMI-A-1)"; exit 1; }
+  ddc ok DP-1 && ddc ok HDMI-A-1 || exit 2
+  ! ddc ok eDP-1 && ! ddc get eDP-1 && ! ddc ok "" || exit 3
+  [ "$(grep -c "^detect" "$DDT/ddc.log")" -le 2 ] || { echo "detect зовётся каждый раз"; exit 4; }' 
+check "rice-ddc: step и set выставляют значение с учётом максимума, не выходят за 0..100, лишнего экрана не трогают" bash -c '
+  reset_ddc
+  [ "$(ddc step DP-1 +5)" = 50 ] && [ "$(cat "$DDT/last.5")" = 50 ] || { echo "step +5"; exit 1; }
+  [ "$(ddc set HDMI-A-1 100)" = 100 ] && [ "$(cat "$DDT/last.7")" = 255 ] || { echo "set 100: $(cat "$DDT/last.7")"; exit 2; }
+  ddc set DP-1 3 >/dev/null; [ "$(ddc step DP-1 -5)" = 0 ] && [ "$(cat "$DDT/last.5")" = 0 ] || { echo "ниже нуля: $(cat "$DDT/last.5")"; exit 3; }
+  ddc set DP-1 98 >/dev/null; [ "$(ddc step DP-1 +5)" = 100 ] && [ "$(cat "$DDT/last.5")" = 100 ] || exit 4
+  [ "$(cat "$DDT/last.7")" = 255 ] || exit 5
+  ddc set DP-1 abc 2>/dev/null; [ $? = 2 ] || exit 6
+  ddc step DP-1 5 2>/dev/null; [ $? = 2 ] || exit 7
+  rm -f "$DDT/last.5"; ddc step eDP-1 +5 2>/dev/null; [ $? = 1 ] && [ ! -e "$DDT/last.5" ]'
+check "rice-ddc: нет ddcutil или экран не отвечает: отказ с понятным кодом, ничего не выставляется; занятая шина: код 3 без ожидания" bash -c '
+  reset_ddc
+  RICE_DDC_BIN="$DDT/нет" ddc ok DP-1 2>/dev/null; [ $? = 1 ] || exit 1
+  : > "$DDT/vcp.5"; ddc step DP-1 +5 2>/dev/null; [ $? = 1 ] && [ ! -e "$DDT/last.5" ] || exit 2
+  reset_ddc
+  ( exec 8>"$DDT/cache/rice-ddc.map.lock"; flock 8; sleep 3 ) & sleep 0.4
+  ddc step DP-1 +5 >/dev/null 2>&1; r=$?; [ ! -e "$DDT/last.5" ] || { kill %1 2>/dev/null; exit 3; }
+  kill %1 2>/dev/null; wait 2>/dev/null; [ "$r" = 3 ]'
+check "rice-ddc setup: модуль i2c-dev при каждой загрузке и правило udev с uaccess (без групп и перезахода), через sudo" bash -c '
+  mkdir -p "$DDT/sb"; printf "%s\n" "#!/bin/sh" "if [ \"\$1\" = tee ]; then cat > \"$DDT/tee.\$(basename \"\$2\")\"; else echo \"\$*\" >> \"$DDT/sudo.log\"; fi" > "$DDT/sb/sudo"; chmod +x "$DDT/sb/sudo"
+  PATH="$DDT/sb:$PATH" DDT="$DDT" RICE_DDC_BIN="$DDT/bin/ddcutil" RICE_DDC_CACHE="$DDT/cache" bash "$DDB" setup >/dev/null || exit 1
+  grep -qx "i2c-dev" "$DDT/tee.i2c-dev.conf" && grep -q "uaccess" "$DDT/tee.45-rice-i2c.rules" && grep -q "i2c-\[0-9\]" "$DDT/tee.45-rice-i2c.rules" || exit 2
+  grep -q "modprobe i2c-dev" "$DDT/sudo.log" && grep -q "udevadm control --reload-rules" "$DDT/sudo.log" && grep -q "udevadm trigger --subsystem-match=i2c-dev" "$DDT/sudo.log"'
+check "osd.sh: клавиши яркости при фокусе на внешнем экране идут через rice-ddc, на встроенном, при отказе DDC и без hyprctl через brightnessctl, занятая шина ничего не трогает" bash -c '
+  H="$DDT/home"; printf "%s\n" "#!/bin/sh" "echo \"\$*\" >> \"$DDT/osd.log\"" > "$DDT/bin/quickshell"; printf "%s\n" "#!/bin/sh" "echo \"bctl \$*\" >> \"$DDT/osd.log\"; [ \"\$1\" = -m ] && echo \"intel_backlight,backlight,500,50%,1000\"" > "$DDT/bin/brightnessctl"
+  printf "%s\n" "#!/bin/sh" "printf \"Monitor %s (ID 0):\n\tfocused: yes\n\" \"\$FOCUS\"" > "$DDT/bin/hyprctl"
+  printf "%s\n" "#!/bin/sh" "echo \"ddc \$*\" >> \"$DDT/osd.log\"; case \"\$DDC_RC\" in 0|\"\") echo 55; exit 0 ;; *) exit \$DDC_RC ;; esac" > "$H/.local/bin/rice-ddc"
+  chmod +x "$DDT/bin/"* "$H/.local/bin/rice-ddc"
+  run() { : > "$DDT/osd.log"; HOME="$H" FOCUS="$1" DDC_RC="${3:-}" PATH="$DDT/bin:/usr/bin:/bin" bash "$0/config/quickshell/scripts/osd.sh" "$2"; }
+  run DP-1 briup; grep -qx "ddc step DP-1 +5" "$DDT/osd.log" && grep -qx "ipc call osd display bri 55" "$DDT/osd.log" && ! grep -q bctl "$DDT/osd.log" || { cat "$DDT/osd.log"; exit 1; }
+  run HDMI-A-1 bridown; grep -qx "ddc step HDMI-A-1 -5" "$DDT/osd.log" || exit 2
+  run eDP-1 briup; grep -q "bctl" "$DDT/osd.log" && ! grep -q "^ddc" "$DDT/osd.log" || { cat "$DDT/osd.log"; exit 3; }
+  run DP-1 briup 1; grep -q "^ddc" "$DDT/osd.log" && grep -q "bctl" "$DDT/osd.log" || { echo "нет запасного пути"; exit 4; }
+  run DP-1 briup 3; grep -q "^ddc" "$DDT/osd.log" && ! grep -q "bctl" "$DDT/osd.log" && ! grep -q "ipc" "$DDT/osd.log" || { cat "$DDT/osd.log"; exit 5; }
+  rm "$DDT/bin/hyprctl"; run DP-1 briup; ! grep -q "^ddc" "$DDT/osd.log" && grep -q bctl "$DDT/osd.log"' "$D"
+check "DDC подключён: ddcutil в установщике и rice-check, rice ddc-setup, README" bash -c '
+  grep -q "wf-recorder ddcutil" "$0/../install.sh" && grep -q "dep ddcutil" "$0/local/bin/rice-check" && grep -q "ddc-setup) exec" "$0/local/bin/rice" || exit 1
+  grep -q "rice ddc-setup" "$0/../README.md" && grep -q "rice-ddc" "$0/local/bin/rice-check"' "$D"
+rm -rf "${DDT:?}"
+unset DDT DDB
+
 echo "== rice deps, polkit-агент, пакеты файлового менеджера =="
 RICEB="$D/local/bin/rice"
 DPT=$(mktemp -d); mkdir -p "$DPT/bin" "$DPT/home/.local/bin" "$DPT/run"

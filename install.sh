@@ -51,7 +51,7 @@ ask()       { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " a; [ "$a" = y ]
 
 # без этих пакетов сессия не заработает; всё остальное лишь отключает отдельные функции
 CRITICAL="hyprland quickshell waybar SwayNotificationCenter foot swaybg wl-clipboard xdg-desktop-portal-hyprland"
-OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox wtype wf-recorder hyprpolkitagent qt6-qtmultimedia qt6-qtimageformats"
+OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox wtype wf-recorder ddcutil hyprpolkitagent qt6-qtmultimedia qt6-qtimageformats"
 APPS="btop fastfetch mousepad Thunar loupe evince mpv file-roller thunar-archive-plugin zip unzip gvfs gvfs-mtp udisks2 thunar-volman tumbler"
 LOCKP="hyprlock hypridle"
 
@@ -69,6 +69,7 @@ feature() {
     socat) echo "номера рабочих столов в панели" ;;
     grim|slurp) echo "скриншоты" ;;
     wf-recorder) echo "запись экрана (SUPER+ALT+R)" ;;
+    ddcutil) echo "яркость внешнего монитора (Fn+F5/F6; один раз rice ddc-setup)" ;;
     playerctl|cava) echo "плеер и визуализатор" ;;
     brightnessctl) echo "яркость" ;;
     ImageMagick) echo "обои по умолчанию и скругление стикеров" ;;

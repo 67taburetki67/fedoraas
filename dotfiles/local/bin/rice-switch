@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+# rice-switch: переключатель окон на SUPER+Tab.
+#   rice-switch tab [back]   нажатие Tab: первое сразу прыгает на предыдущее окно (как раньше, Alt+Tab),
+#                            следующие, пока держишь SUPER, открывают панель со всеми окнами и листают её
+#   rice-switch commit       отпустили SUPER: перейти на выбранное окно и закрыть панель
+#   rice-switch cancel       Escape: вернуться на то окно, с которого начали, и закрыть панель
+#   rice-switch pick N       выбрать окно номер N (клик по плитке)
+#   rice-switch list         все окна в порядке «недавние первыми» (JSON)
+#   rice-switch state        состояние текущего переключения для панели (JSON)
+# Порядок окон берётся из истории фокуса Hyprland, включая окна на скрытых столах Telegram и Discord.
+# Переменные для проверок: RICE_HYPRCTL, RICE_SWITCH_STATE (файл состояния), RICE_SWITCH_QS (команда quickshell),
+# RICE_SWITCH_WINDOW (сколько секунд после первого Tab следующий Tab считается продолжением, по умолчанию 1.2).
+import json
+import os
+import subprocess
+import sys
+import time
+
+RUN = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+HYPRCTL = os.environ.get("RICE_HYPRCTL") or "hyprctl"
+QS = os.environ.get("RICE_SWITCH_QS") or "quickshell"
+STATE = os.environ.get("RICE_SWITCH_STATE") or os.path.join(RUN, "rice-switch.json")
+WINDOW = float(os.environ.get("RICE_SWITCH_WINDOW") or 1.2)
+STUCK = 30.0   # панель открыта дольше этого без единого нажатия: считаем, что отпускание SUPER потерялось
+
+
+def hypr(*args):
+    try:
+        r = subprocess.run([HYPRCTL] + list(args), capture_output=True, text=True, timeout=4)
+        return r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def jhypr(*args):
+    try:
+        return json.loads(hypr(*args) or "null")
+    except ValueError:
+        return None
+
+
+def notify(what):
+    try:
+        subprocess.run([QS, "ipc", "call", "switcher", what], capture_output=True, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def windows():
+    """Окна от самого недавнего к самому давнему; те, что в истории фокуса ещё не были, в конце."""
+    cl = jhypr("clients", "-j")
+    if not isinstance(cl, list):
+        return []
+    out = []
+    for c in cl:
+        if not isinstance(c, dict) or c.get("mapped") is False or not c.get("address"):
+            continue
+        if not (c.get("class") or c.get("title")):
+            continue
+        ws = (c.get("workspace") or {}).get("name") or ""
+        hist = c.get("focusHistoryID")
+        size = c.get("size") if isinstance(c.get("size"), list) and len(c.get("size")) == 2 else [0, 0]
+        out.append({
+            "address": c["address"],
+            "class": c.get("class") or "",
+            "title": c.get("title") or "",
+            "ws": ws,
+            "special": ws.startswith("special:"),
+            "floating": bool(c.get("floating")),
+            "w": int(size[0] or 0),
+            "h": int(size[1] or 0),
+            "_h": hist if isinstance(hist, int) and hist >= 0 else 1 << 30,
+        })
+    out.sort(key=lambda w: w["_h"])
+    for w in out:
+        del w["_h"]
+    return out
+
+
+def active_addr():
+    w = jhypr("activewindow", "-j")
+    return (w or {}).get("address", "") if isinstance(w, dict) else ""
+
+
+def special_shown(name):
+    mons = jhypr("monitors", "-j")
+    if not isinstance(mons, list) or not mons:
+        return None
+    m = next((x for x in mons if x.get("focused")), mons[0])
+    return (m.get("specialWorkspace") or {}).get("name") == name
+
+
+def focus_once(addr):
+    if active_addr() == addr:
+        return True
+    for sel in ("address:" + addr, addr):
+        hypr("dispatch", 'hl.dsp.focus({ window = "%s" })' % sel)
+        if active_addr() == addr:
+            return True
+    return False
+
+
+def go(win):
+    """Перейти на окно. Окно на скрытом столе, который сейчас не на экране, сначала показываем."""
+    if win["special"] and special_shown(win["ws"]) is False:
+        hypr("dispatch", 'hl.dsp.workspace.toggle_special("%s")' % win["ws"][len("special:"):])
+    return focus_once(win["address"])
+
+
+def load():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and isinstance(d.get("items"), list) and isinstance(d.get("idx"), int):
+            return d
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def save(d):
+    tmp = STATE + ".%d" % os.getpid()
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False)
+    os.replace(tmp, STATE)
+
+
+def drop():
+    try:
+        os.unlink(STATE)
+    except OSError:
+        pass
+
+
+def live(d, now):
+    """Идёт ли переключение: после первого Tab есть WINDOW секунд на следующий, открытая панель живёт, пока её не закроют."""
+    if not d:
+        return False
+    age = now - float(d.get("ts") or 0)
+    return age < (STUCK if d.get("open") else WINDOW)
+
+
+def cmd_tab(back):
+    now = time.time()
+    d = load()
+    if d and d.get("open") and not live(d, now):
+        notify("hide")           # застряла открытая панель: закрываем и начинаем заново
+        d = None
+    if not live(d, now):
+        items = windows()
+        n = len(items)
+        idx = (n - 1 if back else 1) if n > 1 else 0
+        save({"ts": now, "items": items, "idx": idx, "open": False})
+        if n > 1:
+            go(items[idx])
+        return 0
+    n = len(d["items"])
+    if n < 2:
+        return 0
+    d["idx"] = (d["idx"] + (-1 if back else 1)) % n
+    d["open"] = True
+    d["ts"] = now
+    save(d)
+    notify("show")
+    return 0
+
+
+def finish(target):
+    """Закрыть панель, забыть состояние, перейти на окно target (индекс в сохранённом списке) или никуда, если None."""
+    d = load()
+    drop()
+    if not d:
+        return 0
+    was_open = bool(d.get("open"))
+    if was_open:
+        notify("hide")
+    if target is not None and 0 <= target < len(d["items"]):
+        go(d["items"][target])
+    return 0
+
+
+def cmd_commit():
+    d = load()
+    if not d:
+        return 0
+    return finish(d["idx"] if d.get("open") else None)
+
+
+def cmd_cancel():
+    d = load()
+    if not d:
+        return 0
+    return finish(0 if d["items"] else None)
+
+
+def cmd_pick(arg):
+    d = load()
+    try:
+        i = int(arg)
+    except (TypeError, ValueError):
+        sys.stderr.write("rice-switch pick: нужен номер окна\n")
+        return 2
+    if not d:
+        return 1
+    if not 0 <= i < len(d["items"]):
+        sys.stderr.write("rice-switch pick: нет окна с номером %d\n" % i)
+        return 2
+    return finish(i)
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "tab":
+        return cmd_tab(len(argv) > 2 and argv[2] == "back")
+    if cmd == "commit":
+        return cmd_commit()
+    if cmd == "cancel":
+        return cmd_cancel()
+    if cmd == "pick":
+        return cmd_pick(argv[2] if len(argv) > 2 else None)
+    if cmd == "list":
+        print(json.dumps({"ok": True, "items": windows()}, ensure_ascii=False))
+        return 0
+    if cmd == "state":
+        d = load()
+        if not d:
+            print(json.dumps({"ok": False}))
+            return 0
+        print(json.dumps({"ok": True, "open": bool(d.get("open")), "idx": d["idx"], "items": d["items"]}, ensure_ascii=False))
+        return 0
+    sys.stderr.write("rice-switch: tab [back] | commit | cancel | pick N | list | state\n")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

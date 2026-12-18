@@ -60,6 +60,7 @@ hl.layer_rule({ match = { namespace = "cheatsheet" },     blur = true, ignore_al
 hl.layer_rule({ match = { namespace = "notes" },          blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "wallpick" },       blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "soundpad" },       blur = true, ignore_alpha = 0.3 })
+hl.layer_rule({ match = { namespace = "switcher" },       blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "clip" },            blur = true, ignore_alpha = 0.3 })
 hl.layer_rule({ match = { namespace = "waybar" },         animation = "slide top" })
 hl.layer_rule({ match = { namespace = "swaync-.*" },      animation = "slide right" })
@@ -119,9 +120,18 @@ end
 -- игровой режим: SUPER+G (сам включается, пока открыто окно игры Steam или gamescope; подробности в README)
 hl.bind(mod .. " + G", hl.dsp.exec_cmd("$HOME/.local/bin/game toggle"))
 
--- переключение окон: SUPER+Tab прыгает на предыдущее окно, как Alt+Tab (и на другой стол, если оно там)
-safe("focus last", function()
-  hl.bind(mod .. " + Tab", hl.dsp.focus({ last = true }))
+-- переключение окон: SUPER+Tab. Быстрое нажатие прыгает на предыдущее окно, как Alt+Tab (и на другой стол, если оно там).
+-- Если держать SUPER и жать Tab дальше, rice-switch открывает панель со всеми окнами (живые превью, Quickshell: Switcher.qml),
+-- отпускание SUPER переходит на выбранное. Окна на скрытых столах Telegram и Discord в списке тоже есть.
+safe("window switcher", function()
+  local sw = "$HOME/.local/bin/rice-switch "
+  hl.bind(mod .. " + Tab", hl.dsp.exec_cmd(sw .. "tab"))
+  hl.bind(mod .. " + SHIFT + Tab", hl.dsp.exec_cmd(sw .. "tab back"))
+end)
+-- отпускание SUPER завершает переключение. Запасной путь: панель сама ловит отпускание, а если и оно потерялось,
+-- следующий Tab через пару секунд начинает всё заново. Проверка файла состояния, чтобы не запускать Python на каждое отпускание SUPER.
+safe("window switcher release", function()
+  hl.bind(mod .. " + Super_L", hl.dsp.exec_cmd("sh -c '[ -e \"${XDG_RUNTIME_DIR:-/tmp}/rice-switch.json\" ] && exec \"$HOME/.local/bin/rice-switch\" commit'"), { release = true })
 end)
 
 -- скрытые рабочие столы поверх игры: Telegram на SUPER+T, Discord на SUPER+Y, повторное нажатие прячет

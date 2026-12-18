@@ -373,6 +373,7 @@ ShellRoot {
   Settings { }
   SoundPad { }
   ClipPanel { }
+  Switcher { }
   NotesView { id: notesView }
 
   IpcHandler {

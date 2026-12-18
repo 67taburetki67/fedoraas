@@ -739,10 +739,10 @@ check "stats.sh gpu: отдаёт состояние игрового режим
 gkill; rm -rf "$GT"
 # привязки, правила, шпаргалка, Waybar
 ML="$D/config/hypr/monochrome.lua"
-for kk in 'mod .. " + G"|game toggle' 'mod .. " + T"|scratch tg' 'mod .. " + Y"|scratch dc' 'mod .. " + CTRL + P"|scratch pin' '"XF86AudioMicMute"|mixer .. "mic"' 'mod .. " + SHIFT + F4"|mixer .. "mic"' 'mod .. " + SHIFT + D"|mixer .. "duck"' 'mod .. " + CTRL + 4"|island game' 'mod .. " + Tab"|focus({ last = true })'; do
+for kk in 'mod .. " + G"|game toggle' 'mod .. " + T"|scratch tg' 'mod .. " + Y"|scratch dc' 'mod .. " + CTRL + P"|scratch pin' '"XF86AudioMicMute"|mixer .. "mic"' 'mod .. " + SHIFT + F4"|mixer .. "mic"' 'mod .. " + SHIFT + D"|mixer .. "duck"' 'mod .. " + CTRL + 4"|island game' 'mod .. " + Tab"|sw .. "tab"'; do
   check "monochrome.lua: ${kk%%|*} → ${kk##*|}" bash -c 'grep -F "hl.bind(" "$0" | grep -F "$1" | grep -qF "$2"' "$ML" "${kk%%|*}" "${kk##*|}"
 done
-check "monochrome.lua: рискованные вызовы обёрнуты в pcall (ошибка в одном не ломает весь конфиг)" bash -c 'grep -q "pcall(fn)" "$0" && grep -q "safe(\"focus last\"" "$0" && grep -q "local function wrule" "$0"' "$ML"
+check "monochrome.lua: рискованные вызовы обёрнуты в pcall (ошибка в одном не ломает весь конфиг)" bash -c 'grep -q "pcall(fn)" "$0" && grep -q "safe(\"window switcher\"" "$0" && grep -q "local function wrule" "$0"' "$ML"
 check "monochrome.lua: правила окон для игр и скретчпадов" bash -c 'for k in game-opaque game-idle game-immediate "special:tg" "special:dc"; do grep -qF "$k" "$0" || exit 1; done' "$ML"
 for kk in "SUPER + G" "SUPER + Tab" "SUPER + T" "SUPER + Y" "SUPER + CTRL + P" "SUPER + SHIFT + D" "SUPER + CTRL + 4"; do
   check "шпаргалка знает $kk" bash -c 'jq -e --arg k "$0" "[.[].items[].keys] | index(\$k)" "$1" >/dev/null' "$kk" "$D/config/quickshell/keybinds.json"
@@ -2076,6 +2076,120 @@ check "DDC подключён: ddcutil в установщике и rice-check, 
   grep -q "rice ddc-setup" "$0/../README.md" && grep -q "rice-ddc" "$0/local/bin/rice-check"' "$D"
 rm -rf "${DDT:?}"
 unset DDT DDB
+
+echo "== переключатель окон (rice-switch, SUPER+Tab) =="
+RSW="$D/local/bin/rice-switch"
+SWT=$(mktemp -d)
+mkdir -p "$SWT/bin"
+cat > "$SWT/clients.json" <<'JSON'
+[{"address":"0x1","mapped":true,"class":"firefox","title":"Новости","workspace":{"id":1,"name":"1"},"floating":false,"size":[1900,1000],"focusHistoryID":0},
+ {"address":"0x2","mapped":true,"class":"foot","title":"~","workspace":{"id":1,"name":"1"},"floating":false,"size":[900,500],"focusHistoryID":1},
+ {"address":"0x3","mapped":true,"class":"org.telegram.desktop","title":"Telegram","workspace":{"id":-98,"name":"special:tg"},"floating":true,"size":[1344,864],"focusHistoryID":2},
+ {"address":"0x4","mapped":true,"class":"thunar","title":"Загрузки","workspace":{"id":2,"name":"2"},"floating":false,"size":[800,600],"focusHistoryID":3},
+ {"address":"0x5","mapped":false,"class":"ghost","title":"не показано","workspace":{"id":1,"name":"1"},"floating":false,"size":[1,1],"focusHistoryID":4},
+ {"address":"0x6","mapped":true,"class":"","title":"","workspace":{"id":1,"name":"1"},"floating":false,"size":[1,1],"focusHistoryID":5}]
+JSON
+cat > "$SWT/bin/hyprctl" <<'EOF'
+#!/bin/sh
+case "$1 $2" in
+  "clients -j") cat "$ST/clients.json" ;;
+  "activewindow -j") printf '{"address":"%s"}\n' "$(cat "$ST/active")" ;;
+  "monitors -j") printf '[{"focused":true,"name":"eDP-1","specialWorkspace":{"name":"%s"}}]\n' "$(cat "$ST/special")" ;;
+  dispatch*)
+    echo "$2" >> "$ST/log"
+    case "$2" in
+      *'toggle_special("tg")'*) if [ -s "$ST/special" ]; then : > "$ST/special"; else printf special:tg > "$ST/special"; fi ;;
+      *'focus({ window = "address:'*)
+        a=${2#*address:}; a=${a%%\"*}
+        # окно скрытого стола Telegram в фокус не берётся, пока стол не показан
+        if [ "$a" = 0x3 ] && [ ! -s "$ST/special" ]; then :; else echo "$a" > "$ST/active"; fi ;;
+    esac ;;
+esac
+EOF
+printf '#!/bin/sh\necho "$*" >> "$ST/qs.log"\n' > "$SWT/bin/qs"
+chmod +x "$SWT/bin/hyprctl" "$SWT/bin/qs"
+sw_reset() { rm -f "$SWT/log" "$SWT/qs.log" "$SWT/state.json"; echo 0x1 > "$SWT/active"; : > "$SWT/special"; : > "$SWT/log"; : > "$SWT/qs.log"; }
+sw() { ST="$SWT" RICE_HYPRCTL="$SWT/bin/hyprctl" RICE_SWITCH_QS="$SWT/bin/qs" RICE_SWITCH_STATE="$SWT/state.json" python3 "$RSW" "$@"; }
+export -f sw sw_reset; export SWT RSW
+check "rice-switch list: окна от недавнего к давнему, невидимые и безымянные пропущены, окно скрытого стола помечено" bash -c '
+  sw_reset
+  sw list | python3 -I -c "
+import json, sys
+d = json.load(sys.stdin)
+a = [w[\"address\"] for w in d[\"items\"]]
+assert d[\"ok\"] and a == [\"0x1\", \"0x2\", \"0x3\", \"0x4\"], a
+t = d[\"items\"][2]
+assert t[\"special\"] is True and t[\"ws\"] == \"special:tg\" and t[\"floating\"] is True and (t[\"w\"], t[\"h\"]) == (1344, 864), t
+assert d[\"items\"][0][\"special\"] is False and d[\"items\"][0][\"class\"] == \"firefox\""'
+check "rice-switch tab: быстрое нажатие прыгает на предыдущее окно как раньше, панель не открывается, отпускание SUPER ничего не добавляет" bash -c '
+  sw_reset
+  sw tab || exit 1
+  [ "$(cat "$SWT/active")" = 0x2 ] || { echo "активно $(cat "$SWT/active")"; exit 2; }
+  [ ! -s "$SWT/qs.log" ] || { echo "панель открылась: $(cat "$SWT/qs.log")"; exit 3; }
+  n=$(wc -l < "$SWT/log"); sw commit || exit 4
+  [ ! -e "$SWT/state.json" ] && [ "$(wc -l < "$SWT/log")" = "$n" ] && [ "$(cat "$SWT/active")" = 0x2 ] && [ ! -s "$SWT/qs.log" ]' _
+check "rice-switch tab: второе нажатие открывает панель и листает дальше, переход происходит только при отпускании SUPER" bash -c '
+  sw_reset
+  sw tab; sw tab || exit 1
+  [ "$(cat "$SWT/active")" = 0x2 ] || { echo "ушёл раньше времени: $(cat "$SWT/active")"; exit 2; }
+  grep -qx "ipc call switcher show" "$SWT/qs.log" || exit 3
+  sw state | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d[\"ok\"] and d[\"open\"] is True and d[\"idx\"] == 2 and len(d[\"items\"]) == 4, d" || exit 4
+  sw tab; sw state | python3 -I -c "import json,sys; assert json.load(sys.stdin)[\"idx\"] == 3" || exit 5
+  sw commit || exit 6
+  [ "$(cat "$SWT/active")" = 0x4 ] && grep -qx "ipc call switcher hide" "$SWT/qs.log" && [ ! -e "$SWT/state.json" ]' _
+check "rice-switch: переход на окно скрытого стола сначала показывает стол (toggle_special), потом берёт окно в фокус" bash -c '
+  sw_reset
+  sw tab; sw tab; sw commit || exit 1
+  [ "$(cat "$SWT/active")" = 0x3 ] || { echo "активно $(cat "$SWT/active")"; cat "$SWT/log"; exit 2; }
+  grep -qF "toggle_special(\"tg\")" "$SWT/log" || exit 3
+  # стол уже на экране: второй раз не переключается
+  sw_reset; echo special:tg > "$SWT/special"
+  sw tab; sw tab; sw commit
+  [ "$(cat "$SWT/active")" = 0x3 ] && ! grep -qF toggle_special "$SWT/log"' _
+check "rice-switch tab back: Shift+Tab листает назад, по кругу доходит до окна, с которого начали" bash -c '
+  sw_reset
+  sw tab; sw tab; sw tab; sw tab back || exit 1
+  sw state | python3 -I -c "import json,sys; assert json.load(sys.stdin)[\"idx\"] == 2" || exit 2
+  sw tab; sw tab; sw state | python3 -I -c "import json,sys; assert json.load(sys.stdin)[\"idx\"] == 0" || exit 3
+  sw cancel; [ "$(cat "$SWT/active")" = 0x1 ] || exit 4
+  # Shift+Tab как первое нажатие: сразу на самое давнее окно
+  sw_reset; sw tab back; [ "$(cat "$SWT/active")" = 0x4 ]' _
+check "rice-switch cancel: Escape возвращает на исходное окно и закрывает панель; pick N переходит на нужное; лишнее отвергается" bash -c '
+  sw_reset
+  sw tab; sw tab; sw cancel || exit 1
+  [ "$(cat "$SWT/active")" = 0x1 ] && grep -qx "ipc call switcher hide" "$SWT/qs.log" && [ ! -e "$SWT/state.json" ] || exit 2
+  sw_reset; sw tab; sw tab; sw pick 3 || exit 3
+  [ "$(cat "$SWT/active")" = 0x4 ] && [ ! -e "$SWT/state.json" ] || exit 4
+  sw_reset; sw tab; sw tab
+  ! sw pick 9 2>/dev/null && ! sw pick x 2>/dev/null && ! sw bogus 2>/dev/null || exit 5
+  sw state | python3 -I -c "import json,sys; assert json.load(sys.stdin)[\"open\"] is True" || exit 6
+  sw_reset; sw commit && sw cancel && ! sw pick 1 2>/dev/null' _
+check "rice-switch: если отпускание SUPER потерялось, нажатие через время начинается заново (прыжок на предыдущее), а не листает старый список" bash -c '
+  sw_reset
+  export RICE_SWITCH_WINDOW=0.05
+  sw tab; sleep 0.2; echo 0x1 > "$SWT/active"; sw tab || exit 1
+  [ "$(cat "$SWT/active")" = 0x2 ] && [ ! -s "$SWT/qs.log" ] && sw state | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d[\"open\"] is False and d[\"idx\"] == 1, d"' _
+check "rice-switch: единственное окно или пустой стол: ничего не делает и не падает" bash -c '
+  sw_reset
+  cp "$SWT/clients.json" "$SWT/clients.full"
+  printf "[{\"address\":\"0x1\",\"mapped\":true,\"class\":\"foot\",\"title\":\"~\",\"workspace\":{\"id\":1,\"name\":\"1\"},\"floating\":false,\"size\":[10,10],\"focusHistoryID\":0}]" > "$SWT/clients.json"
+  sw tab && sw tab && sw commit || r=1
+  [ ! -s "$SWT/log" ] && [ ! -s "$SWT/qs.log" ] || r=2
+  printf "[]" > "$SWT/clients.json"; sw_reset; sw tab && sw commit && sw list | grep -q "\"items\": \[\]" || r=3
+  cp "$SWT/clients.full" "$SWT/clients.json"; exit ${r:-0}' _
+check "SUPER+Tab: бинды Tab, Shift+Tab и отпускание SUPER зовут rice-switch, панель подключена, описана в шпаргалке, в слоях есть размытие" bash -c '
+  l="$0/config/hypr/monochrome.lua"; q="$0/config/quickshell"
+  grep -F "hl.bind(" "$l" | grep -F "\" + Tab\"" | grep -qF "sw .. \"tab\"" &&
+  grep -F "hl.bind(" "$l" | grep -F "\" + SHIFT + Tab\"" | grep -qF "tab back" &&
+  grep -F "hl.bind(" "$l" | grep -F "Super_L" | grep -F "release = true" | grep -q "rice-switch.json" &&
+  grep -q "safe(\"window switcher\"" "$l" && grep -q "namespace = \"switcher\"" "$l" &&
+  grep -q "target: \"switcher\"" "$q/Switcher.qml" && grep -q "ScreencopyView" "$q/Switcher.qml" && grep -q "rice-switch" "$q/Switcher.qml" &&
+  grep -q "\"cancel\"" "$q/Switcher.qml" && grep -q "\"commit\"" "$q/Switcher.qml" && grep -q "\"pick\"" "$q/Switcher.qml" &&
+  grep -q "Switcher 1.0 Switcher.qml" "$q/qmldir" && grep -qE "^  Switcher \{ \}" "$q/shell.qml" &&
+  jq -e "[.[].items[].keys] | index(\"SUPER + Tab\")" "$q/keybinds.json" >/dev/null && jq -e "[.[].items[].keys] | index(\"SUPER + SHIFT + Tab\")" "$q/keybinds.json" >/dev/null &&
+  [ -x "$0/local/bin/rice-switch" ] && grep -q "rice-switch" "$0/../README.md" && grep -q "Switcher.qml" "$0/../README.md"' "$D"
+unset ST RICE_SWITCH_WINDOW
+rm -rf "${SWT:?}"
 
 echo "== rice deps, polkit-агент, пакеты файлового менеджера =="
 RICEB="$D/local/bin/rice"

@@ -1,0 +1,261 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Hyprland
+import Quickshell.Wayland
+
+// Переключатель окон (SUPER+Tab). Быстрое нажатие прыгает на предыдущее окно, как раньше. Пока держишь SUPER и жмёшь Tab ещё,
+// открывается эта панель: плитки всех окон с живыми превью (недавние первыми, окна скрытых столов Telegram и Discord тоже).
+// Tab и Shift+Tab листают, отпустить SUPER значит перейти на выбранное окно, клик по плитке тоже, Escape возвращает, откуда начал.
+// Логику (список окон, переход, состояние) ведёт `rice-switch`, панель только рисует; бинды в monochrome.lua.
+// Если превью окна получить нельзя (окно на другом столе, старый композитор), плитка показывает значок приложения.
+Scope {
+  id: sw
+
+  property bool shown: false
+  property var items: []
+  property int idx: 0
+  readonly property string bin: Quickshell.env("HOME") + "/.local/bin/rice-switch"
+  readonly property int tileW: 232
+  readonly property int tileH: 176
+  readonly property int gap: 12
+
+  function parse(t) {
+    let d = null;
+    try { d = JSON.parse(t); } catch (e) { d = null; }
+    if (!d || !d.ok) { shown = false; return; }
+    items = d.items;
+    idx = d.idx;
+    if (d.open && !shown) { try { Hyprland.refreshToplevels(); } catch (e) {} }
+    shown = d.open === true;
+  }
+  function refresh() { if (!stater.running) stater.running = true; }
+  function run(args) { Quickshell.execDetached([bin].concat(args)); }
+  function tab(back) { run(back ? ["tab", "back"] : ["tab"]); }
+
+  // адрес в Hyprland приходит с 0x или без, как отдаст версия: сравниваем без приставки
+  function norm(a) { return String(a || "").toLowerCase().replace(/^0x/, ""); }
+  function topFor(addr) {
+    const want = norm(addr);
+    let list = [];
+    try { list = Hyprland.toplevels.values; } catch (e) { return null; }
+    for (let i = 0; i < list.length; i++) {
+      if (norm(list[i].address) === want) return list[i].wayland;
+    }
+    return null;
+  }
+  function iconFor(cls) {
+    if (!cls) return "";
+    let name = String(cls).toLowerCase();
+    try {
+      const e = DesktopEntries.heuristicLookup(cls);
+      if (e && e.icon) name = e.icon;
+    } catch (e) {}
+    try {
+      const p = Quickshell.iconPath(name, true);
+      return p ? p : "";
+    } catch (e) {
+      return "";
+    }
+  }
+  function where(w) {
+    if (w.special) return "скрытый стол " + w.ws.slice(8);
+    if (/^[0-9]+$/.test(w.ws)) return "стол " + w.ws;
+    return w.ws;
+  }
+  function ensureVisible() {
+    if (grid.columns < 1) return;
+    const row = Math.floor(idx / grid.columns);
+    const top = row * (tileH + gap);
+    if (top < sc.contentY) sc.contentY = top;
+    else if (top + tileH > sc.contentY + sc.height) sc.contentY = top + tileH - sc.height;
+  }
+  onIdxChanged: ensureVisible()
+  onShownChanged: {
+    if (shown) { sc.contentY = 0; keys.forceActiveFocus(); Qt.callLater(ensureVisible); }
+  }
+
+  IpcHandler {
+    target: "switcher"
+    function show(): void { sw.refresh() }
+    function hide(): void { sw.shown = false }
+  }
+
+  Process {
+    id: stater
+    command: [sw.bin, "state"]
+    stdout: StdioCollector { onStreamFinished: sw.parse(text) }
+  }
+
+  PanelWindow {
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusionMode: ExclusionMode.Ignore
+    color: "transparent"
+    visible: sw.shown || card.opacity > 0.01
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.namespace: "switcher"
+    WlrLayershell.keyboardFocus: sw.shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+    Item {
+      id: keys
+      anchors.fill: parent
+      focus: sw.shown
+
+      Keys.onPressed: (e) => {
+        if (e.key === Qt.Key_Escape) { sw.run(["cancel"]); e.accepted = true; }
+        else if (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier)) { sw.tab(false); e.accepted = true; }
+        else if (e.key === Qt.Key_Backtab || e.key === Qt.Key_Tab) { sw.tab(true); e.accepted = true; }
+        else if (e.key === Qt.Key_Right || e.key === Qt.Key_Down) { sw.tab(false); e.accepted = true; }
+        else if (e.key === Qt.Key_Left || e.key === Qt.Key_Up) { sw.tab(true); e.accepted = true; }
+        else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { sw.run(["commit"]); e.accepted = true; }
+      }
+      // отпустили SUPER: перейти на выбранное окно (то же делает и бинд на отпускание в Hyprland, повтор безвреден)
+      Keys.onReleased: (e) => {
+        if (e.isAutoRepeat) return;
+        if (e.key === Qt.Key_Super_L || e.key === Qt.Key_Super_R || e.key === Qt.Key_Meta) { sw.run(["commit"]); e.accepted = true; }
+      }
+
+      Rectangle {
+        anchors.fill: parent
+        color: Qt.rgba(0, 0, 0, 0.45)
+        opacity: sw.shown ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 160 } }
+      }
+      MouseArea { anchors.fill: parent; onClicked: sw.run(["cancel"]) }
+
+      Rectangle {
+        id: card
+        readonly property int maxCols: Math.max(1, Math.floor((parent.width - 120 - 40 + sw.gap) / (sw.tileW + sw.gap)))
+        readonly property int cols: Math.max(1, Math.min(sw.items.length, maxCols))
+        width: cols * (sw.tileW + sw.gap) - sw.gap + 40
+        height: 62 + sc.height + 62
+        anchors.centerIn: parent
+        radius: 26
+        color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.93)
+        border.color: Theme.line
+        opacity: sw.shown ? 1 : 0
+        scale: sw.shown ? 1 : 0.97
+        Behavior on opacity { NumberAnimation { duration: 160 } }
+        Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        MouseArea { anchors.fill: parent }
+
+        WTxt { x: 24; y: 18; text: "Окна"; font.pixelSize: 22 }
+        WTxt {
+          anchors.right: parent.right
+          anchors.rightMargin: 24
+          y: 26
+          font.pixelSize: 12
+          color: Theme.dim
+          text: sw.items.length + " шт."
+        }
+
+        Flickable {
+          id: sc
+          x: 20
+          y: 62
+          width: grid.width
+          height: Math.min(grid.height, card.parent.height - 62 - 62 - 140)
+          contentWidth: grid.width
+          contentHeight: grid.height
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+          Behavior on contentY { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+          Grid {
+            id: grid
+            columns: card.cols
+            spacing: sw.gap
+
+            Repeater {
+              model: sw.items
+              delegate: Rectangle {
+                id: tile
+                required property var modelData
+                required property int index
+                readonly property bool cur: index === sw.idx
+                width: sw.tileW
+                height: sw.tileH
+                radius: 16
+                color: cur ? Theme.line : (ma.containsMouse ? Theme.surface : Theme.bg2)
+                border.color: cur ? Theme.bright : Theme.line
+                border.width: cur ? 2 : 1
+                Behavior on color { ColorAnimation { duration: 100 } }
+
+                Item {
+                  id: pv
+                  x: 10
+                  y: 10
+                  width: parent.width - 20
+                  height: 112
+                  clip: true
+                  Rectangle { anchors.fill: parent; radius: 10; color: Theme.bg }
+                  Image {
+                    anchors.centerIn: parent
+                    width: 48
+                    height: 48
+                    visible: !scr.hasContent
+                    source: sw.iconFor(modelData.class)
+                    sourceSize.width: 96
+                    sourceSize.height: 96
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                  }
+                  WTxt {
+                    anchors.centerIn: parent
+                    visible: !scr.hasContent && sw.iconFor(modelData.class) === ""
+                    text: (modelData.class || "?").slice(0, 1).toUpperCase()
+                    font.pixelSize: 34
+                    color: Theme.dim
+                  }
+                  ScreencopyView {
+                    id: scr
+                    readonly property real ar: hasContent && sourceSize.height > 0 ? sourceSize.width / sourceSize.height : 1.6
+                    width: Math.min(pv.width, pv.height * ar)
+                    height: width / ar
+                    anchors.centerIn: parent
+                    live: sw.shown
+                    captureSource: sw.shown ? sw.topFor(modelData.address) : null
+                  }
+                }
+                WTxt {
+                  x: 12
+                  y: 128
+                  width: parent.width - 24
+                  elide: Text.ElideRight
+                  font.pixelSize: 13
+                  text: modelData.title !== "" ? modelData.title : modelData.class
+                }
+                WTxt {
+                  x: 12
+                  y: 150
+                  width: parent.width - 24
+                  elide: Text.ElideRight
+                  font.pixelSize: 10
+                  color: Theme.muted
+                  text: modelData.class + "  ·  " + sw.where(modelData)
+                }
+                MouseArea {
+                  id: ma
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  onClicked: sw.run(["pick", String(index)])
+                }
+              }
+            }
+          }
+        }
+
+        Rectangle { x: 20; y: card.height - 52; width: parent.width - 40; height: 1; color: Theme.line }
+        WTxt {
+          x: 24
+          y: card.height - 40
+          width: parent.width - 48
+          elide: Text.ElideRight
+          font.pixelSize: 12
+          color: Theme.muted
+          text: "Tab дальше · Shift+Tab назад · отпусти SUPER, чтобы перейти · клик по окну · Esc отмена"
+        }
+      }
+    }
+  }
+}

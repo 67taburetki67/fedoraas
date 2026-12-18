@@ -421,6 +421,11 @@ setdef() {
   for m in "$@"; do xdg-mime default "$id" "$m" 2>/dev/null; done
 }
 mime_setup() {
+  # назначаем один раз: потом программы по умолчанию меняются на странице «Приложения» (rice-defaults) и обновление не должно их сбрасывать
+  if [ -f "$STATE_DIR/mime-set" ]; then
+    say "Программы по умолчанию уже назначены раньше, не трогаю (меняются в окне настроек, страница «Приложения»)"
+    return 0
+  fi
   if [ "$(host_desktop)" = kde ]; then
     # mimeapps.list общий для всех сеансов: на KDE это поменяло бы Dolphin, Okular и Gwenview и в самой Plasma
     if [ "$YES" = 1 ]; then
@@ -439,6 +444,7 @@ mime_setup() {
   setdef "mpv.desktop io.mpv.Mpv.desktop" video/mp4 video/x-matroska video/webm audio/mpeg audio/flac audio/ogg
   setdef "thunar.desktop" inode/directory
   setdef "org.gnome.FileRoller.desktop" application/zip application/x-tar application/gzip application/x-7z-compressed
+  mkdir -p "$STATE_DIR" && : > "$STATE_DIR/mime-set"
 }
 
 gtk_setup() {

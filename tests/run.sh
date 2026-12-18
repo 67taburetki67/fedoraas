@@ -395,7 +395,7 @@ hd() { env XT="$XT" OS_RELEASE_FILE="$XT/osr/$1" XDG_CURRENT_DESKTOP="${2:-}" PA
 check "host_desktop: Fedora KDE по VARIANT_ID" bash -c '[ "$(echo "$0")" = kde ]' "$(hd kde)"
 check "host_desktop: Workstation по VARIANT_ID" bash -c '[ "$0" = gnome ]' "$(hd ws)"
 check "host_desktop: без VARIANT_ID берётся XDG_CURRENT_DESKTOP, иначе other" bash -c '[ "$0" = kde ] && [ "$1" = other ]' "$(hd none KDE)" "$(hd none)"
-xrun2() { : > "$XT/calls.log"; env XT="$XT" OS_RELEASE_FILE="$XT/osr/$1" XDG_CURRENT_DESKTOP="" SYS_ROOT="$XT/sys" HOME="$XT/home" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; say() { echo "$*"; }; '"$2" "$XT" 2>&1 </dev/null; }
+xrun2() { : > "$XT/calls.log"; env XT="$XT" STATE_DIR="$XT/state" OS_RELEASE_FILE="$XT/osr/$1" XDG_CURRENT_DESKTOP="" SYS_ROOT="$XT/sys" HOME="$XT/home" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; say() { echo "$*"; }; '"$2" "$XT" 2>&1 </dev/null; }
 OUTK=$(xrun2 kde 'YES=1; mime_setup')
 check "KDE с --yes: программы по умолчанию не назначаются и сказано почему" bash -c 'echo "$0" | grep -q "KDE: программы по умолчанию не трогаю" && ! grep -q xdg-mime "$1/calls.log"' "$OUTK" "$XT"
 xrun2 kde 'YES=0; mime_setup' >/dev/null
@@ -403,6 +403,8 @@ check "KDE без --yes: на вопрос без ответа (пустой в�
 mkdir -p "$XT/fakeapps"
 OUTG=$(xrun2 ws 'YES=1; mime_setup')
 check "Workstation: приложения по умолчанию назначаются без вопроса про KDE" bash -c 'echo "$0" | grep -q "Назначаю программы по умолчанию" && ! echo "$0" | grep -q "KDE"' "$OUTG"
+OUTG2=$(xrun2 ws 'YES=1; mime_setup')
+check "установщик назначает программы по умолчанию один раз: при повторной установке выбор со страницы «Приложения» не сбрасывается" bash -c '[ -f "$1/state/mime-set" ] && echo "$0" | grep -q "уже назначены раньше" && ! grep -q xdg-mime "$1/calls.log"' "$OUTG2" "$XT"
 # rice-check: порталы
 mkdir -p "$XT/rp/bin"; printf '#!/bin/bash\ncase "$2" in xdg-desktop-portal-hyprland|xdg-desktop-portal-kde) exit 0 ;; esac\nexit 1\n' > "$XT/rp/bin/rpm"; chmod +x "$XT/rp/bin/rpm"
 RP=$(env HOME="$XT/home" PATH="$XT/rp/bin:/usr/bin:/bin" bash "$D/local/bin/rice-check" 2>&1)
@@ -1525,7 +1527,7 @@ check "rice up autostart: зовёт autostart run только если ком�
 check "Quickshell: страница «Автозапуск» зовёт autostart list|apps|add|remove|on|off|delay|quiet; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "\"list\"" "\"apps\"" "\"add\"" "\"remove\"" "\"delay\"" "\"quiet\"" "\"off\" : \"on\"" ".local/bin/autostart"; do grep -q -- "$w" "$q/SettingsAutostart.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsAutostart 1.0 SettingsAutostart.qml" "$q/qmldir" && grep -q "id: \"autostart\"" "$q/Settings.qml" && grep -q "SettingsAutostart {" "$q/Settings.qml" || exit 2
-  grep -q "четырнадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
+  grep -q "пятнадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
 rm -rf "$AT"
 
 echo "== здоровье системы (rice-health, страница «Здоровье») =="
@@ -1654,7 +1656,7 @@ check "rice-health updates: нет обновлений, есть (считае�
 check "Quickshell: страница «Здоровье» зовёт rice-health status|updates и rice-check, обновляется только пока открыта; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "rice-health" "\"status\"" "\"updates\"" "rice-check" "running: pg.visible"; do grep -q -- "$w" "$q/SettingsHealth.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsHealth 1.0 SettingsHealth.qml" "$q/qmldir" && grep -q "id: \"health\"" "$q/Settings.qml" && grep -q "SettingsHealth {" "$q/Settings.qml" || exit 2
-  grep -q "четырнадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
+  grep -q "пятнадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
 rm -rf "${HT:?}"
 
 echo "== быстрые настройки (SUPER+N): звук, Bluetooth, ночной режим =="
@@ -1971,6 +1973,53 @@ check "rice report подключён: команда rice, кнопка на с
   grep -q "rice report" "$d/../README.md"' "$D"
 rm -rf "${RPT:?}"
 unset RPT RPB
+
+echo "== приложения по умолчанию (rice-defaults, страница «Приложения») =="
+RDB="$D/local/bin/rice-defaults"
+RDT=$(mktemp -d)
+mkdir -p "$RDT/apps" "$RDT/bin"
+mkdesk() { printf '[Desktop Entry]\nType=Application\nName=%s\nExec=x\nMimeType=%s\n%b' "$2" "$3" "${4:-}" > "$RDT/apps/$1.desktop"; }
+mkdesk firefox Firefox "text/html;x-scheme-handler/http;x-scheme-handler/https;"
+mkdesk chromium Chromium "text/html;x-scheme-handler/https;"
+mkdesk thunar Thunar "inode/directory;"
+mkdesk mpv mpv "video/mp4;audio/mpeg;video/webm;"
+mkdesk mousepad Mousepad "text/plain;"
+mkdesk vim Vim "text/plain;" "Terminal=true\n"
+mkdesk secret Hidden "text/plain;" "NoDisplay=true\n"
+mkdesk loupe Loupe "image/png;image/jpeg;"
+printf '%s\n' '#!/bin/sh' 'db="$RDT/mime.db"; touch "$db"' 'case "$1" in' ' query) grep "^$3=" "$db" | tail -n1 | cut -d= -f2- ;;' ' default) a="$2"; shift 2; for m in "$@"; do grep -v "^$m=" "$db" > "$db.n"; echo "$m=$a" >> "$db.n"; mv "$db.n" "$db"; done ;;' 'esac' > "$RDT/bin/xdg-mime"
+chmod +x "$RDT/bin/xdg-mime"
+printf 'x-scheme-handler/https=firefox.desktop\nimage/png=loupe.desktop\ntext/plain=old-editor.desktop\n' > "$RDT/mime.db"
+rdc() { RDT="$RDT" RICE_DEFAULTS_XDG="$RDT/bin/xdg-mime" RICE_DEFAULTS_APPDIRS="$RDT/apps" LANG=en_US.UTF-8 python3 "$RDB" "$@"; }
+export -f rdc; export RDT RDB
+check "rice-defaults list: восемь строк, у каждой подходящие программы (без скрытых и терминальных), текущая отмечена, ручное назначение вне списка не теряется" bash -c '
+  o=$(rdc list) || exit 1
+  [ "$(printf "%s\n" "$o" | grep -c "^row|")" = 8 ] || { echo "строк не 8"; exit 2; }
+  printf "%s\n" "$o" | grep -qx "row|browser|Браузер (ссылки)|firefox.desktop|Firefox" || { echo "браузер"; exit 3; }
+  printf "%s\n" "$o" | grep -qx "app|browser|firefox.desktop|Firefox" && printf "%s\n" "$o" | grep -qx "app|browser|chromium.desktop|Chromium" || exit 4
+  ! printf "%s\n" "$o" | grep -q "app|browser|thunar" && printf "%s\n" "$o" | grep -qx "app|files|thunar.desktop|Thunar" || exit 5
+  ! printf "%s\n" "$o" | grep -qE "^app[|]text[|](vim|secret)[.]desktop" || { echo "лишнее в тексте"; exit 6; }
+  printf "%s\n" "$o" | grep -qx "app|text|old-editor.desktop|old-editor" && printf "%s\n" "$o" | grep -qx "app|text|mousepad.desktop|Mousepad" || { echo "текст"; exit 7; }
+  printf "%s\n" "$o" | grep -qx "row|pdf|PDF||" || { echo "pdf без программы"; exit 8; }'
+check "rice-defaults set: назначает все типы строки одной командой xdg-mime и проверяет результат; get видит; чужое и нелепое отвергается" bash -c '
+  rdc set browser chromium.desktop >/dev/null || exit 1
+  for m in x-scheme-handler/http x-scheme-handler/https text/html; do [ "$("$RDT/bin/xdg-mime" query default $m)" = chromium.desktop ] || { echo "не назначен $m"; exit 2; }; done
+  [ "$(rdc get browser)" = chromium.desktop ] || exit 3
+  rdc set video mpv.desktop >/dev/null && [ "$("$RDT/bin/xdg-mime" query default video/webm)" = mpv.desktop ] || exit 4
+  rdc set browser nonexist.desktop 2>/dev/null; [ $? = 1 ] || exit 5
+  rdc set browser "firefox" 2>/dev/null; [ $? = 2 ] || exit 6
+  rdc set nonsense firefox.desktop 2>/dev/null; [ $? = 2 ] || exit 7
+  rdc set browser "../x.desktop" 2>/dev/null; [ $? = 2 ] || exit 8
+  [ "$(rdc get browser)" = chromium.desktop ]'
+check "rice-defaults set: если xdg-mime не сохранил выбор, это ошибка, а не «готово»" bash -c '
+  printf "%s\n" "#!/bin/sh" "[ \"\$1\" = query ] && echo firefox.desktop; exit 0" > "$RDT/bin/xdg-lazy"; chmod +x "$RDT/bin/xdg-lazy"
+  RICE_DEFAULTS_XDG="$RDT/bin/xdg-lazy" RICE_DEFAULTS_APPDIRS="$RDT/apps" python3 "$RDB" set browser chromium.desktop 2>&1 | grep -q "не сохранилось"'
+check "страница «Приложения» подключена: rice-defaults list|set, Settings.qml, qmldir, README; установщик назначает программы по умолчанию один раз" bash -c '
+  q="$0/config/quickshell"; for w in "\"list\"" "\"set\"" "rice-defaults" "mimeapps.list"; do grep -q -- "$w" "$q/SettingsDefaults.qml" || { echo "нет $w"; exit 1; }; done
+  grep -q "SettingsDefaults 1.0 SettingsDefaults.qml" "$q/qmldir" && grep -q "id: \"defaults\"" "$q/Settings.qml" && grep -q "SettingsDefaults {" "$q/Settings.qml" || exit 2
+  grep -q "rice-defaults" "$0/../README.md" && grep -q "mime-set" "$0/../install.sh"' "$D"
+rm -rf "${RDT:?}"
+unset RDT RDB
 
 echo "== rice deps, polkit-агент, пакеты файлового менеджера =="
 RICEB="$D/local/bin/rice"

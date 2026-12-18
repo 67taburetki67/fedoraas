@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+# rice-defaults: приложения по умолчанию (браузер, файловый менеджер, видео, музыка, картинки, PDF, текст, архивы).
+#   rice-defaults list              строки «row|ключ|название|id текущего|имя текущего» и под каждой «app|ключ|id|имя» для всех подходящих программ
+#   rice-defaults get <ключ>        id текущего приложения
+#   rice-defaults set <ключ> <id>   назначить (id вида firefox.desktop из list)
+# Назначает через `xdg-mime default`, то есть пишет в ~/.config/mimeapps.list, как любой другой способ.
+# Работа страницы «Приложения по умолчанию» в окне настроек (SUPER+\).
+# Переменные для проверок: RICE_DEFAULTS_XDG (команда xdg-mime), RICE_DEFAULTS_APPDIRS (папки с .desktop через «:»).
+import os
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+XDG = os.environ.get("RICE_DEFAULTS_XDG") or "xdg-mime"
+
+# ключ: (название, [типы, которые назначаются все разом], тип, по которому выбираются подходящие программы)
+ROWS = [
+    ("browser", "Браузер (ссылки)", ["x-scheme-handler/http", "x-scheme-handler/https", "text/html"], "x-scheme-handler/https"),
+    ("files", "Файловый менеджер (папки)", ["inode/directory"], "inode/directory"),
+    ("video", "Видео", ["video/mp4", "video/x-matroska", "video/webm", "video/x-msvideo", "video/quicktime"], "video/mp4"),
+    ("music", "Музыка", ["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-wav", "audio/mp4"], "audio/mpeg"),
+    ("images", "Картинки", ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml"], "image/png"),
+    ("pdf", "PDF", ["application/pdf"], "application/pdf"),
+    ("text", "Текст", ["text/plain", "text/markdown", "text/x-log", "application/json", "application/xml", "text/csv"], "text/plain"),
+    ("archives", "Архивы", ["application/zip", "application/x-tar", "application/gzip", "application/x-7z-compressed",
+                            "application/x-xz-compressed-tar", "application/x-compressed-tar"], "application/zip"),
+]
+LANG = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").split(".")[0]
+
+
+def app_dirs():
+    env = os.environ.get("RICE_DEFAULTS_APPDIRS")
+    if env:
+        return [d for d in env.split(":") if d]
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share")
+    dirs = [os.path.join(data, "applications")]
+    for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"):
+        if d:
+            dirs.append(os.path.join(d, "applications"))
+    dirs += ["/var/lib/flatpak/exports/share/applications", os.path.join(HOME, ".local/share/flatpak/exports/share/applications")]
+    return dirs
+
+
+def parse(path):
+    """Поля основной секции файла .desktop (только то, что нужно странице)."""
+    f = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            on = False
+            for line in fh:
+                line = line.strip()
+                if line.startswith("["):
+                    on = line == "[Desktop Entry]"
+                    continue
+                if on and "=" in line and not line.startswith("#"):
+                    k, _, v = line.partition("=")
+                    f.setdefault(k.strip(), v.strip())
+    except OSError:
+        return None
+    return f
+
+
+def desktop_apps():
+    """{id: (имя, множество типов)} для программ, которые можно показать в меню."""
+    apps = {}
+    for d in app_dirs():
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for n in names:
+            if not n.endswith(".desktop") or n in apps:
+                continue
+            f = parse(os.path.join(d, n))
+            if not f or f.get("Type", "Application") != "Application":
+                continue
+            if f.get("NoDisplay", "").lower() == "true" or f.get("Hidden", "").lower() == "true" or f.get("Terminal", "").lower() == "true":
+                continue
+            name = f.get("Name[%s]" % LANG) or f.get("Name[%s]" % LANG.split("_")[0]) or f.get("Name") or n[:-8]
+            mimes = set(m for m in f.get("MimeType", "").split(";") if m)
+            apps[n] = (name, mimes)
+    return apps
+
+
+def current(mime):
+    try:
+        r = subprocess.run([XDG, "query", "default", mime], capture_output=True, text=True, timeout=6)
+        return r.stdout.strip().splitlines()[0] if r.stdout.strip() else ""
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return ""
+
+
+def find_row(key):
+    for r in ROWS:
+        if r[0] == key:
+            return r
+    return None
+
+
+def clean(s):
+    return s.replace("|", "/").replace("\n", " ")
+
+
+def cmd_list():
+    apps = desktop_apps()
+    for key, label, mimes, pick in ROWS:
+        cur = current(pick)
+        curname = apps[cur][0] if cur in apps else (cur[:-8] if cur.endswith(".desktop") else cur)
+        print("row|%s|%s|%s|%s" % (key, label, clean(cur), clean(curname)))
+        cands = sorted(((n, a[0]) for n, a in apps.items() if pick in a[1]), key=lambda x: x[1].lower())
+        # текущая программа должна быть в списке, даже если у неё нет нужного типа в .desktop (назначена вручную)
+        if cur and cur not in dict(cands):
+            cands.insert(0, (cur, curname))
+        for n, name in cands:
+            print("app|%s|%s|%s" % (key, clean(n), clean(name)))
+    return 0
+
+
+def cmd_get(key):
+    r = find_row(key)
+    if not r:
+        print("нет такой строки: %s" % key, file=sys.stderr)
+        return 2
+    print(current(r[3]))
+    return 0
+
+
+def cmd_set(key, app):
+    r = find_row(key)
+    if not r:
+        print("нет такой строки: %s (есть: %s)" % (key, " ".join(x[0] for x in ROWS)), file=sys.stderr)
+        return 2
+    if not app.endswith(".desktop") or "/" in app or " " in app:
+        print("id программы вида firefox.desktop, а не «%s»" % app, file=sys.stderr)
+        return 2
+    apps = desktop_apps()
+    if app not in apps:
+        print("такой программы нет в меню: %s" % app, file=sys.stderr)
+        return 1
+    try:
+        subprocess.run([XDG, "default", app] + r[2], capture_output=True, text=True, timeout=10, check=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        print("xdg-mime не сработал: %s" % e, file=sys.stderr)
+        return 1
+    if current(r[3]) != app:
+        print("назначение не сохранилось (xdg-mime default ничего не изменил)", file=sys.stderr)
+        return 1
+    print("%s: теперь %s" % (r[1], apps[app][0]))
+    return 0
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[1] == "list":
+        return cmd_list()
+    if len(argv) == 3 and argv[1] == "get":
+        return cmd_get(argv[2])
+    if len(argv) == 4 and argv[1] == "set":
+        return cmd_set(argv[2], argv[3])
+    print("rice-defaults list | get <ключ> | set <ключ> <программа.desktop>", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

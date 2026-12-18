@@ -25,6 +25,7 @@ Scope {
     { id: "wallpaper", name: "Обои" },
     { id: "bar", name: "Панель" },
     { id: "autostart", name: "Автозапуск" },
+    { id: "defaults", name: "Приложения" },
     { id: "wifi", name: "Wi-Fi" },
     { id: "bluetooth", name: "Bluetooth" },
     { id: "power", name: "Питание" },
@@ -98,7 +99,7 @@ Scope {
         id: box
         anchors.centerIn: parent
         width: Math.min(parent.width - 80, 980)
-        height: Math.min(parent.height - 80, 680)
+        height: Math.min(parent.height - 80, 720)
         radius: 26
         color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.94)
         border.color: Theme.line
@@ -112,8 +113,8 @@ Scope {
 
         Column {
           x: 28
-          y: 76
-          spacing: 8
+          y: 70
+          spacing: 6
           Repeater {
             model: st.pages
             WPill {
@@ -132,6 +133,7 @@ Scope {
           width: box.width - 208 - 28
           height: box.height - 76 - 56
           SettingsKeyboard { anchors.fill: parent; visible: st.page === "keyboard"; info: st.info; onCall: (args) => st.call(args) }
+          SettingsDefaults { anchors.fill: parent; visible: st.page === "defaults" }
           SettingsMouse { anchors.fill: parent; visible: st.page === "mouse"; info: st.info; onCall: (args) => st.call(args) }
           SettingsWindows { anchors.fill: parent; visible: st.page === "windows"; info: st.info; onCall: (args) => st.call(args); onRefresh: st.reload() }
           SettingsIslands { anchors.fill: parent; visible: st.page === "islands"; info: st.info; onCall: (args) => st.call(args) }

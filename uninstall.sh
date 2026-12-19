@@ -134,7 +134,7 @@ if [ -n "$B" ]; then
 fi
 
 # 8. служебные данные установки
-act rm -f -- "$MANIFEST" "$STATE_DIR/gsettings-prev" "$STATE_DIR/version"
+act rm -f -- "$MANIFEST" "$STATE_DIR/gsettings-prev" "$STATE_DIR/version" "$STATE_DIR/mime-set"
 [ "$DRY" = 0 ] && rmdir "$STATE_DIR" 2>/dev/null
 
 echo

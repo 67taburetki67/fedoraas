@@ -416,11 +416,13 @@ themes_setup() {
   fi
 }
 
+MIME_N=0   # сколько назначений действительно сделано: маркер mime-set ставится, только если хоть одно прошло
 setdef() {
   local ids="$1" id c m; shift
-  for c in $ids; do [ -f "/usr/share/applications/$c" ] && { id="$c"; break; }; done
+  for c in $ids; do [ -f "${APPS_DIR:-/usr/share/applications}/$c" ] && { id="$c"; break; }; done
   [ -z "${id:-}" ] && return 0
-  for m in "$@"; do xdg-mime default "$id" "$m" 2>/dev/null; done
+  for m in "$@"; do xdg-mime default "$id" "$m" 2>/dev/null && MIME_N=$((MIME_N + 1)); done
+  return 0
 }
 mime_setup() {
   # назначаем один раз: потом программы по умолчанию меняются на странице «Приложения» (rice-defaults) и обновление не должно их сбрасывать
@@ -446,7 +448,11 @@ mime_setup() {
   setdef "mpv.desktop io.mpv.Mpv.desktop" video/mp4 video/x-matroska video/webm audio/mpeg audio/flac audio/ogg
   setdef "thunar.desktop" inode/directory
   setdef "org.gnome.FileRoller.desktop" application/zip application/x-tar application/gzip application/x-7z-compressed
-  mkdir -p "$STATE_DIR" && : > "$STATE_DIR/mime-set"
+  if [ "$MIME_N" -gt 0 ]; then
+    mkdir -p "$STATE_DIR" && : > "$STATE_DIR/mime-set"
+  else
+    say "Подходящих программ пока не установлено (Thunar, Mousepad, Loupe, Evince, mpv...): назначу при следующей установке"
+  fi
 }
 
 gtk_setup() {

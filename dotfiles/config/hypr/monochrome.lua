@@ -36,6 +36,8 @@ hl.config({
 
 -- анимации
 hl.curve("soft", { type = "spring", mass = 1, stiffness = 90, dampening = 14 })
+-- easeOutQuint в анимациях ниже: задаём кривую сами, чтобы не зависеть от встроенных имён (повторное объявление безвредно)
+pcall(hl.curve, "easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })
 
 hl.animation({ leaf = "windowsIn",           enabled = true, speed = 4, spring = "soft", style = "popin 85%" })
 hl.animation({ leaf = "windowsOut",          enabled = true, speed = 3, bezier = "easeOutQuint", style = "popin 85%" })
@@ -129,9 +131,11 @@ safe("window switcher", function()
   hl.bind(mod .. " + SHIFT + Tab", hl.dsp.exec_cmd(sw .. "tab back"))
 end)
 -- отпускание SUPER завершает переключение. Запасной путь: панель сама ловит отпускание, а если и оно потерялось,
--- следующий Tab через пару секунд начинает всё заново. Проверка файла состояния, чтобы не запускать Python на каждое отпускание SUPER.
+-- следующий Tab через пару секунд начинает всё заново. Каждое отпускание SUPER оставляет отметку rice-switch.rel: так быстрый тап,
+-- у которого SUPER отпустили раньше, чем rice-switch успел записать состояние, не считается началом долгого переключения.
+-- Python запускается только если переключение идёт (есть файл состояния).
 safe("window switcher release", function()
-  hl.bind(mod .. " + Super_L", hl.dsp.exec_cmd("sh -c '[ -e \"${XDG_RUNTIME_DIR:-/tmp}/rice-switch.json\" ] && exec \"$HOME/.local/bin/rice-switch\" commit'"), { release = true })
+  hl.bind(mod .. " + Super_L", hl.dsp.exec_cmd("sh -c 'r=\"${XDG_RUNTIME_DIR:-/tmp}\"; touch \"$r/rice-switch.rel\"; [ -e \"$r/rice-switch.json\" ] && exec \"$HOME/.local/bin/rice-switch\" commit'"), { release = true })
 end)
 
 -- скрытые рабочие столы поверх игры: Telegram на SUPER+T, Discord на SUPER+Y, повторное нажатие прячет
@@ -170,19 +174,22 @@ wrule("игра не даёт гаснуть экрану", { name = "game-idle"
 wrule("игра с тирингом", { name = "game-immediate", match = { class = GAME }, immediate = true })
 -- Telegram и Discord живут на скрытых столах и всплывают плавающим окном по SUPER+T / SUPER+Y
 -- размер окна запоминает rice-scratchd (~/.local/state/fedoraas/scratch-size.conf, строки «tg 1344 864»); нет файла: 70% x 80%
--- запомненные размер и положение окна приложения (пишет rice-scratchd): строка «имя ширина высота [x y]»
+-- запомненные размер и положение окна приложения (пишет rice-scratchd): строка «имя ширина высота [X% Y%]»,
+-- положение в процентах от экрана (после смены монитора окно не окажется за краем); старые строки с пикселями дают только размер
 local function saved_geometry(key)
   local ok, res = pcall(function()
     local f = io.open((os.getenv("HOME") or "") .. "/.local/state/fedoraas/scratch-size.conf", "r")
     if not f then return nil end
     local size, pos
     for l in f:lines() do
-      local n, w, h, x, y = l:match("^(%S+) (%d+) (%d+) (%-?%d+) (%-?%d+)%s*$")
-      if not n then n, w, h = l:match("^(%S+) (%d+) (%d+)%s*$") end
+      local n, w, h, x, y = l:match("^(%S+) (%d+) (%d+) (%-?%d+)%% (%-?%d+)%%%s*$")
+      if not n then n, w, h = l:match("^(%S+) (%d+) (%d+)") end
       if n == key then
-        -- Hyprland принимает размер и положение как «число число» через пробел («1344x864» отвергает: vec2 requires two expressions separated by whitespace)
+        -- размер Hyprland принимает как «число число» через пробел («1344x864» отвергает: vec2 requires two expressions separated by whitespace)
         size = w .. " " .. h
-        pos = x and (x .. " " .. y) or nil
+        -- положение: выражения от размера экрана, «monitor_w*0.12» (форма с таблицей из двух выражений есть в примерах Hyprland для Lua)
+        pos = x and { string.format("monitor_w*%.2f", math.max(0, math.min(90, tonumber(x))) / 100),
+                      string.format("monitor_h*%.2f", math.max(0, math.min(90, tonumber(y))) / 100) } or nil
       end
     end
     f:close()

@@ -63,14 +63,16 @@ def parse(path):
 def desktop_apps():
     """{id: (имя, множество типов)} для программ, которые можно показать в меню."""
     apps = {}
+    seen = set()   # файл из более ранней папки перекрывает одноимённый из поздней, даже если сам скрыт (NoDisplay/Hidden в ~/.local)
     for d in app_dirs():
         try:
             names = sorted(os.listdir(d))
         except OSError:
             continue
         for n in names:
-            if not n.endswith(".desktop") or n in apps:
+            if not n.endswith(".desktop") or n in seen:
                 continue
+            seen.add(n)
             f = parse(os.path.join(d, n))
             if not f or f.get("Type", "Application") != "Application":
                 continue
@@ -139,6 +141,10 @@ def cmd_set(key, app):
         return 1
     try:
         subprocess.run([XDG, "default", app] + r[2], capture_output=True, text=True, timeout=10, check=True)
+    except subprocess.CalledProcessError as e:
+        why = " ".join((e.stderr or "").split()) or "код %s" % e.returncode
+        print("xdg-mime не сработал: %s" % why[:300], file=sys.stderr)
+        return 1
     except (OSError, subprocess.SubprocessError) as e:
         print("xdg-mime не сработал: %s" % e, file=sys.stderr)
         return 1

@@ -5,8 +5,10 @@
 #    переезжает на обычный рабочий стол, а скрытый стол убирается: файл виден сразу, а не прячется вместе с чатом.
 #    Не трогаются плавающие окна (диалоги открытия и сохранения файлов), окна самого приложения и порталы.
 # 2. Размер и положение окна Telegram и Discord запоминаются (когда скрытый стол убирают) в ~/.local/state/fedoraas/scratch-size.conf
-#    (строка «имя ширина высота x y», положение от левого верхнего угла того экрана, где окно стояло) и подставляются при следующем
-#    запуске приложения (правила окон в monochrome.lua читают этот файл). Нет положения в файле: окно по центру.
+#    (строка «имя ширина высота X% Y%»: положение левого верхнего угла в процентах от размера того экрана, где окно стояло)
+#    и подставляются при следующем запуске приложения (правила окон в monochrome.lua читают этот файл). Положение хранится
+#    долями экрана, а не пикселями: после смены монитора или масштаба окно не окажется за краем. Нет положения: окно по центру.
+#    Старые строки с пикселями («tg 1344 864 100 50») читаются как «только размер».
 #
 # 3. Окно самого приложения, которое появилось на скрытом столе, пока тот не на экране (нажали значок в трее, уведомление),
 #    показывается: скрытый стол выезжает. В первые RICE_SCRATCH_QUIET секунд (90) после запуска службы так не делается:
@@ -77,7 +79,7 @@ def read_state():
     try:
         with open(STATE, encoding="utf-8") as f:
             for line in f:
-                m = re.match(r"^(\S+) (\d+) (\d+)(?: (-?\d+) (-?\d+))?$", line.strip())
+                m = re.match(r"^(\S+) (\d+) (\d+)(?: (-?\d+)% (-?\d+)%)?(?: -?\d+ -?\d+)?$", line.strip())
                 if m:
                     pos = (int(m.group(4)), int(m.group(5))) if m.group(4) is not None else (None, None)
                     out[m.group(1)] = (int(m.group(2)), int(m.group(3))) + pos
@@ -90,10 +92,17 @@ def save_sizes(known):
     """Размеры плавающих окон приложений на их скрытых столах (окно просмотра медиа Telegram не считается)."""
     cur = read_state()
     new = dict(cur)
-    mons = {}
+    mons = {}   # id -> (x, y, ширина, высота) в логических пикселях, с учётом масштаба и поворота; нет размера: 0, 0
     for m in jhypr("monitors", "-j") or []:
         if isinstance(m, dict) and "id" in m:
-            mons[m["id"]] = (int(m.get("x", 0)), int(m.get("y", 0)))
+            try:
+                sc = float(m.get("scale") or 1) or 1.0
+                w, h = float(m.get("width") or 0) / sc, float(m.get("height") or 0) / sc
+                if int(m.get("transform") or 0) % 2 == 1:
+                    w, h = h, w
+                mons[m["id"]] = (int(m.get("x", 0)), int(m.get("y", 0)), w, h)
+            except (TypeError, ValueError):
+                pass
     for c in clients():
         ws = (c.get("workspace") or {}).get("name", "")
         if not ws.startswith("special:"):
@@ -107,8 +116,11 @@ def save_sizes(known):
         size = c.get("size") or [0, 0]
         if len(size) == 2 and size[0] >= MIN_SIDE and size[1] >= MIN_SIDE:
             at, mon = c.get("at"), mons.get(c.get("monitor"))
-            if isinstance(at, list) and len(at) == 2 and mon is not None:
-                new[name] = (int(size[0]), int(size[1]), int(at[0]) - mon[0], int(at[1]) - mon[1])
+            if isinstance(at, list) and len(at) == 2 and mon is not None and mon[2] > 0 and mon[3] > 0:
+                # доля экрана, не дальше 90%: угол всегда на экране, даже если окно было частично за краем
+                px = max(0, min(90, round((at[0] - mon[0]) * 100 / mon[2])))
+                py = max(0, min(90, round((at[1] - mon[1]) * 100 / mon[3])))
+                new[name] = (int(size[0]), int(size[1]), px, py)
             else:
                 new[name] = (int(size[0]), int(size[1]), None, None)
     if new != cur:
@@ -120,7 +132,7 @@ def save_sizes(known):
                 if x is None:
                     f.write("%s %d %d\n" % (n, w, h))
                 else:
-                    f.write("%s %d %d %d %d\n" % (n, w, h, x, y))
+                    f.write("%s %d %d %d%% %d%%\n" % (n, w, h, x, y))
         os.replace(tmp, STATE)
 
 

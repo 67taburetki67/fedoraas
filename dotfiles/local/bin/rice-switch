@@ -9,7 +9,8 @@
 #   rice-switch state        состояние текущего переключения для панели (JSON)
 # Порядок окон берётся из истории фокуса Hyprland, включая окна на скрытых столах Telegram и Discord.
 # Переменные для проверок: RICE_HYPRCTL, RICE_SWITCH_STATE (файл состояния), RICE_SWITCH_QS (команда quickshell),
-# RICE_SWITCH_WINDOW (сколько секунд после первого Tab следующий Tab считается продолжением, по умолчанию 1.2).
+# RICE_SWITCH_WINDOW (сколько секунд после первого Tab следующий Tab считается продолжением, по умолчанию 1.2),
+# RICE_SWITCH_REL (файл, который бинд отпускания SUPER «трогает» при каждом отпускании).
 import json
 import os
 import subprocess
@@ -21,6 +22,9 @@ HYPRCTL = os.environ.get("RICE_HYPRCTL") or "hyprctl"
 QS = os.environ.get("RICE_SWITCH_QS") or "quickshell"
 STATE = os.environ.get("RICE_SWITCH_STATE") or os.path.join(RUN, "rice-switch.json")
 WINDOW = float(os.environ.get("RICE_SWITCH_WINDOW") or 1.2)
+REL = os.environ.get("RICE_SWITCH_REL") or os.path.join(RUN, "rice-switch.rel")
+START = time.time()
+LAG = 0.15     # на столько раньше запуска процесса мог быть нажат Tab: быстрый тап отпускает SUPER, пока python ещё стартует
 STUCK = 30.0   # панель открыта дольше этого без единого нажатия: считаем, что отпускание SUPER потерялось
 
 
@@ -136,7 +140,13 @@ def live(d, now):
     """Идёт ли переключение: после первого Tab есть WINDOW секунд на следующий, открытая панель живёт, пока её не закроют."""
     if not d:
         return False
-    age = now - float(d.get("ts") or 0)
+    ts = float(d.get("ts") or 0)
+    try:
+        if os.stat(REL).st_mtime >= ts:
+            return False         # SUPER уже отпускали после этого нажатия: переключение закончено (быстрый тап обогнал state-файл)
+    except OSError:
+        pass
+    age = now - ts
     return age < (STUCK if d.get("open") else WINDOW)
 
 
@@ -149,9 +159,14 @@ def cmd_tab(back):
     if not live(d, now):
         items = windows()
         n = len(items)
-        idx = (n - 1 if back else 1) if n > 1 else 0
-        save({"ts": now, "items": items, "idx": idx, "open": False})
-        if n > 1:
+        act = active_addr()
+        if back:
+            idx = n - 1 if n else 0
+        else:
+            # на пустом столе (окна в фокусе нет) «предыдущее» окно — самое недавнее, а не второе
+            idx = 1 if n > 1 and items[0]["address"] == act else 0
+        save({"ts": min(now, START - LAG), "items": items, "idx": idx, "open": False, "start": act})
+        if n and items[idx]["address"] != act:
             go(items[idx])
         return 0
     n = len(d["items"])
@@ -190,7 +205,11 @@ def cmd_cancel():
     d = load()
     if not d:
         return 0
-    return finish(0 if d["items"] else None)
+    start = d.get("start")
+    for i, w in enumerate(d["items"]):
+        if start and w.get("address") == start:
+            return finish(i)
+    return finish(None)
 
 
 def cmd_pick(arg):

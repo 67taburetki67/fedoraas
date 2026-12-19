@@ -395,15 +395,19 @@ hd() { env XT="$XT" OS_RELEASE_FILE="$XT/osr/$1" XDG_CURRENT_DESKTOP="${2:-}" PA
 check "host_desktop: Fedora KDE по VARIANT_ID" bash -c '[ "$(echo "$0")" = kde ]' "$(hd kde)"
 check "host_desktop: Workstation по VARIANT_ID" bash -c '[ "$0" = gnome ]' "$(hd ws)"
 check "host_desktop: без VARIANT_ID берётся XDG_CURRENT_DESKTOP, иначе other" bash -c '[ "$0" = kde ] && [ "$1" = other ]' "$(hd none KDE)" "$(hd none)"
-xrun2() { : > "$XT/calls.log"; env XT="$XT" STATE_DIR="$XT/state" OS_RELEASE_FILE="$XT/osr/$1" XDG_CURRENT_DESKTOP="" SYS_ROOT="$XT/sys" HOME="$XT/home" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; say() { echo "$*"; }; '"$2" "$XT" 2>&1 </dev/null; }
+xrun2() { : > "$XT/calls.log"; env XT="$XT" APPS_DIR="$XT/fakeapps" STATE_DIR="$XT/state" OS_RELEASE_FILE="$XT/osr/$1" XDG_CURRENT_DESKTOP="" SYS_ROOT="$XT/sys" HOME="$XT/home" PATH="$XT/bin:/usr/bin:/bin" bash -c '. "$0/funcs.sh"; say() { echo "$*"; }; '"$2" "$XT" 2>&1 </dev/null; }
 OUTK=$(xrun2 kde 'YES=1; mime_setup')
 check "KDE с --yes: программы по умолчанию не назначаются и сказано почему" bash -c 'echo "$0" | grep -q "KDE: программы по умолчанию не трогаю" && ! grep -q xdg-mime "$1/calls.log"' "$OUTK" "$XT"
 xrun2 kde 'YES=0; mime_setup' >/dev/null
 check "KDE без --yes: на вопрос без ответа (пустой ввод) ничего не назначается" bash -c '! grep -q xdg-mime "$0/calls.log"' "$XT"
 mkdir -p "$XT/fakeapps"
+OUTG0=$(xrun2 ws 'YES=1; mime_setup')
+check "установщик: если ни одной подходящей программы нет, маркер «уже назначено» не ставится (иначе потом уже не назначит)" bash -c '[ ! -f "$1/state/mime-set" ] && echo "$0" | grep -q "назначу при следующей установке"' "$OUTG0" "$XT"
+: > "$XT/fakeapps/thunar.desktop"
 OUTG=$(xrun2 ws 'YES=1; mime_setup')
-check "Workstation: приложения по умолчанию назначаются без вопроса про KDE" bash -c 'echo "$0" | grep -q "Назначаю программы по умолчанию" && ! echo "$0" | grep -q "KDE"' "$OUTG"
+check "Workstation: приложения по умолчанию назначаются без вопроса про KDE" bash -c 'echo "$0" | grep -q "Назначаю программы по умолчанию" && ! echo "$0" | grep -q "KDE" && grep -q "xdg-mime default thunar.desktop inode/directory" "$1/calls.log"' "$OUTG" "$XT"
 OUTG2=$(xrun2 ws 'YES=1; mime_setup')
+check "uninstall.sh убирает маркер mime-set, иначе после переустановки программы по умолчанию не назначатся" grep -q 'STATE_DIR/mime-set' "$ROOT/uninstall.sh"
 check "установщик назначает программы по умолчанию один раз: при повторной установке выбор со страницы «Приложения» не сбрасывается" bash -c '[ -f "$1/state/mime-set" ] && echo "$0" | grep -q "уже назначены раньше" && ! grep -q xdg-mime "$1/calls.log"' "$OUTG2" "$XT"
 # rice-check: порталы
 mkdir -p "$XT/rp/bin"; printf '#!/bin/bash\ncase "$2" in xdg-desktop-portal-hyprland|xdg-desktop-portal-kde) exit 0 ;; esac\nexit 1\n' > "$XT/rp/bin/rpm"; chmod +x "$XT/rp/bin/rpm"
@@ -1968,6 +1972,33 @@ check "rice-report: без аргументов пишет файл и назы�
   cmp -s "$RPT/home/rice-report.txt" "$RPT/copied" || exit 3
   rpt --nonsense 2>/dev/null; [ $? = 2 ] || exit 4
   rm -rf "$RPT/home/.config" "$RPT/run/hypr"; o=$(rpt --stdout) && printf "%s\n" "$o" | grep -q "(файла нет" && printf "%s\n" "$o" | grep -q "(лога нет)"'
+check "rice-report: секреты не утекают: user.lua без строк с паролями и токенами, в процессах нет командных строк, «пароль=значение» закрывается, нет hostname не мешает" bash -c '
+  mkdir -p "$RPT/home/.config/hypr" "$RPT/home/.config/fedoraas" "$RPT/run/hypr/sig"
+  printf "%s\n" "hl.env(\"API_TOKEN\", \"abc123tok\")" "hl.monitor({ output = \"eDP-1\" })" "local wifi_psk = \"hunter9\"" > "$RPT/home/.config/hypr/user.lua"
+  printf "blur=0\nmy_api_key=zzz999\nnote=password: letmein\n" > "$RPT/home/.config/fedoraas/settings.conf"
+  cp "$(command -v sleep)" "$RPT/bin/rice-sleeper"; "$RPT/bin/rice-sleeper" 31 & sp=$!; sleep 0.2
+  o=$(rpt --stdout); kill $sp 2>/dev/null
+  printf "%s\n" "$o" | grep -qF "hl.monitor({ output = \"eDP-1\" })" || { echo "user.lua пропал целиком"; exit 1; }
+  ! printf "%s\n" "$o" | grep -qE "abc123tok|hunter9|zzz999|letmein" || { echo "секрет в отчёте"; exit 2; }
+  printf "%s\n" "$o" | grep -q "rice-sleeper" || { echo "процесс не виден в отчёте"; exit 3; }
+  ! printf "%s\n" "$o" | grep -qE "rice-sleeper[[:space:]]+31" || { echo "командная строка процесса в отчёте"; exit 3; }
+  printf "%s\n" "$o" | grep -q "== процессы райса ==" || exit 4
+  # страховка второго прохода: «пароль=значение» в любом разделе закрывается
+  printf "INFO\nERR: вход не вышел, password=abcdef-secret rest\n" > "$RPT/run/hypr/sig/hyprland.log"
+  o=$(rpt --stdout); printf "%s\n" "$o" | grep -qF "password=***" && ! printf "%s\n" "$o" | grep -q "abcdef-secret"' _
+check "rice-report: --copy сообщает о неудаче wl-copy и о его отсутствии, --stdout --copy тоже копирует, таймаут команды не вешает отчёт" bash -c '
+  rm -f "$RPT/copied"
+  o=$(rpt --stdout --copy 2>"$RPT/err") || exit 1
+  [ -s "$RPT/copied" ] && grep -q "скопирован" "$RPT/err" && printf "%s\n" "$o" | grep -q "== пакеты ==" || { echo "stdout+copy не скопировал"; exit 2; }
+  printf "%s\n" "#!/bin/sh" "cat >/dev/null; exit 1" > "$RPT/bin/wl-copy"
+  rpt --copy >/dev/null 2>"$RPT/err"; rc=$?
+  [ "$rc" = 1 ] && grep -q "не удалось скопировать" "$RPT/err" || { echo "тихий отказ wl-copy: rc=$rc $(cat "$RPT/err")"; exit 3; }
+  printf "%s\n" "#!/bin/sh" "cat > \"\$RPT_COPY\"" > "$RPT/bin/wl-copy"
+  # зависший rice-check обрывается по таймауту с пометкой, а остальной отчёт цел
+  mkdir -p "$RPT/rbin"; cp "$RPB" "$RPT/rbin/rice-report"
+  printf "%s\n" "#!/bin/sh" "sleep 20" > "$RPT/rbin/rice-check"; chmod +x "$RPT/rbin/rice-check"
+  o=$(RICE_REPORT_CHECK_TO=1 HOME="$RPT/home" XDG_RUNTIME_DIR="$RPT/run" PATH="$RPT/bin:$PATH" bash "$RPT/rbin/rice-report" --stdout)
+  printf "%s\n" "$o" | grep -q "прервано по времени: 1 с" && printf "%s\n" "$o" | grep -q "== пакеты ==" || { echo "нет пометки о таймауте"; exit 4; }' _
 check "rice report подключён: команда rice, кнопка на странице «Здоровье», README" bash -c '
   d="$0"; grep -q "report) shift; exec \"\$HOME/.local/bin/rice-report\"" "$d/local/bin/rice" && grep -q "rice-report" "$d/config/quickshell/SettingsHealth.qml" && grep -q "\"--copy\"" "$d/config/quickshell/SettingsHealth.qml" || exit 1
   grep -q "rice report" "$d/../README.md"' "$D"
@@ -2011,6 +2042,14 @@ check "rice-defaults set: назначает все типы строки одн
   rdc set nonsense firefox.desktop 2>/dev/null; [ $? = 2 ] || exit 7
   rdc set browser "../x.desktop" 2>/dev/null; [ $? = 2 ] || exit 8
   [ "$(rdc get browser)" = chromium.desktop ]'
+check "rice-defaults: скрытый (NoDisplay) .desktop в пользовательской папке прячет и системный с тем же именем; ошибка xdg-mime показывается" bash -c '
+  rdc set browser firefox.desktop >/dev/null || exit 9
+  mkdir -p "$RDT/hid"; printf "[Desktop Entry]\nType=Application\nName=Chromium\nNoDisplay=true\nMimeType=text/html;\n" > "$RDT/hid/chromium.desktop"
+  o=$(RICE_DEFAULTS_XDG="$RDT/bin/xdg-mime" RICE_DEFAULTS_APPDIRS="$RDT/hid:$RDT/apps" LANG=en_US.UTF-8 python3 "$RDB" list) || exit 1
+  ! printf "%s\n" "$o" | grep -q "chromium.desktop" && printf "%s\n" "$o" | grep -qx "app|browser|firefox.desktop|Firefox" || { echo "скрытое вылезло из системной папки"; exit 2; }
+  printf "%s\n" "#!/bin/sh" "echo \"xdg-mime: ошибка записи mimeapps.list\" >&2; exit 4" > "$RDT/bin/xdg-bad"; chmod +x "$RDT/bin/xdg-bad"
+  m=$(RICE_DEFAULTS_XDG="$RDT/bin/xdg-bad" RICE_DEFAULTS_APPDIRS="$RDT/apps" python3 "$RDB" set browser firefox.desktop 2>&1); r=$?
+  [ "$r" = 1 ] && printf "%s\n" "$m" | grep -q "ошибка записи mimeapps.list"' _
 check "rice-defaults set: если xdg-mime не сохранил выбор, это ошибка, а не «готово»" bash -c '
   printf "%s\n" "#!/bin/sh" "[ \"\$1\" = query ] && echo firefox.desktop; exit 0" > "$RDT/bin/xdg-lazy"; chmod +x "$RDT/bin/xdg-lazy"
   RICE_DEFAULTS_XDG="$RDT/bin/xdg-lazy" RICE_DEFAULTS_APPDIRS="$RDT/apps" python3 "$RDB" set browser chromium.desktop 2>&1 | grep -q "не сохранилось"'
@@ -2059,6 +2098,14 @@ check "rice-ddc setup: модуль i2c-dev при каждой загрузке
   PATH="$DDT/sb:$PATH" DDT="$DDT" RICE_DDC_BIN="$DDT/bin/ddcutil" RICE_DDC_CACHE="$DDT/cache" bash "$DDB" setup >/dev/null || exit 1
   grep -qx "i2c-dev" "$DDT/tee.i2c-dev.conf" && grep -q "uaccess" "$DDT/tee.45-rice-i2c.rules" && grep -q "i2c-\[0-9\]" "$DDT/tee.45-rice-i2c.rules" || exit 2
   grep -q "modprobe i2c-dev" "$DDT/sudo.log" && grep -q "udevadm control --reload-rules" "$DDT/sudo.log" && grep -q "udevadm trigger --subsystem-match=i2c-dev" "$DDT/sudo.log"'
+check "rice-ddc: «007» это 7, «+08» это плюс 8, очень длинное число означает 100; setup не говорит «Готово», если udevadm отказал" bash -c '
+  reset_ddc
+  [ "$(ddc set DP-1 007)" = 7 ] && [ "$(cat "$DDT/last.5")" = 7 ] || { echo "set 007: $(cat "$DDT/last.5")"; exit 1; }
+  [ "$(ddc set DP-1 99999999999999999999)" = 100 ] && [ "$(cat "$DDT/last.5")" = 100 ] || exit 2
+  ddc set DP-1 50 >/dev/null; [ "$(ddc step DP-1 +08)" = 58 ] && [ "$(ddc step DP-1 -09)" = 49 ] || { echo "step с нулём: $(ddc step DP-1 +08 2>&1)"; exit 3; }
+  mkdir -p "$DDT/sb2"; printf "%s\n" "#!/bin/sh" "[ \"\$1\" = tee ] && { cat >/dev/null; exit 0; }" "[ \"\$1 \$2\" = \"udevadm trigger\" ] && exit 1" "exit 0" > "$DDT/sb2/sudo"; chmod +x "$DDT/sb2/sudo"
+  o=$(PATH="$DDT/sb2:$PATH" RICE_DDC_BIN="$DDT/bin/ddcutil" RICE_DDC_CACHE="$DDT/cache" bash "$DDB" setup 2>&1); r=$?
+  [ "$r" = 1 ] && ! printf "%s\n" "$o" | grep -q "^Готово" && printf "%s\n" "$o" | grep -q "udevadm не смог"' _
 check "osd.sh: клавиши яркости при фокусе на внешнем экране идут через rice-ddc, на встроенном, при отказе DDC и без hyprctl через brightnessctl, занятая шина ничего не трогает" bash -c '
   H="$DDT/home"; printf "%s\n" "#!/bin/sh" "echo \"\$*\" >> \"$DDT/osd.log\"" > "$DDT/bin/quickshell"; printf "%s\n" "#!/bin/sh" "echo \"bctl \$*\" >> \"$DDT/osd.log\"; [ \"\$1\" = -m ] && echo \"intel_backlight,backlight,500,50%,1000\"" > "$DDT/bin/brightnessctl"
   printf "%s\n" "#!/bin/sh" "printf \"Monitor %s (ID 0):\n\tfocused: yes\n\" \"\$FOCUS\"" > "$DDT/bin/hyprctl"
@@ -2109,7 +2156,7 @@ EOF
 printf '#!/bin/sh\necho "$*" >> "$ST/qs.log"\n' > "$SWT/bin/qs"
 chmod +x "$SWT/bin/hyprctl" "$SWT/bin/qs"
 sw_reset() { rm -f "$SWT/log" "$SWT/qs.log" "$SWT/state.json"; echo 0x1 > "$SWT/active"; : > "$SWT/special"; : > "$SWT/log"; : > "$SWT/qs.log"; }
-sw() { ST="$SWT" RICE_HYPRCTL="$SWT/bin/hyprctl" RICE_SWITCH_QS="$SWT/bin/qs" RICE_SWITCH_STATE="$SWT/state.json" python3 "$RSW" "$@"; }
+sw() { ST="$SWT" RICE_HYPRCTL="$SWT/bin/hyprctl" RICE_SWITCH_QS="$SWT/bin/qs" RICE_SWITCH_STATE="$SWT/state.json" RICE_SWITCH_REL="${RICE_SWITCH_REL:-$SWT/rel0}" python3 "$RSW" "$@"; }
 export -f sw sw_reset; export SWT RSW
 check "rice-switch list: окна от недавнего к давнему, невидимые и безымянные пропущены, окно скрытого стола помечено" bash -c '
   sw_reset
@@ -2169,6 +2216,28 @@ check "rice-switch: если отпускание SUPER потерялось, н
   export RICE_SWITCH_WINDOW=0.05
   sw tab; sleep 0.2; echo 0x1 > "$SWT/active"; sw tab || exit 1
   [ "$(cat "$SWT/active")" = 0x2 ] && [ ! -s "$SWT/qs.log" ] && sw state | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d[\"open\"] is False and d[\"idx\"] == 1, d"' _
+check "rice-switch: быстрый тап, у которого SUPER отпустили раньше записи состояния, не превращается во второй прыжок через окно" bash -c '
+  sw_reset; rm -f "$SWT/rel"; export RICE_SWITCH_REL="$SWT/rel"
+  sw tab || exit 1
+  [ "$(cat "$SWT/active")" = 0x2 ] || exit 2
+  # отпускание SUPER пришло, пока состояния не было (или сразу после): бинд только оставил отметку
+  sleep 0.05; touch "$SWT/rel"
+  sw tab || exit 3
+  # второй тап: переключение «туда-обратно» (в заглушке история фокуса не меняется, поэтому окно 0x2 для неё «чужое»), панель не открыта
+  [ ! -s "$SWT/qs.log" ] || { echo "панель открылась: $(cat "$SWT/qs.log")"; exit 4; }
+  [ "$(cat "$SWT/active")" = 0x1 ] || { echo "активно $(cat "$SWT/active")"; exit 5; }
+  sw state | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d[\"open\"] is False, d" || exit 6
+  # без отметки (SUPER держат) второе нажатие по-прежнему открывает панель
+  sw_reset; rm -f "$SWT/rel"; sw tab; sw tab
+  grep -qx "ipc call switcher show" "$SWT/qs.log"' _
+check "rice-switch: на пустом столе первое нажатие берёт самое недавнее окно, а не второе; Escape не прыгает никуда" bash -c '
+  sw_reset; export RICE_SWITCH_REL="$SWT/rel2"
+  : > "$SWT/active"
+  sw tab || exit 1
+  [ "$(cat "$SWT/active")" = 0x1 ] || { echo "активно $(cat "$SWT/active")"; exit 2; }
+  sw state | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d[\"idx\"] == 0, d" || exit 3
+  sw_reset; : > "$SWT/active"; sw tab; sw tab; echo > "$SWT/active"; : > "$SWT/log"
+  sw cancel; ! grep -q "focus" "$SWT/log"' _
 check "rice-switch: единственное окно или пустой стол: ничего не делает и не падает" bash -c '
   sw_reset
   cp "$SWT/clients.json" "$SWT/clients.full"
@@ -2188,7 +2257,7 @@ check "SUPER+Tab: бинды Tab, Shift+Tab и отпускание SUPER зов
   grep -q "Switcher 1.0 Switcher.qml" "$q/qmldir" && grep -qE "^  Switcher \{ \}" "$q/shell.qml" &&
   jq -e "[.[].items[].keys] | index(\"SUPER + Tab\")" "$q/keybinds.json" >/dev/null && jq -e "[.[].items[].keys] | index(\"SUPER + SHIFT + Tab\")" "$q/keybinds.json" >/dev/null &&
   [ -x "$0/local/bin/rice-switch" ] && grep -q "rice-switch" "$0/../README.md" && grep -q "Switcher.qml" "$0/../README.md"' "$D"
-unset ST RICE_SWITCH_WINDOW
+unset ST RICE_SWITCH_WINDOW RICE_SWITCH_REL
 rm -rf "${SWT:?}"
 
 echo "== часы (стили и шрифт: виджет SUPER+W и экран блокировки) =="
@@ -2277,13 +2346,13 @@ check "rice-settings: анимации окон попадают в settings.lua
   r "$1" set anim_speed slow && grep -F "windowsIn" "$f" | grep -qF "speed = 7.20" || exit 7
   r "$1" set anim_open none && r "$1" set anim_close none && r "$1" set anim_ws none || exit 8
   for l in windowsIn windowsOut fadeIn fadeOut workspaces workspacesIn workspacesOut; do grep -F "leaf = \"$l\"" "$f" | grep -qF "enabled = false" || { echo "не выключен $l"; exit 9; }; done' "$ANH" "$RS"
-check "rice-settings: анимации панелей райса: стиль уведомлений swaync по anim_rice_open (none выключает слои), reset win чистит все anim_*" bash -c 'h="$0/c"; rm -rf "$h"; mkdir -p "$h/home"
+check "rice-settings: анимации панелей райса: стиль уведомлений swaync по anim_rice_open (none не трогает слои Waybar и меню), reset win чистит все anim_*" bash -c 'h="$0/c"; rm -rf "$h"; mkdir -p "$h/home"
   r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; f="$h/home/.config/hypr/settings.lua"; c="$h/home/.config/fedoraas/settings.conf"
   for kv in "fade fade" "pop popin 80%" "drop slide top" "rise slide bottom" "slide slide right"; do
     r "$1" set anim_rice_open ${kv%% *} || exit 1; want="${kv#* }"
     grep -F "swaync" "$f" | grep -qF "animation = \"$want\"" || { echo "для ${kv%% *} ждали $want"; cat "$f"; exit 2; }
   done
-  r "$1" set anim_rice_open none && grep -F "layersIn" "$f" | grep -qF "enabled = false" && ! grep -q "swaync" "$f" || exit 3
+  r "$1" set anim_rice_open none && ! grep -q "swaync\|layersIn\|layersOut" "$f" || { echo "none задел слои"; cat "$f"; exit 3; }
   r "$1" set blur 0 && r "$1" reset win || exit 4
   ! grep -q "anim_\|blur" "$c" && ! grep -q "hl.animation" "$f"' "$ANH" "$RS"
 check "Quickshell: Fx читает anim_rice_* из settings.conf, все панели берут анимацию из Fx (без своих Behavior на opacity/scale), острова меняют кривую" bash -c '
@@ -2504,15 +2573,20 @@ EOT
   [ "$(sort "$SDT/state.conf")" = "$(printf "dc 1100 700\ntg 1344 864")" ] || { cat "$SDT/state.conf"; exit 2; }
   sed -i "s/\[1344,864\]/[120,90]/" "$SDT/clients.json"
   sdrun "activespecial>>,eDP-1"; grep -qx "tg 1344 864" "$SDT/state.conf"'
-check "rice-scratchd: положение окна запоминается от угла того экрана, где оно стоит; без данных об экране остаётся только размер" bash -c '
+check "rice-scratchd: положение окна запоминается долей экрана (с масштабом и поворотом), в пределах 0..90 %; без данных об экране остаётся только размер; старые пиксельные строки читаются как размер" bash -c '
   cat > "$SDT/clients.json" <<EOT
 [{"address":"0x1","class":"org.telegram.desktop","title":"Telegram","floating":true,"workspace":{"name":"special:tg"},"size":[1344,864],"at":[2020,50],"monitor":1},
  {"address":"0x3","class":"discord","title":"Discord","floating":true,"workspace":{"name":"special:dc"},"size":[1100,700],"at":[30,40],"monitor":7}]
 EOT
-  printf "%s" "[{\"id\":0,\"x\":0,\"y\":0},{\"id\":1,\"x\":1920,\"y\":0}]" > "$SDT/mons.json"
+  printf "%s" "[{\"id\":0,\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,\"scale\":1.0,\"transform\":0},{\"id\":1,\"x\":1920,\"y\":0,\"width\":5120,\"height\":2880,\"scale\":2.0,\"transform\":0},{\"id\":7,\"x\":0,\"y\":0,\"width\":1080,\"height\":1920,\"scale\":1.0,\"transform\":1}]" > "$SDT/mons.json"
   printf "%s" "{}" > "$SDT/active.json"; rm -f "$SDT/state.conf"
   sdrun "activespecial>>,eDP-1"
-  [ "$(sort "$SDT/state.conf")" = "$(printf "dc 1100 700\ntg 1344 864 100 50")" ] || { cat "$SDT/state.conf"; exit 1; }
+  # tg: x = 2020 - 1920 = 100 из 2560 логических (5120 / 2) = 4 %, y = 50 из 1440 = 3 %; dc на экране 7 повёрнут: логически 1920x1080, 30/1920 = 2 %, 40/1080 = 4 %
+  [ "$(sort "$SDT/state.conf")" = "$(printf "dc 1100 700 2%% 4%%\ntg 1344 864 4%% 3%%")" ] || { cat "$SDT/state.conf"; exit 1; }
+  # окно частично за краем экрана: угол прижимается к 0..90 %
+  sed -i "s/\"at\":\[2020,50\]/\"at\":[1000,-200]/; s/\"at\":\[30,40\]/\"at\":[9999,40]/" "$SDT/clients.json"
+  sed -i "s/\"monitor\":1/\"monitor\":0/" "$SDT/clients.json"; rm -f "$SDT/state.conf"; sdrun "activespecial>>,eDP-1"
+  [ "$(sort "$SDT/state.conf")" = "$(printf "dc 1100 700 90%% 4%%\ntg 1344 864 52%% 0%%")" ] || { cat "$SDT/state.conf"; exit 4; }
   rm -f "$SDT/mons.json"; rm -f "$SDT/state.conf"; sdrun "activespecial>>,eDP-1"
   [ "$(sort "$SDT/state.conf")" = "$(printf "dc 1100 700\ntg 1344 864")" ] || { cat "$SDT/state.conf"; exit 2; }
   printf "tg 800 600 10 20\n" > "$SDT/state.conf"; sdrun "activespecial>>,eDP-1"; grep -qx "tg 1344 864" "$SDT/state.conf"' 
@@ -2543,7 +2617,7 @@ EOT
 check "scratch: после первого запуска не переключает скрытый стол второй раз, если rice-scratchd уже показал окно" bash -c 'grep -q "special_shown()" "$0" && grep -q "special_shown \"\$name\" || disp" "$0"' "$D/local/bin/scratch"
 check "monochrome.lua читает запомненный размер окон Telegram и Discord, rice держит службу scratchd" bash -c 'm="$0/config/hypr/monochrome.lua"; r="$0/local/bin/rice"
   grep -q "scratch-size.conf" "$m" && grep -q "size or \"70% 80%\"" "$m" && grep -q "r.move = pos else r.center = true" "$m" && grep -q "scratch_rule(\"telegram\", \"tg\"" "$m" && grep -q "scratch_rule(\"discord\", \"dc\"" "$m" &&
-  grep -q "size = w \.\. \" \" \.\. h" "$m" && ! grep -q "w \.\. \"x\" \.\. h" "$m" && grep -q "pos = x and (x \.\. \" \" \.\. y)" "$m" &&
+  grep -q "size = w \.\. \" \" \.\. h" "$m" && ! grep -q "w \.\. \"x\" \.\. h" "$m" && grep -q "monitor_w\*%.2f" "$m" && grep -q "monitor_h\*%.2f" "$m" &&
   grep -q "^    scratchd)" "$r" && grep -qE "^ALL=\"[^\"]* scratchd " "$r" && grep -q "start scratchd" "$r"' "$D"
 rm -rf "${SDT:?}"
 unset SDT SDB

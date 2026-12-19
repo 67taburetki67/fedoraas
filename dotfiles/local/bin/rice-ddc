@@ -63,7 +63,8 @@ setup() {
   sudo modprobe i2c-dev || { echo "модуль i2c-dev не загрузился" >&2; return 1; }
   printf 'i2c-dev\n' | sudo tee /etc/modules-load.d/i2c-dev.conf >/dev/null || return 1
   printf '# fedoraas: доступ к шинам i2c активному сеансу, нужен для яркости внешнего монитора (rice-ddc)\nKERNEL=="i2c-[0-9]*", TAG+="uaccess"\n' | sudo tee /etc/udev/rules.d/45-rice-i2c.rules >/dev/null || return 1
-  sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=i2c-dev --action=add
+  sudo udevadm control --reload-rules || { echo "udevadm не смог перечитать правила" >&2; return 1; }
+  sudo udevadm trigger --subsystem-match=i2c-dev --action=add || { echo "udevadm не смог применить правила к шинам i2c" >&2; return 1; }
   rm -f "$CACHE"
   echo "Готово. Проверка: ddcutil detect (должен показать твой внешний монитор). Если не видит, перезайди в сеанс."
 }
@@ -73,13 +74,16 @@ case "${1:-}" in
   get) [ -n "${2:-}" ] && get_pct "$2" ;;
   set)
     case "${3:-}" in ''|*[!0-9]*) echo "rice-ddc set <экран> N (0..100)" >&2; exit 2 ;; esac
-    set_pct "$2" "$3" ;;
+    # «007» это 7 (не восьмеричное), а очень длинное число просто означает «до упора»
+    if [ "${#3}" -gt 3 ]; then n=100; else n=$((10#$3)); fi
+    set_pct "$2" "$n" ;;
   step)
     case "${3:-}" in [+-][0-9]|[+-][0-9][0-9]) ;; *) echo "rice-ddc step <экран> +5|-5" >&2; exit 2 ;; esac
     # клавиша держится и повторяется, а DDC отвечает медленно: пока предыдущий шаг не закончился, следующие пропускаем
     exec 8>"$CACHE.lock"; have flock && { flock -n 8 || exit 3; }
     cur=$(get_pct "$2") || { echo "у экрана ${2:-?} нет яркости по DDC" >&2; exit 1; }
-    set_pct "$2" $((cur + $3)) ;;
+    d=$((10#${3#[+-]})); [ "${3:0:1}" = - ] && d=$((-d))
+    set_pct "$2" $((cur + d)) ;;
   setup) setup ;;
   *) echo "rice-ddc ok|get <экран> | set <экран> N | step <экран> +5|-5 | setup" >&2; exit 2 ;;
 esac

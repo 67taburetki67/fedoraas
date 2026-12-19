@@ -491,6 +491,7 @@ anim_gen() {
   grep -q '^anim_' "$CONF" 2>/dev/null || return 0
   o=$(getv anim_open); c=$(getv anim_close); w=$(getv anim_ws)
   echo 'try("пружина анимаций", function() hl.curve("rs-bounce", { type = "spring", mass = 1, stiffness = 220, dampening = 11 }) end)'
+  echo 'try("кривая анимаций", function() hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } }) end)'
   case "$o" in
     pop)    anim_line windowsIn on 4 'spring = "soft"' "popin 85%" ;;
     bounce) anim_line windowsIn on 4 'spring = "rs-bounce"' "popin 60%" ;;
@@ -518,15 +519,13 @@ anim_gen() {
       *)         anim_line "$q" on 5 'bezier = "easeOutQuint"' "$w" ;;
     esac
   done
-  # уведомления (swaync) выезжают тем же стилем, что панели райса
+  # уведомления (swaync) выезжают тем же стилем, что панели райса. «Без анимации» тут ничего не пишет: выключить слои целиком
+  # (layersIn/layersOut) задело бы и Waybar, и меню запуска, а у уведомлений остаётся обычная анимация Hyprland
   case "$(getv anim_rice_open)" in
     fade) q=fade ;; pop|zoom|bounce) q="popin 80%" ;; drop) q="slide top" ;; rise) q="slide bottom" ;; slide) q="slide right" ;; none) q="" ;; *) q="slide right" ;;
   esac
-  if [ -n "$q" ]; then
-    echo "try(\"анимация уведомлений\", function() hl.layer_rule({ match = { namespace = \"swaync-.*\" }, animation = \"$q\" }) end)"
-  else
-    echo 'try("анимация уведомлений", function() hl.animation({ leaf = "layersIn", enabled = false }); hl.animation({ leaf = "layersOut", enabled = false }) end)'
-  fi
+  [ -n "$q" ] && echo "try(\"анимация уведомлений\", function() hl.layer_rule({ match = { namespace = \"swaync-.*\" }, animation = \"$q\" }) end)"
+  return 0
 }
 
 lua_gen() {

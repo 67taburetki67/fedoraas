@@ -258,6 +258,8 @@ apply() {
   SEDARGS=()
   for v in "${VARS[@]}"; do SEDARGS+=(-e "s|{{$v}}|$(esc "${!v:-}")|g"); done
 
+  # hyprlock.conf подключает файл с часами (стиль и шрифт из настроек): он должен быть на месте до первой блокировки
+  [ -x "$HOME/.local/bin/rice-settings" ] && "$HOME/.local/bin/rice-settings" lock-gen >/dev/null 2>&1 9>&-
   STAGE=$(mktemp -d "$T/.stage.XXXXXX") || return 1
   KEEP_STAGE=""
   trap cleanup_stage RETURN

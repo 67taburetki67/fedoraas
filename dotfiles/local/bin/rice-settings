@@ -8,6 +8,7 @@
 #   rice-settings bar list|add|rm|move|shift|reset   модули Waybar
 #   rice-settings apply [--no-reload]     пересоздать файлы и применить (--no-reload: только файлы, для установщика)
 #   rice-settings monitors-write [ФАЙЛ]  заменить все настройки мониторов строками mon.* (из файла или со входа); для rice-monitors
+#   rice-settings lock-gen                пересобрать ~/.config/fedoraas/hyprlock-clock.conf (часы экрана блокировки; hyprlock.conf подключает его строкой source)
 #   rice-settings reset [kb|win|islands|bar|wall|power|sounds|monitors|input|rec|all]
 #   rice-settings about [--copy]          сведения о системе (--copy: готовый отчёт в буфер обмена, для вопроса в issue)
 #
@@ -25,6 +26,7 @@
 # mon.ЭКРАН.mode|scale|pos|rotate|vrr|mirror|off (страница «Мониторы», ставит `rice-monitors`; в settings.lua из них строки hl.monitor)
 # mouse_speed (-1…1) mouse_accel (adaptive|flat) mouse_left (левша) scroll_speed (множитель 0.1–5) tp_natural tp_tap tp_dwt (отключать при печати)
 # rec_audio (none|system|mic|both, звук записи экрана, команда `rec`)
+# clock_style clock_font (часы виджета SUPER+W), lock_style lock_font (часы экрана блокировки; шрифт пусто: JetBrains Mono), страница «Обои»
 # tp_clickfinger (клик двумя пальцами правая, тремя средняя), страница «Мышь и тачпад»
 # bar_left bar_center bar_right.
 DIR="${RICE_SETTINGS_DIR:-$HOME/.config/fedoraas}"
@@ -141,6 +143,7 @@ dflt() {
     snd_vol.*) echo 100 ;;
     sounds_bind) echo "$SOUND_BIND" ;;
     wall_corner) echo tl ;;
+    clock_style|lock_style) echo thin ;;
     opacity_active) echo 0.96 ;;
     opacity_inactive) echo 0.88 ;;
     *) echo "" ;;
@@ -247,6 +250,13 @@ check_value() {
       printf '%s\n' "$v" ;;
     kb_toggle)
       toggle_opt "$v" >/dev/null || { echo "способ переключения: alt_shift ctrl_shift win_space alt_space caps none" >&2; return 1; }
+      printf '%s\n' "$v" ;;
+    clock_style)
+      case "$v" in thin|bold|stack|seconds|blink|flip|ring|analog|wide) printf '%s\n' "$v" ;; *) echo "стиль часов: thin bold stack seconds blink flip ring analog wide" >&2; return 1 ;; esac ;;
+    lock_style)
+      case "$v" in thin|bold|stack|seconds|wide|date) printf '%s\n' "$v" ;; *) echo "стиль часов экрана блокировки: thin bold stack seconds wide date" >&2; return 1 ;; esac ;;
+    clock_font|lock_font)
+      [[ "$v" =~ ^[A-Za-z0-9][A-Za-z0-9\ ._+-]{0,39}$ ]] || { echo "шрифт: название семейства (буквы, цифры, пробел, точка, плюс, дефис), например «Fira Code»" >&2; return 1; }
       printf '%s\n' "$v" ;;
     wall_corner)
       case "$v" in tl|tr|bl|br|random) printf '%s\n' "$v" ;; *) echo "угол: tl, tr, bl, br или random" >&2; return 1 ;; esac ;;
@@ -569,10 +579,47 @@ charge_limit() {
 
 # ---------- применение ----------
 live() { [ -z "${RICE_NO_RELOAD:-}" ] && command -v hyprctl >/dev/null 2>&1 && hyprctl version >/dev/null 2>&1; }
+# ---------- часы экрана блокировки ----------
+# hyprlock.conf (его рисует `theme`) подключает этот файл строкой source и задаёт цвета переменными $rice_fg и $rice_dim:
+# стиль и шрифт часов меняются здесь, без перерисовки темы
+LOCK_CLOCK="$DIR/hyprlock-clock.conf"
+lock_label() { # текст цвет размер шрифт сдвиг_вверх
+  printf 'label {\n  monitor =\n  text = %s\n  color = %s\n  font_size = %s\n  font_family = %s\n  position = 0, %s\n  halign = center\n  valign = center\n}\n\n' "$1" "$2" "$3" "$4" "$5"
+}
+lock_block() { # стиль шрифт
+  local st="$1" f="$2" t='cmd[update:1000] date +%H:%M' d='cmd[update:60000] date "+%A, %d %B"'
+  case "$st" in
+    bold)    lock_label "$t" '$rice_fg' 104 "$f Bold" 250; lock_label "$d" '$rice_dim' 20 "$f" 160 ;;
+    stack)   lock_label 'cmd[update:1000] date +%H' '$rice_fg' 120 "$f" 345; lock_label 'cmd[update:1000] date +%M' '$rice_fg' 120 "$f" 225
+             lock_label "$d" '$rice_dim' 20 "$f" 125 ;;
+    seconds) lock_label 'cmd[update:1000] date +%H:%M:%S' '$rice_fg' 88 "$f" 250; lock_label "$d" '$rice_dim' 20 "$f" 165 ;;
+    wide)    lock_label 'cmd[update:1000] date +%H:%M | sed "s/./& /g"' '$rice_fg' 96 "$f" 250; lock_label "$d" '$rice_dim' 20 "$f" 160 ;;
+    date)    lock_label "$d" '$rice_fg' 42 "$f" 262; lock_label "$t" '$rice_dim' 64 "$f" 185 ;;
+    *)       lock_label "$t" '$rice_fg' 104 "$f" 250; lock_label "$d" '$rice_dim' 20 "$f" 160 ;;
+  esac
+}
+lock_gen() {
+  local f tmp
+  f=$(getv lock_font); [ -n "$f" ] || f="JetBrains Mono"
+  mkdir -p "$DIR" || return 1
+  tmp=$(mktemp "$DIR/.lockclock.XXXXXX") || return 1
+  { printf '# собрано `rice-settings lock-gen` (настройки SUPER+\\, страница «Обои»), руками не править\n'; lock_block "$(getv lock_style)" "$f"; } > "$tmp" && mv -f "$tmp" "$LOCK_CLOCK" || { rm -f "$tmp"; return 1; }
+}
+# шрифты для часов: из подборки те, что стоят в системе (fc-list; для проверок RICE_FC_LIST)
+CLOCK_FONTS='JetBrains Mono|Fira Code|IBM Plex Mono|Cascadia Code|Source Code Pro|Roboto Mono|Noto Sans Mono|DejaVu Sans Mono|Liberation Mono|Inter|Noto Sans|DejaVu Sans|Noto Serif'
+fonts_avail() {
+  local have
+  have=$(${RICE_FC_LIST:-fc-list} : family 2>/dev/null | tr ',' '\n' | sed 's/^ *//; s/ *$//')
+  printf '%s\n' "$CLOCK_FONTS" | tr '|' '\n' | while IFS= read -r f; do
+    printf '%s\n' "$have" | grep -qxF -- "$f" && printf '%s\n' "$f"
+  done | paste -sd, -
+}
+
 apply_hypr() {
   # пустой файл настроек Quickshell читает без ошибок, поэтому он должен быть всегда
   mkdir -p "$DIR" && [ -f "$CONF" ] || : > "$CONF"
   lua_gen || return 1
+  lock_gen
   [ "${1:-}" = --no-reload ] && return 0
   live || return 0
   # дескриптор блокировки (9) детям не нужен: иначе перезапущенный Waybar держал бы её вечно
@@ -596,6 +643,7 @@ apply_bar() {
 apply_for_key() {
   case "$1" in
     kb_*|blur|blur_terminal|opacity_*|app.*|sounds_bind|sounds_stop_bind|snd_bind.*|mon.*|mouse_*|scroll_speed|tp_*) apply_hypr ;;
+    lock_style|lock_font) lock_gen ;;
     sounds_hear) sounds_bg monitor ;;
     sounds_mic) sounds_bg mic apply ;;
     bar_*) apply_bar ;;
@@ -648,6 +696,8 @@ dump() {
   l=$(raw kb_layouts >/dev/null && echo 1 || echo 0)
   echo "kb_custom=$l"
   echo "rec_audio=$(getv rec_audio)"
+  for k in clock_style clock_font lock_style lock_font; do echo "$k=$(getv "$k")"; done
+  echo "fonts_avail=$(fonts_avail)"
   for k in mouse_speed mouse_accel mouse_left scroll_speed tp_natural tp_tap tp_dwt tp_clickfinger; do echo "$k=$(getv "$k")"; done
   echo "input_has_touchpad=$(has_touchpad)"
 }
@@ -781,6 +831,7 @@ case "$cmd" in
   apply)
     lock
     apply_hypr "${1:-}" && apply_bar "${1:-}" && gen_idle ;;
+  lock-gen) lock_gen ;;
   monitors-write)
     # все настройки мониторов (mon.*) заменяются строками из файла или со стандартного входа, применяется один раз; для rice-monitors
     lock
@@ -803,7 +854,7 @@ case "$cmd" in
       kb) conf_del kb_layouts; conf_del kb_toggle ;;
       win) for k in blur blur_terminal opacity_active opacity_inactive; do conf_del "$k"; done; conf_del_prefix "app." ;;
       islands) conf_del_prefix "island_"; conf_del_prefix "hide_" ;;
-      wall) conf_del wall_anim; conf_del wall_corner ;;
+      wall) conf_del wall_anim; conf_del wall_corner; conf_del clock_style; conf_del clock_font; conf_del lock_style; conf_del lock_font ;;
       power) conf_del power_lid; conf_del power_screen_off ;;
       sounds) conf_del_prefix "sounds_"; conf_del_prefix "snd_" ;;
       monitors) conf_del_prefix "mon." ;;

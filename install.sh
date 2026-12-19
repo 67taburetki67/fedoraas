@@ -51,7 +51,7 @@ ask()       { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " a; [ "$a" = y ]
 
 # без этих пакетов сессия не заработает; всё остальное лишь отключает отдельные функции
 CRITICAL="hyprland quickshell waybar SwayNotificationCenter foot swaybg wl-clipboard xdg-desktop-portal-hyprland"
-OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox wtype wf-recorder ddcutil hyprpolkitagent qt6-qtmultimedia qt6-qtimageformats"
+OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts fira-code-fonts rsms-inter-fonts ibm-plex-mono-fonts cascadia-code-fonts adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox wtype wf-recorder ddcutil hyprpolkitagent qt6-qtmultimedia qt6-qtimageformats"
 APPS="btop fastfetch mousepad Thunar loupe evince mpv file-roller thunar-archive-plugin zip unzip gvfs gvfs-mtp udisks2 thunar-volman tumbler"
 LOCKP="hyprlock hypridle"
 
@@ -76,6 +76,7 @@ feature() {
     NetworkManager-wifi|bluez) echo "панели Wi-Fi и Bluetooth" ;;
     pipewire-utils|pulseaudio-utils|wireplumber) echo "громкость и звук" ;;
     jetbrains-mono-fonts) echo "шрифт интерфейса" ;;
+    fira-code-fonts|rsms-inter-fonts|ibm-plex-mono-fonts|cascadia-code-fonts) echo "шрифты для часов (выбор в настройках, страница «Обои»)" ;;
     qt6-qtmultimedia) echo "видео в качестве анимированных обоев (GIF работают и без него)" ;;
     qt6-qtimageformats) echo "анимированные WebP-обои" ;;
     fuzzel) echo "выбор файла при вставке в заметки" ;;

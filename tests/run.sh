@@ -1762,8 +1762,8 @@ for raw in src.splitlines():
         if key == "{{LOCKBG}}":
             continue
         assert key in known[cur], "ключ %s не знаком блоку %s" % (key, cur)
-assert kinds.count("shape") == 1 and kinds.count("input-field") == 1 and kinds.count("background") == 1 and kinds.count("label") >= 4, kinds
-assert "rice-lock info greeting" in src and "rice-lock info battery" in src and "{{LOCKBG}}" in src
+assert kinds.count("shape") == 1 and kinds.count("input-field") == 1 and kinds.count("background") == 1 and kinds.count("label") >= 2, kinds
+assert "source = ~/.config/fedoraas/hyprlock-clock.conf" in src and "rice-lock info greeting" in src and "rice-lock info battery" in src and "{{LOCKBG}}" in src
 assert "#" not in "".join(l for l in src.splitlines() if not l.strip().startswith("#")), "решётка внутри значения: hyprlang примет её за комментарий"
 PY
 check "Блокировка: кнопка быстрых настроек, лаунчер и SUPER+L зовут rice-lock, а не голый hyprlock" bash -c 'q="$0/config/quickshell"
@@ -2190,6 +2190,69 @@ check "SUPER+Tab: бинды Tab, Shift+Tab и отпускание SUPER зов
   [ -x "$0/local/bin/rice-switch" ] && grep -q "rice-switch" "$0/../README.md" && grep -q "Switcher.qml" "$0/../README.md"' "$D"
 unset ST RICE_SWITCH_WINDOW
 rm -rf "${SWT:?}"
+
+echo "== часы (стили и шрифт: виджет SUPER+W и экран блокировки) =="
+CKH=$(mktemp -d)
+mkdir -p "$CKH/home/.config/fedoraas"
+check "rice-settings: часы: умолчания в dump, неверный стиль и шрифт отвергаются, unset возвращает умолчание" bash -c 'h="$0/h"; rm -rf "$h"; mkdir -p "$h/home"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 RICE_FC_LIST=true bash "$1" "${@:2}"; }
+  d=$(r "$1" dump); for x in clock_style=thin clock_font= lock_style=thin lock_font=; do printf "%s\n" "$d" | grep -qx "$x" || { echo "нет $x"; exit 1; }; done
+  for s in thin bold stack seconds blink flip ring analog wide; do r "$1" set clock_style $s || { echo "clock_style $s"; exit 2; }; done
+  for s in thin bold stack seconds wide date; do r "$1" set lock_style $s || { echo "lock_style $s"; exit 3; }; done
+  for kv in "clock_style neon" "lock_style analog" "lock_style flip" "lock_style ring" "clock_font x;rm" "lock_font a|b" "clock_font \$(id)" "lock_font ../x"; do
+    ! r "$1" set ${kv%% *} "${kv#* }" 2>/dev/null || { echo "принято: $kv"; exit 4; }
+  done
+  r "$1" set clock_style analog && r "$1" set clock_font "Fira Code" && r "$1" unset clock_style && r "$1" unset clock_font || exit 5
+  r "$1" dump | grep -qx "clock_style=thin" && r "$1" dump | grep -qx "clock_font="' "$CKH" "$RS"
+check "rice-settings lock-gen: для каждого стиля файл часов экрана блокировки из известных hyprlock ключей, шрифт и цвета подставлены, без решёток в значениях" bash -c 'h="$0/g"; rm -rf "$h"; mkdir -p "$h/home"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; f="$h/home/.config/fedoraas/hyprlock-clock.conf"
+  for s in thin bold stack seconds wide date; do
+    r "$1" set lock_style $s >/dev/null || exit 1; [ -s "$f" ] || { echo "нет файла $s"; exit 2; }
+    python3 -I - "$f" "$s" <<PY || exit 3
+import re, sys
+src = open(sys.argv[1], encoding="utf-8").read(); st = sys.argv[2]
+known = {"monitor", "text", "color", "font_size", "font_family", "position", "halign", "valign"}
+n = 0; depth = 0
+for raw in src.splitlines():
+    line = raw.strip()
+    if not line or line.startswith("#"): continue
+    if re.match(r"^label \{$", line) and depth == 0: depth = 1; n += 1; continue
+    if line == "}": depth = 0; continue
+    assert depth == 1, "строка вне блока: " + line
+    k = line.split("=")[0].strip(); assert k in known, "ключ " + k
+    if k == "color": assert line.split("=", 1)[1].strip() in ("\$rice_fg", "\$rice_dim"), line
+    assert "#" not in line, "решётка в значении: " + line
+assert depth == 0
+assert n == (3 if st == "stack" else 2), (st, n)
+assert "date +%H:%M:%S" in src if st == "seconds" else True
+assert ("JetBrains Mono Bold" in src) if st == "bold" else ("Bold" not in src)
+assert ("sed" in src) if st == "wide" else True
+PY
+  done
+  r "$1" set lock_font "Fira Code" >/dev/null && r "$1" set lock_style bold >/dev/null && grep -qx "  font_family = Fira Code Bold" "$f" && grep -qx "  font_family = Fira Code" "$f" || exit 4' "$CKH" "$RS"
+check "rice-settings: apply и reset wall: файл часов экрана блокировки создаётся при apply, reset wall снимает выбор часов" bash -c 'h="$0/a"; rm -rf "$h"; mkdir -p "$h/home"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; f="$h/home/.config/fedoraas/hyprlock-clock.conf"; c="$h/home/.config/fedoraas/settings.conf"
+  r "$1" apply >/dev/null || exit 1; grep -q "label {" "$f" || exit 2
+  r "$1" set clock_style flip && r "$1" set lock_style date && r "$1" set lock_font Inter && r "$1" set wall_anim 0 || exit 3
+  grep -q "font_size = 42" "$f" || exit 4
+  r "$1" reset wall || exit 5
+  ! grep -q "clock_\|lock_\|wall_" "$c" && grep -q "font_size = 104" "$f"' "$CKH" "$RS"
+check "rice-settings: шрифты для часов: из подборки показываются только установленные (fc-list)" bash -c 'h="$0/f"; rm -rf "$h"; mkdir -p "$h/home"
+  printf "#!/bin/sh\nprintf \"JetBrains Mono\\nFira Code,Fira Code Retina\\nSomething Else\\nInter\\n\"\n" > "$h/fc"; chmod +x "$h/fc"
+  HOME="$h/home" RICE_NO_RELOAD=1 RICE_FC_LIST="$h/fc" bash "$1" dump | grep -qx "fonts_avail=JetBrains Mono,Fira Code,Inter"
+  HOME="$h/home" RICE_NO_RELOAD=1 RICE_FC_LIST=false bash "$1" dump | grep -qx "fonts_avail="' "$CKH" "$RS"
+check "Часы: шаблон hyprlock.conf подключает файл часов и задаёт цвета переменными, theme пересобирает файл перед отрисовкой, установщик предлагает шрифты, удаление чистит файл" bash -c '
+  t="$0/config/themes/templates/hyprlock.conf"
+  grep -qx "\$rice_fg = rgb({{FG}})" "$t" && grep -qx "\$rice_dim = rgb({{DIM}})" "$t" && grep -qx "source = ~/.config/fedoraas/hyprlock-clock.conf" "$t" &&
+  ! grep -q "date +%H:%M" "$t" && grep -q "lock-gen" "$0/local/bin/theme" &&
+  grep -E "^OPTIONAL=" "$0/../install.sh" | grep -qw fira-code-fonts && grep -E "^OPTIONAL=" "$0/../install.sh" | grep -qw rsms-inter-fonts && grep -E "^OPTIONAL=" "$0/../install.sh" | grep -qw ibm-plex-mono-fonts && grep -E "^OPTIONAL=" "$0/../install.sh" | grep -qw cascadia-code-fonts &&
+  grep -q "hyprlock-clock.conf" "$0/../uninstall.sh"' "$D"
+check "Quickshell: часы SUPER+W: все девять стилей и шрифт из настроек, страница «Обои» выбирает стили и шрифты только через rice-settings" bash -c '
+  q="$0"; for s in thin bold stack seconds blink flip ring analog wide; do grep -q "\"$s\"" "$q/WClock.qml" || { echo "нет стиля $s"; exit 1; }; done
+  grep -q "clock_style" "$q/WClock.qml" && grep -q "clock_font" "$q/WClock.qml" && grep -q "ClockTxt" "$q/qmldir" &&
+  for w in clock_style clock_font lock_style lock_font fonts_avail; do grep -q -- "$w" "$q/SettingsWallpaper.qml" || { echo "страница: нет $w"; exit 2; }; done
+  ! grep -q "Process" "$q/SettingsWallpaper.qml"' "$D/config/quickshell"
+rm -rf "${CKH:?}"
 
 echo "== rice deps, polkit-агент, пакеты файлового менеджера =="
 RICEB="$D/local/bin/rice"

@@ -1,6 +1,6 @@
 import QtQuick
 
-// Страница «Обои»: как меняются обои. Сами обои выбирает окно на SUPER+SHIFT+W.
+// Страница «Обои»: как меняются обои и часы на рабочем столе (SUPER+W) и на экране блокировки. Сами обои выбирает окно на SUPER+SHIFT+W.
 Flickable {
   id: pg
   property var info: ({})
@@ -11,6 +11,19 @@ Flickable {
 
   readonly property bool animOn: info.wall_anim !== "0"
   readonly property string corner: info.wall_corner || "tl"
+  readonly property string clockStyle: info.clock_style || "thin"
+  readonly property string lockStyle: info.lock_style || "thin"
+  readonly property var clockStyles: [
+    { id: "thin", name: "тонкие" }, { id: "bold", name: "жирные" }, { id: "stack", name: "столбиком" },
+    { id: "seconds", name: "с секундами" }, { id: "blink", name: "мигающее двоеточие" }, { id: "flip", name: "карточки" },
+    { id: "ring", name: "кольцо секунд" }, { id: "analog", name: "стрелки" }, { id: "wide", name: "разреженные" }
+  ]
+  readonly property var lockStyles: [
+    { id: "thin", name: "тонкие" }, { id: "bold", name: "жирные" }, { id: "stack", name: "столбиком" },
+    { id: "seconds", name: "с секундами" }, { id: "wide", name: "разреженные" }, { id: "date", name: "дата крупно" }
+  ]
+  // шрифты из подборки, которые стоят в системе; пустое значение: шрифт интерфейса (JetBrains Mono)
+  readonly property var fonts: Util.csv(info.fonts_avail)
   readonly property var corners: [
     { id: "tl", name: "слева сверху" },
     { id: "tr", name: "справа сверху" },
@@ -39,6 +52,54 @@ Flickable {
         model: pg.corners
         WPill { label: modelData.name; active: pg.corner === modelData.id; onClicked: pg.call(["set", "wall_corner", modelData.id]) }
       }
+    }
+
+    WTxt { text: "часы на рабочем столе (SUPER+W)"; font.pixelSize: 13; color: Theme.dim; topPadding: 16; bottomPadding: 4 }
+    Flow {
+      width: parent.width
+      spacing: 8
+      Repeater {
+        model: pg.clockStyles
+        WPill { label: modelData.name; active: pg.clockStyle === modelData.id; onClicked: pg.call(["set", "clock_style", modelData.id]) }
+      }
+    }
+    WTxt { text: "шрифт часов на рабочем столе"; font.pixelSize: 12; color: Theme.muted; topPadding: 8; bottomPadding: 2 }
+    Flow {
+      width: parent.width
+      spacing: 8
+      WPill { label: "как в интерфейсе"; active: !info.clock_font; onClicked: pg.call(["unset", "clock_font"]) }
+      Repeater {
+        model: pg.fonts
+        WPill { label: modelData; active: info.clock_font === modelData; onClicked: pg.call(["set", "clock_font", modelData]) }
+      }
+    }
+
+    WTxt { text: "часы на экране блокировки"; font.pixelSize: 13; color: Theme.dim; topPadding: 16; bottomPadding: 4 }
+    Flow {
+      width: parent.width
+      spacing: 8
+      Repeater {
+        model: pg.lockStyles
+        WPill { label: modelData.name; active: pg.lockStyle === modelData.id; onClicked: pg.call(["set", "lock_style", modelData.id]) }
+      }
+    }
+    WTxt { text: "шрифт часов на экране блокировки"; font.pixelSize: 12; color: Theme.muted; topPadding: 8; bottomPadding: 2 }
+    Flow {
+      width: parent.width
+      spacing: 8
+      WPill { label: "как в интерфейсе"; active: !info.lock_font; onClicked: pg.call(["unset", "lock_font"]) }
+      Repeater {
+        model: pg.fonts
+        WPill { label: modelData; active: info.lock_font === modelData; onClicked: pg.call(["set", "lock_font", modelData]) }
+      }
+    }
+    WTxt {
+      width: parent.width
+      wrapMode: Text.WordWrap
+      font.pixelSize: 11
+      color: Theme.muted
+      topPadding: 6
+      text: "Нужного шрифта нет в списке? Поставь его (rice deps предлагает Fira Code, Inter, IBM Plex Mono, Cascadia Code) или задай руками: rice-settings set clock_font \"Название\". Аналоговые часы и кольцо есть только на рабочем столе: hyprlock рисует тексты и плашки."
     }
 
     WTxt {

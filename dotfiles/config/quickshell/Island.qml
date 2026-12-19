@@ -309,6 +309,9 @@ Scope {
       MouseArea { anchors.fill: parent; onClicked: isl.setKind("") }   // клик мимо закрывает
 
       IslandCard {
+        animDur: Fx.islandDur(open)
+        animEase: Fx.islandEase(open)
+        animOver: Fx.islandOver(open)
         id: card
         anchors.top: parent.top
         anchors.topMargin: 8
@@ -349,6 +352,9 @@ Scope {
 
       // cpu и ram растут из правого верхнего угла, под модулями панели (у Waybar отступы сверху 8 и справа 12)
       IslandCpu {
+        animDur: Fx.islandDur(open)
+        animEase: Fx.islandEase(open)
+        animOver: Fx.islandOver(open)
         anchors.top: parent.top
         anchors.topMargin: 8
         anchors.right: parent.right
@@ -376,6 +382,9 @@ Scope {
         cBright: Theme.bright
       }
       IslandWifi {
+        animDur: Fx.islandDur(open)
+        animEase: Fx.islandEase(open)
+        animOver: Fx.islandOver(open)
         anchors.top: parent.top
         anchors.topMargin: 8
         anchors.right: parent.right
@@ -402,6 +411,9 @@ Scope {
         }
       }
       IslandBattery {
+        animDur: Fx.islandDur(open)
+        animEase: Fx.islandEase(open)
+        animOver: Fx.islandOver(open)
         anchors.top: parent.top
         anchors.topMargin: 8
         anchors.right: parent.right
@@ -425,6 +437,9 @@ Scope {
         }
       }
       IslandGame {
+        animDur: Fx.islandDur(open)
+        animEase: Fx.islandEase(open)
+        animOver: Fx.islandOver(open)
         id: gameCard
         anchors.top: parent.top
         anchors.topMargin: 8
@@ -472,6 +487,9 @@ Scope {
         }
       }
       IslandRam {
+        animDur: Fx.islandDur(open)
+        animEase: Fx.islandEase(open)
+        animOver: Fx.islandOver(open)
         anchors.top: parent.top
         anchors.topMargin: 8
         anchors.right: parent.right

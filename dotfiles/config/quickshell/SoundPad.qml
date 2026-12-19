@@ -141,7 +141,7 @@ Scope {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.35)
         opacity: sp.shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Behavior on opacity { NumberAnimation { duration: Fx.dur(sp.shown) } }
       }
       MouseArea { anchors.fill: parent; onClicked: sp.shown = false }
 
@@ -150,15 +150,15 @@ Scope {
         width: Math.min(parent.width - 80, 820)
         height: 520
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * 0.14 + (sp.shown ? 0 : -26)
+        y: parent.height * 0.14
         radius: 26
         color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.93)
         border.color: Theme.line
-        opacity: sp.shown ? 1 : 0
-        scale: sp.shown ? 1 : 0.97
-        Behavior on opacity { NumberAnimation { duration: 200 } }
-        Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        property real p: sp.shown ? 1 : 0
+        Behavior on p { NumberAnimation { duration: Fx.dur(sp.shown); easing.type: Fx.ease(sp.shown) } }
+        opacity: Fx.op(p, sp.shown)
+        scale: Fx.sc(p, sp.shown)
+        transform: Translate { x: Fx.dx(card.p, sp.shown); y: Fx.dy(card.p, sp.shown) }
         MouseArea { anchors.fill: parent }
 
         WTxt { x: 28; y: 20; text: "Звуки"; font.pixelSize: 24 }

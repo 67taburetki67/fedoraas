@@ -60,7 +60,7 @@ Scope {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.6)
         opacity: cs.shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 250 } }
+        Behavior on opacity { NumberAnimation { duration: Fx.dur(cs.shown) } }
       }
       MouseArea { anchors.fill: parent; onClicked: cs.shown = false }
 
@@ -72,10 +72,11 @@ Scope {
         radius: 26
         color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.92)
         border.color: Theme.line
-        opacity: cs.shown ? 1 : 0
-        scale: cs.shown ? 1 : 0.96
-        Behavior on opacity { NumberAnimation { duration: 220 } }
-        Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        property real p: cs.shown ? 1 : 0
+        Behavior on p { NumberAnimation { duration: Fx.dur(cs.shown); easing.type: Fx.ease(cs.shown) } }
+        opacity: Fx.op(p, cs.shown)
+        scale: Fx.sc(p, cs.shown)
+        transform: Translate { x: Fx.dx(box.p, cs.shown); y: Fx.dy(box.p, cs.shown) }
         MouseArea { anchors.fill: parent }
 
         Text { x: 28; y: 24; text: "шпаргалка клавиш"; color: Theme.fg; font.family: cs.ff; font.pixelSize: 20 }

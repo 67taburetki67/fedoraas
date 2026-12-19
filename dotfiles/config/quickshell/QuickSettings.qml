@@ -587,17 +587,18 @@ Scope {
         radius: 22
         color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.82)
         border.color: Theme.line
-        opacity: qk.shown ? 1 : 0
-        scale: qk.shown ? 1 : 0.96
         transformOrigin: Item.TopRight
+        property real p: qk.shown ? 1 : 0
+        Behavior on p { NumberAnimation { duration: Fx.dur(qk.shown); easing.type: Fx.ease(qk.shown) } }
+        opacity: Fx.op(p, qk.shown)
+        scale: Fx.sc(p, qk.shown)
+        transform: Translate { x: Fx.dx(panel.p, qk.shown); y: Fx.dy(panel.p, qk.shown) }
         property real contentH: qk.page === "main" ? mainCol.implicitHeight
           : qk.page === "wifi" ? wifiCol.implicitHeight
           : qk.page === "bt" ? btCol.implicitHeight
           : qk.page === "audio" ? audioCol.implicitHeight
           : qk.page === "night" ? nightCol.implicitHeight
           : powerCol.implicitHeight
-        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         MouseArea { anchors.fill: parent }
 

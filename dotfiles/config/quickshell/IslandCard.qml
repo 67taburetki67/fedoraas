@@ -47,7 +47,11 @@ Item {
   width: expandedW
   height: expandedH
 
-  Behavior on p { NumberAnimation { duration: 300; easing.type: Easing.OutBack; easing.overshoot: 0.7 } }
+  // движение раскрытия; Island.qml задаёт его из выбора в настройках (Fx.qml), сам остров от Fx не зависит
+  property int animDur: 300
+  property int animEase: Easing.OutBack
+  property real animOver: 0.7
+  Behavior on p { NumberAnimation { duration: root.animDur; easing.type: root.animEase; easing.overshoot: root.animOver } }
 
   function clampPct(v) { return Math.max(0, Math.min(100, Math.round(v))); }
 

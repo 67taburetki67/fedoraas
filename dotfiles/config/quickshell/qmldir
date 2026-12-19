@@ -1,5 +1,6 @@
 singleton Theme 1.0 Theme.qml
 singleton Util 1.0 Util.qml
+singleton Fx 1.0 Fx.qml
 QuickSettings 1.0 QuickSettings.qml
 OSD 1.0 OSD.qml
 OSDCard 1.0 OSDCard.qml

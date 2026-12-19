@@ -91,7 +91,7 @@ Scope {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.6)
         opacity: st.shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 250 } }
+        Behavior on opacity { NumberAnimation { duration: Fx.dur(st.shown) } }
       }
       MouseArea { anchors.fill: parent; onClicked: st.shown = false }
 
@@ -103,10 +103,11 @@ Scope {
         radius: 26
         color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.94)
         border.color: Theme.line
-        opacity: st.shown ? 1 : 0
-        scale: st.shown ? 1 : 0.96
-        Behavior on opacity { NumberAnimation { duration: 220 } }
-        Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        property real p: st.shown ? 1 : 0
+        Behavior on p { NumberAnimation { duration: Fx.dur(st.shown); easing.type: Fx.ease(st.shown) } }
+        opacity: Fx.op(p, st.shown)
+        scale: Fx.sc(p, st.shown)
+        transform: Translate { x: Fx.dx(box.p, st.shown); y: Fx.dy(box.p, st.shown) }
         MouseArea { anchors.fill: parent }
 
         Text { x: 28; y: 24; text: "настройки"; color: Theme.fg; font.family: st.ff; font.pixelSize: 20 }

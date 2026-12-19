@@ -2254,6 +2254,85 @@ check "Quickshell: часы SUPER+W: все девять стилей и шри�
   ! grep -q "Process" "$q/SettingsWallpaper.qml"' "$D/config/quickshell"
 rm -rf "${CKH:?}"
 
+echo "== анимации (окна Hyprland, панели и острова райса) =="
+ANH=$(mktemp -d)
+check "rice-settings: анимации: умолчания в dump, мусор отвергается, ничего не выбрано: в settings.lua нет hl.animation" bash -c 'h="$0/a"; rm -rf "$h"; mkdir -p "$h/home"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }
+  d=$(r "$1" dump); for x in anim_open=pop anim_close=pop anim_ws=slidefade anim_speed=normal anim_rice_open=pop anim_rice_close=pop; do printf "%s\n" "$d" | grep -qx "$x" || { echo "нет $x"; exit 1; }; done
+  r "$1" apply >/dev/null; ! grep -q "hl.animation\|hl.curve" "$h/home/.config/hypr/settings.lua" || exit 2
+  for kv in "anim_open neon" "anim_close bounce2" "anim_ws up" "anim_speed turbo" "anim_rice_open spin" "anim_rice_close x;y" "anim_open fade;ls"; do
+    ! r "$1" set ${kv%% *} "${kv#* }" 2>/dev/null || { echo "принято: $kv"; exit 3; }
+  done
+  for s in pop bounce fade slide gnome zoom none; do r "$1" set anim_open $s || exit 4; done
+  for s in pop bounce fade slide gnome zoom none; do r "$1" set anim_close $s || exit 5; done
+  for s in none fade pop drop rise slide zoom bounce; do r "$1" set anim_rice_open $s && r "$1" set anim_rice_close $s || exit 6; done' "$ANH" "$RS"
+check "rice-settings: анимации окон попадают в settings.lua: пружина, стили, скорость, каждый блок в try; none выключает и fade-лист" bash -c 'h="$0/b"; rm -rf "$h"; mkdir -p "$h/home"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; f="$h/home/.config/hypr/settings.lua"
+  r "$1" set anim_open bounce && r "$1" set anim_close gnome && r "$1" set anim_ws slide && r "$1" set anim_speed fast || exit 1
+  grep -qF "hl.curve(\"rs-bounce\"" "$f" || exit 2
+  grep -F "windowsIn" "$f" | grep -qF "spring = \"rs-bounce\"" && grep -F "windowsIn" "$f" | grep -qF "speed = 2.20" && grep -F "windowsIn" "$f" | grep -qF "popin 60%" || { echo "windowsIn"; exit 3; }
+  grep -F "windowsOut" "$f" | grep -qF "gnomed" && grep -F "windowsOut" "$f" | grep -qF "speed = 1.65" || { echo "windowsOut"; exit 4; }
+  [ "$(grep -c "leaf = \"workspaces" "$f")" = 3 ] && grep -F "leaf = \"workspacesIn\"" "$f" | grep -qF "style = \"slide\"" || exit 5
+  ! grep -v "^try(\|^local function try\|^--" "$f" | grep -q . || exit 6
+  r "$1" set anim_speed slow && grep -F "windowsIn" "$f" | grep -qF "speed = 7.20" || exit 7
+  r "$1" set anim_open none && r "$1" set anim_close none && r "$1" set anim_ws none || exit 8
+  for l in windowsIn windowsOut fadeIn fadeOut workspaces workspacesIn workspacesOut; do grep -F "leaf = \"$l\"" "$f" | grep -qF "enabled = false" || { echo "не выключен $l"; exit 9; }; done' "$ANH" "$RS"
+check "rice-settings: анимации панелей райса: стиль уведомлений swaync по anim_rice_open (none выключает слои), reset win чистит все anim_*" bash -c 'h="$0/c"; rm -rf "$h"; mkdir -p "$h/home"
+  r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; f="$h/home/.config/hypr/settings.lua"; c="$h/home/.config/fedoraas/settings.conf"
+  for kv in "fade fade" "pop popin 80%" "drop slide top" "rise slide bottom" "slide slide right"; do
+    r "$1" set anim_rice_open ${kv%% *} || exit 1; want="${kv#* }"
+    grep -F "swaync" "$f" | grep -qF "animation = \"$want\"" || { echo "для ${kv%% *} ждали $want"; cat "$f"; exit 2; }
+  done
+  r "$1" set anim_rice_open none && grep -F "layersIn" "$f" | grep -qF "enabled = false" && ! grep -q "swaync" "$f" || exit 3
+  r "$1" set blur 0 && r "$1" reset win || exit 4
+  ! grep -q "anim_\|blur" "$c" && ! grep -q "hl.animation" "$f"' "$ANH" "$RS"
+check "Quickshell: Fx читает anim_rice_* из settings.conf, все панели берут анимацию из Fx (без своих Behavior на opacity/scale), острова меняют кривую" bash -c '
+  q="$0"; for w in anim_rice_open anim_rice_close anim_speed settings.conf; do grep -q -- "$w" "$q/Fx.qml" || { echo "Fx: нет $w"; exit 1; }; done
+  grep -q "singleton Fx" "$q/qmldir" || exit 2
+  for f in Launcher QuickSettings Cheatsheet Settings SoundPad NotesView WallPicker ClipPanel Switcher; do
+    grep -q "Fx.op(" "$q/$f.qml" && grep -q "Fx.sc(" "$q/$f.qml" && grep -q "Fx.dur(" "$q/$f.qml" || { echo "$f не использует Fx"; exit 3; }
+  done
+  for f in IslandFrame IslandCard; do grep -q "property int animDur" "$q/$f.qml" && grep -q "root.animEase" "$q/$f.qml" && ! grep -q "Fx\.\(dur\|op\|sc\|dx\|dy\|ease\|island\)" "$q/$f.qml" || { echo "$f: параметры движения или лишняя зависимость от Fx"; exit 4; }; done
+  [ "$(grep -c "animDur: Fx.islandDur(open)" "$q/Island.qml")" = 6 ] && [ "$(grep -c "animEase: Fx.islandEase(open)" "$q/Island.qml")" = 6 ] && [ "$(grep -c "animOver: Fx.islandOver(open)" "$q/Island.qml")" = 6 ] || { echo "Island.qml: не у всех шести островов"; exit 6; }
+  for f in anim_open anim_close anim_ws anim_speed anim_rice_open anim_rice_close; do grep -q "$f" "$q/SettingsWindows.qml" || { echo "страница: нет $f"; exit 5; }; done
+  ! grep -q "Process" "$q/SettingsWindows.qml"' "$D/config/quickshell"
+check "Fx: на p = 1 любой стиль даёт «как есть» (прозрачность 1, масштаб 1, сдвиг 0), на p = 0 панель скрыта; none мгновенный, скорость и отскок работают (логика в node)" bash -c '
+  command -v node >/dev/null || exit 0
+  cat > "$1/fx.js" <<"JS"
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8");
+let body = src.slice(src.indexOf("  function st(shown)"), src.lastIndexOf("}"));
+body = body.replace(/function (\w+)\(/g, "@@$1(").replace(/(?<![@.\w])(st|clamp)\(/g, "this.$1(").replace(/@@(\w+)\(/g, "$1(")
+  .replace(/(?<![.\w])(openStyle|closeStyle|speedK)\b/g, "this.$1");
+const Fx = new Function("Easing", "return class { constructor(o, c, k) { this.openStyle = o; this.closeStyle = c; this.speedK = k; }\n" + body + "\n}")({ OutBack: "ob", OutCubic: "oc" });
+const styles = ["none", "fade", "pop", "drop", "rise", "slide", "zoom", "bounce"];
+const bad = [];
+const ck = (c, m) => { if (!c) bad.push(m); };
+for (const o of styles) for (const c of styles) {
+  const fx = new Fx(o, c, 1), slow = new Fx(o, c, 1.8), fast = new Fx(o, c, 0.55);
+  for (const shown of [true, false]) {
+    const t = o + "/" + c + "/" + shown;
+    ck(fx.op(1, shown) === 1 && fx.sc(1, shown) === 1 && fx.dx(1, shown) === 0 && fx.dy(1, shown) === 0, "p=1 не как есть: " + t);
+    ck(fx.op(0, shown) === 0, "p=0 видно: " + t);
+    ck(fx.op(0.5, shown) > 0 && fx.op(0.5, shown) <= 1, "op вне 0..1: " + t);
+    const st = shown ? o : c;
+    ck(fx.dur(shown) >= 1 && (st === "none" ? fx.dur(shown) === 1 : fast.dur(shown) < fx.dur(shown) && fx.dur(shown) < slow.dur(shown)), "dur: " + t);
+    ck(fx.islandDur(shown) >= 1 && (st === "none" ? fx.islandDur(shown) === 1 : fast.islandDur(shown) < fx.islandDur(shown) && fx.islandDur(shown) < slow.islandDur(shown)), "islandDur: " + t);
+    ck((fx.ease(shown) === "ob") === (shown && st === "bounce"), "ease: " + t);
+    ck(fx.islandOver(shown) >= 0, "over: " + t);
+  }
+}
+const d = new Fx("drop", "rise", 1), s = new Fx("slide", "slide", 1), z = new Fx("zoom", "pop", 1);
+ck(d.dy(0, true) < 0 && d.dy(0, false) > 0, "drop вверх, rise вниз");
+ck(s.dx(0, true) > 0, "slide со стороны");
+ck(z.sc(0, true) === 0.8 && z.sc(0, false) === 0.96, "масштаб zoom/pop");
+ck(new Fx("pop", "none", 1).dur(false) === 1, "none закрытие мгновенное");
+ck(new Fx("pop", "pop", 1).islandOver(true) === 0.7 && new Fx("bounce", "bounce", 1).islandOver(true) === 1.7 && new Fx("fade", "fade", 1).islandOver(true) === 0, "отскок островов");
+if (bad.length) { console.log(bad.slice(0, 5).join("\n")); process.exit(1); }
+JS
+  node "$1/fx.js" "$0/Fx.qml"' "$D/config/quickshell" "$ANH"
+rm -rf "${ANH:?}"
+
 echo "== rice deps, polkit-агент, пакеты файлового менеджера =="
 RICEB="$D/local/bin/rice"
 DPT=$(mktemp -d); mkdir -p "$DPT/bin" "$DPT/home/.local/bin" "$DPT/run"

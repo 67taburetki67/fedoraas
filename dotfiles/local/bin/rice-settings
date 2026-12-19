@@ -26,6 +26,8 @@
 # mon.ЭКРАН.mode|scale|pos|rotate|vrr|mirror|off (страница «Мониторы», ставит `rice-monitors`; в settings.lua из них строки hl.monitor)
 # mouse_speed (-1…1) mouse_accel (adaptive|flat) mouse_left (левша) scroll_speed (множитель 0.1–5) tp_natural tp_tap tp_dwt (отключать при печати)
 # rec_audio (none|system|mic|both, звук записи экрана, команда `rec`)
+# anim_open anim_close (окна: pop bounce fade slide gnome zoom none) anim_ws (смена стола: slidefade slide slidevert fade none) anim_speed (slow|normal|fast)
+# anim_rice_open anim_rice_close (панели и острова райса: none fade pop drop rise slide zoom bounce), страница «Окна»
 # clock_style clock_font (часы виджета SUPER+W), lock_style lock_font (часы экрана блокировки; шрифт пусто: JetBrains Mono), страница «Обои»
 # tp_clickfinger (клик двумя пальцами правая, тремя средняя), страница «Мышь и тачпад»
 # bar_left bar_center bar_right.
@@ -144,6 +146,9 @@ dflt() {
     sounds_bind) echo "$SOUND_BIND" ;;
     wall_corner) echo tl ;;
     clock_style|lock_style) echo thin ;;
+    anim_open|anim_close|anim_rice_open|anim_rice_close) echo pop ;;
+    anim_ws) echo slidefade ;;
+    anim_speed) echo normal ;;
     opacity_active) echo 0.96 ;;
     opacity_inactive) echo 0.88 ;;
     *) echo "" ;;
@@ -251,6 +256,14 @@ check_value() {
     kb_toggle)
       toggle_opt "$v" >/dev/null || { echo "способ переключения: alt_shift ctrl_shift win_space alt_space caps none" >&2; return 1; }
       printf '%s\n' "$v" ;;
+    anim_open|anim_close)
+      case "$v" in pop|bounce|fade|slide|gnome|zoom|none) printf '%s\n' "$v" ;; *) echo "анимация окна: pop bounce fade slide gnome zoom none" >&2; return 1 ;; esac ;;
+    anim_ws)
+      case "$v" in slidefade|slide|slidevert|fade|none) printf '%s\n' "$v" ;; *) echo "анимация смены стола: slidefade slide slidevert fade none" >&2; return 1 ;; esac ;;
+    anim_speed)
+      case "$v" in slow|normal|fast) printf '%s\n' "$v" ;; *) echo "скорость анимаций: slow normal fast" >&2; return 1 ;; esac ;;
+    anim_rice_open|anim_rice_close)
+      case "$v" in none|fade|pop|drop|rise|slide|zoom|bounce) printf '%s\n' "$v" ;; *) echo "анимация панелей райса: none fade pop drop rise slide zoom bounce" >&2; return 1 ;; esac ;;
     clock_style)
       case "$v" in thin|bold|stack|seconds|blink|flip|ring|analog|wide) printf '%s\n' "$v" ;; *) echo "стиль часов: thin bold stack seconds blink flip ring analog wide" >&2; return 1 ;; esac ;;
     lock_style)
@@ -458,6 +471,64 @@ mon_rule() {
   echo "try(\"монитор $n\", function() hl.monitor({ $r }) end)"
 }
 app_keys() { [ -f "$CONF" ] && awk 'index($0, "app.") == 1 { i = index($0, "="); print substr($0, 5, i - 5) "|" substr($0, i + 1) }' "$CONF"; }
+# ---------- анимации ----------
+# окна Hyprland: оставшиеся ключи anim_* дают строки hl.animation в settings.lua (после monochrome.lua, поэтому переопределяют умолчания);
+# панели райса (anim_rice_*) читает Quickshell сам (Fx.qml), здесь от них только уведомления swaync (правило слоя)
+anim_mult() { case "$(getv anim_speed)" in slow) echo 1.8 ;; fast) echo 0.55 ;; *) echo 1 ;; esac; }
+anim_line() { # лист включена скорость кривая стиль
+  local sp
+  sp=$(awk -v b="$3" -v m="$(anim_mult)" 'BEGIN { printf "%.2f", b * m }')
+  if [ "$2" = off ]; then
+    printf 'try("анимация %s", function() hl.animation({ leaf = "%s", enabled = false }) end)\n' "$1" "$1"
+  elif [ -n "$5" ]; then
+    printf 'try("анимация %s", function() hl.animation({ leaf = "%s", enabled = true, speed = %s, %s, style = "%s" }) end)\n' "$1" "$1" "$sp" "$4" "$5"
+  else
+    printf 'try("анимация %s", function() hl.animation({ leaf = "%s", enabled = true, speed = %s, %s }) end)\n' "$1" "$1" "$sp" "$4"
+  fi
+}
+anim_gen() {
+  local o c w q
+  grep -q '^anim_' "$CONF" 2>/dev/null || return 0
+  o=$(getv anim_open); c=$(getv anim_close); w=$(getv anim_ws)
+  echo 'try("пружина анимаций", function() hl.curve("rs-bounce", { type = "spring", mass = 1, stiffness = 220, dampening = 11 }) end)'
+  case "$o" in
+    pop)    anim_line windowsIn on 4 'spring = "soft"' "popin 85%" ;;
+    bounce) anim_line windowsIn on 4 'spring = "rs-bounce"' "popin 60%" ;;
+    fade)   anim_line windowsIn on 4 'bezier = "easeOutQuint"' "popin 100%" ;;
+    slide)  anim_line windowsIn on 4 'bezier = "easeOutQuint"' "slide" ;;
+    gnome)  anim_line windowsIn on 4 'bezier = "easeOutQuint"' "gnomed" ;;
+    zoom)   anim_line windowsIn on 4 'spring = "soft"' "popin 40%" ;;
+    none)   anim_line windowsIn off 0 ;;
+  esac
+  [ "$o" = none ] && anim_line fadeIn off 0
+  case "$c" in
+    pop|bounce) anim_line windowsOut on 3 'bezier = "easeOutQuint"' "popin 85%" ;;
+    fade)  anim_line windowsOut on 3 'bezier = "easeOutQuint"' "popin 100%" ;;
+    slide) anim_line windowsOut on 3 'bezier = "easeOutQuint"' "slide" ;;
+    gnome) anim_line windowsOut on 3 'bezier = "easeOutQuint"' "gnomed" ;;
+    zoom)  anim_line windowsOut on 3 'bezier = "easeOutQuint"' "popin 40%" ;;
+    none)  anim_line windowsOut off 0 ;;
+  esac
+  [ "$c" = none ] && anim_line fadeOut off 0
+  anim_line windowsMove on 4 'spring = "soft"'
+  for q in workspaces workspacesIn workspacesOut; do
+    case "$w" in
+      slidefade) anim_line "$q" on 5 'bezier = "easeOutQuint"' "slidefade 20%" ;;
+      none)      anim_line "$q" off 0 ;;
+      *)         anim_line "$q" on 5 'bezier = "easeOutQuint"' "$w" ;;
+    esac
+  done
+  # уведомления (swaync) выезжают тем же стилем, что панели райса
+  case "$(getv anim_rice_open)" in
+    fade) q=fade ;; pop|zoom|bounce) q="popin 80%" ;; drop) q="slide top" ;; rise) q="slide bottom" ;; slide) q="slide right" ;; none) q="" ;; *) q="slide right" ;;
+  esac
+  if [ -n "$q" ]; then
+    echo "try(\"анимация уведомлений\", function() hl.layer_rule({ match = { namespace = \"swaync-.*\" }, animation = \"$q\" }) end)"
+  else
+    echo 'try("анимация уведомлений", function() hl.animation({ leaf = "layersIn", enabled = false }); hl.animation({ leaf = "layersOut", enabled = false }) end)'
+  fi
+}
+
 lua_gen() {
   local tmp v k val kbo cls
   mkdir -p "$HYPR_DIR" || return 1
@@ -528,6 +599,7 @@ lua_gen() {
     while IFS= read -r k; do
       [ -n "$k" ] && mon_rule "$k"
     done < <(mon_names)
+    anim_gen
   } > "$tmp" && mv -f "$tmp" "$HYPR_LUA"
 }
 
@@ -642,7 +714,7 @@ apply_bar() {
 }
 apply_for_key() {
   case "$1" in
-    kb_*|blur|blur_terminal|opacity_*|app.*|sounds_bind|sounds_stop_bind|snd_bind.*|mon.*|mouse_*|scroll_speed|tp_*) apply_hypr ;;
+    kb_*|blur|blur_terminal|opacity_*|anim_*|app.*|sounds_bind|sounds_stop_bind|snd_bind.*|mon.*|mouse_*|scroll_speed|tp_*) apply_hypr ;;
     lock_style|lock_font) lock_gen ;;
     sounds_hear) sounds_bg monitor ;;
     sounds_mic) sounds_bg mic apply ;;
@@ -696,7 +768,7 @@ dump() {
   l=$(raw kb_layouts >/dev/null && echo 1 || echo 0)
   echo "kb_custom=$l"
   echo "rec_audio=$(getv rec_audio)"
-  for k in clock_style clock_font lock_style lock_font; do echo "$k=$(getv "$k")"; done
+  for k in clock_style clock_font lock_style lock_font anim_open anim_close anim_ws anim_speed anim_rice_open anim_rice_close; do echo "$k=$(getv "$k")"; done
   echo "fonts_avail=$(fonts_avail)"
   for k in mouse_speed mouse_accel mouse_left scroll_speed tp_natural tp_tap tp_dwt tp_clickfinger; do echo "$k=$(getv "$k")"; done
   echo "input_has_touchpad=$(has_touchpad)"
@@ -852,7 +924,7 @@ case "$cmd" in
     lock
     case "${1:-all}" in
       kb) conf_del kb_layouts; conf_del kb_toggle ;;
-      win) for k in blur blur_terminal opacity_active opacity_inactive; do conf_del "$k"; done; conf_del_prefix "app." ;;
+      win) for k in blur blur_terminal opacity_active opacity_inactive; do conf_del "$k"; done; conf_del_prefix "app."; conf_del_prefix "anim_" ;;
       islands) conf_del_prefix "island_"; conf_del_prefix "hide_" ;;
       wall) conf_del wall_anim; conf_del wall_corner; conf_del clock_style; conf_del clock_font; conf_del lock_style; conf_del lock_font ;;
       power) conf_del power_lid; conf_del power_screen_off ;;

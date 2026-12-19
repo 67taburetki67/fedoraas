@@ -30,7 +30,11 @@ Item {
   width: expandedW
   height: expandedH
 
-  Behavior on p { NumberAnimation { duration: 300; easing.type: Easing.OutBack; easing.overshoot: 0.7 } }
+  // движение раскрытия; Island.qml задаёт его из выбора в настройках (Fx.qml), сам остров от Fx не зависит
+  property int animDur: 300
+  property int animEase: Easing.OutBack
+  property real animOver: 0.7
+  Behavior on p { NumberAnimation { duration: root.animDur; easing.type: root.animEase; easing.overshoot: root.animOver } }
 
   // «1,5 ГиБ», «512 МиБ», «340 КиБ» из килобайт
   function fmtKb(kb) {

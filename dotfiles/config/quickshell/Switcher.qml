@@ -133,10 +133,11 @@ Scope {
         radius: 26
         color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.93)
         border.color: Theme.line
-        opacity: sw.shown ? 1 : 0
-        scale: sw.shown ? 1 : 0.97
-        Behavior on opacity { NumberAnimation { duration: 160 } }
-        Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        property real p: sw.shown ? 1 : 0
+        Behavior on p { NumberAnimation { duration: Fx.dur(sw.shown); easing.type: Fx.ease(sw.shown) } }
+        opacity: Fx.op(p, sw.shown)
+        scale: Fx.sc(p, sw.shown)
+        transform: Translate { x: Fx.dx(card.p, sw.shown); y: Fx.dy(card.p, sw.shown) }
         MouseArea { anchors.fill: parent }
 
         WTxt { x: 24; y: 18; text: "Окна"; font.pixelSize: 22 }

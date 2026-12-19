@@ -109,7 +109,7 @@ Scope {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.35)
         opacity: cp.shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Behavior on opacity { NumberAnimation { duration: Fx.dur(cp.shown) } }
       }
       MouseArea { anchors.fill: parent; onClicked: cp.shown = false }
 
@@ -118,15 +118,15 @@ Scope {
         width: Math.min(parent.width - 80, 720)
         height: Math.min(parent.height - 120, 600)
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * 0.1 + (cp.shown ? 0 : -26)
+        y: parent.height * 0.1
         radius: 26
         color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.93)
         border.color: Theme.line
-        opacity: cp.shown ? 1 : 0
-        scale: cp.shown ? 1 : 0.97
-        Behavior on opacity { NumberAnimation { duration: 200 } }
-        Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        property real p: cp.shown ? 1 : 0
+        Behavior on p { NumberAnimation { duration: Fx.dur(cp.shown); easing.type: Fx.ease(cp.shown) } }
+        opacity: Fx.op(p, cp.shown)
+        scale: Fx.sc(p, cp.shown)
+        transform: Translate { x: Fx.dx(card.p, cp.shown); y: Fx.dy(card.p, cp.shown) }
         MouseArea { anchors.fill: parent }
 
         WTxt { x: 28; y: 20; text: "Буфер обмена"; font.pixelSize: 24 }

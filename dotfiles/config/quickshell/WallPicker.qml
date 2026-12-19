@@ -118,13 +118,15 @@ Scope {
         width: Math.min(parent.width - 120, 1500)
         height: 340
         x: (parent.width - width) / 2
-        y: wk.shown ? 90 : 60
+        y: 90
         radius: 26
         color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.9)
         border.color: Theme.line
-        opacity: wk.shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 220 } }
-        Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        property real p: wk.shown ? 1 : 0
+        Behavior on p { NumberAnimation { duration: Fx.dur(wk.shown); easing.type: Fx.ease(wk.shown) } }
+        opacity: Fx.op(p, wk.shown)
+        scale: Fx.sc(p, wk.shown)
+        transform: Translate { x: Fx.dx(panel.p, wk.shown); y: Fx.dy(panel.p, wk.shown) }
         MouseArea { anchors.fill: parent }
 
         WheelHandler {

@@ -251,7 +251,7 @@ Scope {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.4)
         opacity: ln.open ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 220 } }
+        Behavior on opacity { NumberAnimation { duration: Fx.dur(ln.open) } }
       }
       MouseArea { anchors.fill: parent; onClicked: ln.open = false }
 
@@ -260,15 +260,15 @@ Scope {
         width: 680
         height: col.implicitHeight + 28
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height * 0.16 + (ln.open ? 0 : -26)
+        y: parent.height * 0.16
         radius: 24
         color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.93)
         border.color: Theme.line
-        opacity: ln.open ? 1 : 0
-        scale: ln.open ? 1 : 0.97
-        Behavior on opacity { NumberAnimation { duration: 200 } }
-        Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        property real p: ln.open ? 1 : 0
+        Behavior on p { NumberAnimation { duration: Fx.dur(ln.open); easing.type: Fx.ease(ln.open) } }
+        opacity: Fx.op(p, ln.open)
+        scale: Fx.sc(p, ln.open)
+        transform: Translate { x: Fx.dx(card.p, ln.open); y: Fx.dy(card.p, ln.open) }
         Behavior on height { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
         MouseArea { anchors.fill: parent }
 

@@ -541,7 +541,7 @@ Scope {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.55)
         opacity: nt.open ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 240 } }
+        Behavior on opacity { NumberAnimation { duration: Fx.dur(nt.open) } }
       }
       MouseArea { anchors.fill: parent; onClicked: nt.open = false }
 
@@ -553,10 +553,11 @@ Scope {
         radius: 26
         color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.94)
         border.color: Theme.line
-        opacity: nt.open ? 1 : 0
-        scale: nt.open ? 1 : 0.96
-        Behavior on opacity { NumberAnimation { duration: 240 } }
-        Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+        property real p: nt.open ? 1 : 0
+        Behavior on p { NumberAnimation { duration: Fx.dur(nt.open); easing.type: Fx.ease(nt.open) } }
+        opacity: Fx.op(p, nt.open)
+        scale: Fx.sc(p, nt.open)
+        transform: Translate { x: Fx.dx(box.p, nt.open); y: Fx.dy(box.p, nt.open) }
         MouseArea { anchors.fill: parent }
 
         Txt { x: 28; y: 22; text: "заметки"; font.pixelSize: 20 }

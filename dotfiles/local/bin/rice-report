@@ -113,9 +113,12 @@ redact() {
   [ -n "$HOME" ] && [ "$HOME" != / ] && args+=(-e "s|$(esc "$HOME")|~|g")
   [ "${#u}" -ge 3 ] && args+=(-e "s/\\b$(esc "$u")\\b/user/g")
   case "$h" in ""|fedora|localhost|localhost.localdomain) ;; *) [ "${#h}" -ge 4 ] && args+=(-e "s/\\b$(esc "$h")\\b/host/g") ;; esac
-  # страховка вторым проходом: если в строку всё же попало «пароль=значение», значение закрываем
+  # страховка вторым проходом: после «пароль=», «token:», «"password": », «Authorization:» закрывается вся остальная строка
+  # (границы значения не угадать: в нём бывают пробелы и кавычки), «Bearer xxx» и пароль в адресе вида https://имя:пароль@хост тоже
   { if [ "${#args[@]}" -gt 0 ]; then sed "${args[@]}"; else cat; fi; } |
-    sed -E 's/((pass(word|wd)?|token|secret|psk|api[_-]?key|authorization|bearer)[A-Za-z_-]*[=:][[:space:]]*)[^[:space:]]+/\1***/Ig'
+    sed -E -e 's/((pass(word|wd)?|token|secret|psk|api[_-]?key|authorization|cookie|bearer)[A-Za-z_-]*["'"'"']?[[:space:]]*[=:]).*/\1***/Ig' \
+           -e 's/(bearer[[:space:]]+)[^[:space:]]+/\1***/Ig' \
+           -e 's#(://[^/:@[:space:]]+:)[^@/[:space:]]+@#\1***@#g'
 }
 
 tmp=$(mktemp "${TMPDIR:-/tmp}/rice-report.XXXXXX") || { echo "не удалось создать временный файл" >&2; exit 1; }

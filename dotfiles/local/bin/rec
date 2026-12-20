@@ -36,7 +36,7 @@ audio_mode() {
 
 # устройство для wf-recorder по выбранному режиму; пусто, если звук не нужен или записать его нечем
 audio_device() {
-  local mode sink mic id
+  local mode sink mic id got=0 lost=""
   mode=$(audio_mode); [ "$mode" = none ] && return 0
   command -v "$PACTL" >/dev/null 2>&1 || { note "Звук не пишется" "нет pactl (пакет pulseaudio-utils), запись идёт без звука"; return 0; }
   sink=$("$PACTL" get-default-sink 2>/dev/null); mic=$("$PACTL" get-default-source 2>/dev/null)
@@ -48,8 +48,19 @@ audio_device() {
       : > "$ST/mods"
       id=$("$PACTL" load-module module-null-sink sink_name=rice_rec "sink_properties=device.description=rice-rec" 2>/dev/null) || { note "Звук не пишется" "не удалось создать смесь"; return 0; }
       echo "$id" >> "$ST/mods"
-      id=$("$PACTL" load-module module-loopback "source=$sink.monitor" sink=rice_rec latency_msec=30 2>/dev/null) && echo "$id" >> "$ST/mods"
-      id=$("$PACTL" load-module module-loopback "source=$mic" sink=rice_rec latency_msec=30 2>/dev/null) && echo "$id" >> "$ST/mods"
+      # если связка не поднялась, запись не выдаём молча за полную: без обоих источников смесь убирается, с одним говорим, чего нет
+      if id=$("$PACTL" load-module module-loopback "source=$sink.monitor" sink=rice_rec latency_msec=30 2>/dev/null); then
+        echo "$id" >> "$ST/mods"; got=$((got + 1))
+      else lost="звук системы"; fi
+      if id=$("$PACTL" load-module module-loopback "source=$mic" sink=rice_rec latency_msec=30 2>/dev/null); then
+        echo "$id" >> "$ST/mods"; got=$((got + 1))
+      else lost="${lost:+$lost и }микрофон"; fi
+      if [ "$got" = 0 ]; then
+        unload_mix
+        note "Звук не пишется" "не удалось подключить ни звук системы, ни микрофон, запись идёт без звука"
+        return 0
+      fi
+      [ -z "$lost" ] || note "Запись без части звука" "не удалось подключить: $lost"
       echo "rice_rec.monitor" ;;
   esac
 }
@@ -112,7 +123,7 @@ stop() {
   p=$(cat "$ST/pid"); file=$(cat "$ST/file" 2>/dev/null)
   kill -INT "$p" 2>/dev/null
   # wf-recorder по SIGINT дописывает файл; ждём до десяти секунд
-  for i in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
+  for _ in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
   kill -0 "$p" 2>/dev/null && kill -TERM "$p" 2>/dev/null
   unload_mix
   rm -f "$ST/pid" "$ST/start" "$ST/file"

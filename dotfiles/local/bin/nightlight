@@ -26,7 +26,7 @@ off() {
     p=$(cat "$PIDF")
     kill "$p" 2>/dev/null
     # ждём, пока старый процесс уйдёт: пока он держит гамму экрана, новый gammastep её получить не сможет
-    for i in $(seq 1 30); do running "$p" || break; sleep 0.05; done
+    for _ in $(seq 1 30); do running "$p" || break; sleep 0.05; done
   fi
   rm -f "$PIDF" "$TMPF"
 }

@@ -146,8 +146,7 @@ mic_state() {
   if [ "$(def_source)" = "$VMIC" ]; then echo virtual; else echo real; fi
 }
 wait_vmic() { # демон создаёт источник не мгновенно; при входе в сеанс ждём дольше
-  local i
-  for i in $(seq 1 "${RICE_SOUNDS_WAIT:-${1:-10}}"); do vmic_present && return 0; sleep 0.5; done   # RICE_SOUNDS_WAIT: для тестов
+  for _ in $(seq 1 "${RICE_SOUNDS_WAIT:-${1:-10}}"); do vmic_present && return 0; sleep 0.5; done   # RICE_SOUNDS_WAIT: для тестов
   return 1
 }
 mic_on() { # ждать_полсекунды_раз

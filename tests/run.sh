@@ -9,7 +9,12 @@ FAIL=0
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
 ok()  { printf ' [ ok ] %s\n' "$1"; }
 bad() { printf ' [FAIL] %s\n' "$1"; FAIL=$((FAIL + 1)); }
-check() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
+# при провале показываем причину (первые строки вывода проверки): в логе CI иначе видно только «FAIL» без объяснения
+CHK_OUT=$(mktemp); trap 'rm -f "$CHK_OUT"' EXIT
+check() {
+  local name="$1"; shift
+  if "$@" >"$CHK_OUT" 2>&1; then ok "$name"; else bad "$name"; head -n 15 "$CHK_OUT" | cut -c1-300 | sed 's/^/      | /'; fi
+}
 
 echo "== синтаксис bash =="
 while IFS= read -r f; do
@@ -36,7 +41,7 @@ if command -v luac5.4 >/dev/null 2>&1 || command -v luac >/dev/null 2>&1; then
 else echo " [skip] luac не установлен"; fi
 
 echo "== theme / theme-gen в изолированном HOME =="
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d); trap 'rm -rf "$TMP" "$CHK_OUT"' EXIT
 export HOME="$TMP/home" XDG_RUNTIME_DIR="$TMP/run"
 mkdir -p "$HOME/.config" "$HOME/.local/bin" "$XDG_RUNTIME_DIR"
 cp -a "$D/config/." "$HOME/.config/"; cp -a "$D/local/bin/." "$HOME/.local/bin/"
@@ -1880,7 +1885,7 @@ RECT=$(mktemp -d)
 mkdir -p "$RECT/bin"
 printf '%s\n' '#!/bin/bash' 'echo "$*" >> "$RECT/wf.args"' 'f=; while [ $# -gt 0 ]; do case "$1" in -f) f=$2; shift ;; esac; shift; done' "trap 'echo data > \"\$f\"; exit 0' INT TERM" 'while :; do sleep 0.1; done' > "$RECT/bin/wf-recorder"
 printf '%s\n' '#!/bin/sh' '[ -n "$SLURP_CANCEL" ] && exit 1' 'echo "10,20 300x200"' > "$RECT/bin/slurp"
-printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$RECT/pactl.log"' 'case "$1" in get-default-sink) echo alsa_out ;; get-default-source) echo alsa_in ;; load-module) n=$(cat "$RECT/mod.n" 2>/dev/null || echo 40); n=$((n + 1)); echo $n > "$RECT/mod.n"; echo $n ;; esac' > "$RECT/bin/pactl"
+printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$RECT/pactl.log"' 'case "$1" in get-default-sink) echo alsa_out ;; get-default-source) echo alsa_in ;; load-module) [ -n "$PACTL_FAIL" ] && case "$*" in *"$PACTL_FAIL"*) exit 1 ;; esac; n=$(cat "$RECT/mod.n" 2>/dev/null || echo 40); n=$((n + 1)); echo $n > "$RECT/mod.n"; echo $n ;; esac' > "$RECT/bin/pactl"
 printf '%s\n' '#!/bin/sh' 'printf "Monitor DP-1 (ID 0):\n\tfocused: no\nMonitor eDP-1 (ID 1):\n\tfocused: yes\n"' > "$RECT/bin/hyprctl"
 printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$RECT/notify.log"' > "$RECT/bin/notify-send"
 chmod +x "$RECT"/bin/*
@@ -1917,6 +1922,14 @@ check "rec: звук «оба»: создаётся смесь rice_rec с дв�
   [ "$(grep -c "^load-module" "$RECT/pactl.log")" = 3 ] && grep -q "module-null-sink sink_name=rice_rec" "$RECT/pactl.log" && grep -q "module-loopback source=alsa_out.monitor sink=rice_rec" "$RECT/pactl.log" && grep -q "module-loopback source=alsa_in sink=rice_rec" "$RECT/pactl.log" || exit 2
   rec stop; u=$(grep "^unload-module" "$RECT/pactl.log" | tr "\n" " "); [ "$u" = "unload-module 43 unload-module 42 unload-module 41 " ] || { echo "выгрузка: $u"; exit 3; }
   [ ! -e "$RECT/st/mods" ]' "$RECT" "$RECB"
+check "rec: звук «оба»: если одна связка не поднялась, это видно (уведомление, что именно потеряно); если не поднялась ни одна, смесь убирается и запись идёт без звука" bash -c '
+  RECT="$0"; RECB="$1"; recreset
+  PACTL_FAIL="source=alsa_in" RICE_REC_AUDIO=both rec toggle full
+  grep -q -- "--audio=rice_rec.monitor" "$RECT/wf.args" && grep -q "не удалось подключить: микрофон" "$RECT/notify.log" || { cat "$RECT/notify.log" "$RECT/wf.args"; exit 1; }
+  rec stop; [ "$(grep -c "^unload-module" "$RECT/pactl.log")" = 2 ] || exit 2
+  recreset; PACTL_FAIL="module-loopback" RICE_REC_AUDIO=both rec toggle full
+  ! grep -q -- "--audio" "$RECT/wf.args" && grep -q "ни звук системы, ни микрофон" "$RECT/notify.log" || { cat "$RECT/notify.log" "$RECT/wf.args"; exit 3; }
+  [ "$(grep -c "^unload-module" "$RECT/pactl.log")" = 1 ] && [ ! -e "$RECT/st/mods" ]' "$RECT" "$RECB"
 check "rec: нет wf-recorder или отменён выбор области: понятное сообщение или тишина, процесса нет, состояния нет" bash -c '
   RECT="$0"; RECB="$1"; recreset
   SLURP_CANCEL=1 RICE_REC_AUDIO=none rec toggle region; r=$?; [ $r = 0 ] && ! rec status >/dev/null && [ ! -s "$RECT/wf.args" ] || exit 1
@@ -1976,16 +1989,21 @@ check "rice-report: секреты не утекают: user.lua без стро
   mkdir -p "$RPT/home/.config/hypr" "$RPT/home/.config/fedoraas" "$RPT/run/hypr/sig"
   printf "%s\n" "hl.env(\"API_TOKEN\", \"abc123tok\")" "hl.monitor({ output = \"eDP-1\" })" "local wifi_psk = \"hunter9\"" > "$RPT/home/.config/hypr/user.lua"
   printf "blur=0\nmy_api_key=zzz999\nnote=password: letmein\n" > "$RPT/home/.config/fedoraas/settings.conf"
-  cp "$(command -v sleep)" "$RPT/bin/rice-sleeper"; "$RPT/bin/rice-sleeper" 31 & sp=$!; sleep 0.2
+  # процесс с «своим» именем (скрипт, а не копия sleep: в новых дистрибутивах sleep это ссылка на общий бинарник coreutils)
+  printf "%s\n" "#!/bin/sh" "while :; do sleep 1; done" > "$RPT/bin/rice-sleeper"; chmod +x "$RPT/bin/rice-sleeper"
+  "$RPT/bin/rice-sleeper" 31 & sp=$!; sleep 0.3
   o=$(rpt --stdout); kill $sp 2>/dev/null
   printf "%s\n" "$o" | grep -qF "hl.monitor({ output = \"eDP-1\" })" || { echo "user.lua пропал целиком"; exit 1; }
   ! printf "%s\n" "$o" | grep -qE "abc123tok|hunter9|zzz999|letmein" || { echo "секрет в отчёте"; exit 2; }
   printf "%s\n" "$o" | grep -q "rice-sleeper" || { echo "процесс не виден в отчёте"; exit 3; }
   ! printf "%s\n" "$o" | grep -qE "rice-sleeper[[:space:]]+31" || { echo "командная строка процесса в отчёте"; exit 3; }
   printf "%s\n" "$o" | grep -q "== процессы райса ==" || exit 4
-  # страховка второго прохода: «пароль=значение» в любом разделе закрывается
-  printf "INFO\nERR: вход не вышел, password=abcdef-secret rest\n" > "$RPT/run/hypr/sig/hyprland.log"
-  o=$(rpt --stdout); printf "%s\n" "$o" | grep -qF "password=***" && ! printf "%s\n" "$o" | grep -q "abcdef-secret"' _
+  # страховка второго прохода: после «пароль=», «token:», «Authorization:» закрывается вся остальная строка; Bearer без двоеточия и пароль в адресе тоже
+  printf "%s\n" "ERR старт" "ERR: вход не вышел, password=abcdef-secret rest" "ERR GET /x Authorization: Bearer abc123-bearer-tok" "ERR using Bearer lonebearer77 for call" \
+    "ERR {\"password\": \"with space secret\", \"user\": \"x\"}" "ERR fetch https://bob:s3cr3tpw@example.org/x" > "$RPT/run/hypr/sig/hyprland.log"
+  o=$(rpt --stdout)
+  printf "%s\n" "$o" | grep -qF "password=***" && printf "%s\n" "$o" | grep -q "ERR старт" && printf "%s\n" "$o" | grep -q "example.org" || { echo "лишнее закрыто или не закрыто"; exit 5; }
+  ! printf "%s\n" "$o" | grep -qE "abcdef-secret|abc123-bearer-tok|lonebearer77|with space secret|s3cr3tpw" || { printf "%s\n" "$o" | grep -E "abcdef|bearer|space|s3cr3"; exit 6; }' _
 check "rice-report: --copy сообщает о неудаче wl-copy и о его отсутствии, --stdout --copy тоже копирует, таймаут команды не вешает отчёт" bash -c '
   rm -f "$RPT/copied"
   o=$(rpt --stdout --copy 2>"$RPT/err") || exit 1

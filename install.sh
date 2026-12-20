@@ -51,7 +51,9 @@ ask()       { [ "$YES" = 1 ] && return 0; read -r -p "$1 [y/N] " a; [ "$a" = y ]
 
 # без этих пакетов сессия не заработает; всё остальное лишь отключает отдельные функции
 CRITICAL="hyprland quickshell waybar SwayNotificationCenter foot swaybg wl-clipboard xdg-desktop-portal-hyprland"
-OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts fira-code-fonts rsms-inter-fonts ibm-plex-mono-fonts cascadia-code-fonts adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox wtype wf-recorder ddcutil hyprpolkitagent qt6-qtmultimedia qt6-qtimageformats"
+# агент polkit («введи пароль»): hyprpolkitagent в репозиториях Fedora нет, поэтому подходит любой уже стоящий, иначе ставится lxqt-policykit
+POLKIT_AGENT=$(for _p in polkit-kde lxqt-policykit mate-polkit polkit-gnome hyprpolkitagent; do rpm -q "$_p" >/dev/null 2>&1 && exit 0; done; echo lxqt-policykit)
+OPTIONAL="fuzzel grim slurp playerctl cava brightnessctl NetworkManager-wifi bluez wireplumber pipewire-utils pulseaudio-utils socat ImageMagick polkit libnotify xdg-utils tar curl jetbrains-mono-fonts fira-code-fonts rsms-inter-fonts ibm-plex-mono-fonts cascadia-code-fonts adw-gtk3-theme qt6ct dconf gsettings-desktop-schemas firefox wtype wf-recorder ddcutil $POLKIT_AGENT qt6-qtmultimedia qt6-qtimageformats"
 APPS="btop fastfetch mousepad Thunar loupe evince mpv file-roller thunar-archive-plugin zip unzip gvfs gvfs-mtp udisks2 thunar-volman tumbler"
 LOCKP="hyprlock hypridle"
 
@@ -61,7 +63,7 @@ feature() {
     gvfs-mtp) echo "телефон по USB (MTP) в Thunar" ;;
     udisks2|thunar-volman) echo "флешки и диски в Thunar (подключение по клику)" ;;
     tumbler) echo "превью картинок и видео в Thunar" ;;
-    hyprpolkitagent) echo "окна «введи пароль» для программ, которым нужны права (монтирование, pkexec)" ;;
+    lxqt-policykit) echo "окна «введи пароль» для программ, которым нужны права (монтирование, pkexec)" ;;
     wtype) echo "вставка по клику в истории буфера (без него запись только копируется)" ;;
     thunar-archive-plugin|zip|unzip) echo "«Создать архив» и «Распаковать» в Thunar (zip, tar.gz, tar.xz)" ;;
     satty) echo "разметка скриншотов (без неё сохраняется обычный снимок)" ;;

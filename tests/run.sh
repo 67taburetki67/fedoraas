@@ -2197,11 +2197,11 @@ check "rice-switch tab: второе нажатие открывает пане�
   sw_reset
   sw tab; sw tab || exit 1
   [ "$(cat "$SWT/active")" = 0x2 ] || { echo "ушёл раньше времени: $(cat "$SWT/active")"; exit 2; }
-  grep -qx "ipc call switcher show" "$SWT/qs.log" || exit 3
+  grep -qx "ipc call switcher reveal" "$SWT/qs.log" || exit 3
   sw state | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d[\"ok\"] and d[\"open\"] is True and d[\"idx\"] == 2 and len(d[\"items\"]) == 4, d" || exit 4
   sw tab; sw state | python3 -I -c "import json,sys; assert json.load(sys.stdin)[\"idx\"] == 3" || exit 5
   sw commit || exit 6
-  [ "$(cat "$SWT/active")" = 0x4 ] && grep -qx "ipc call switcher hide" "$SWT/qs.log" && [ ! -e "$SWT/state.json" ]' _
+  [ "$(cat "$SWT/active")" = 0x4 ] && grep -qx "ipc call switcher dismiss" "$SWT/qs.log" && [ ! -e "$SWT/state.json" ]' _
 check "rice-switch: переход на окно скрытого стола сначала показывает стол (toggle_special), потом берёт окно в фокус" bash -c '
   sw_reset
   sw tab; sw tab; sw commit || exit 1
@@ -2222,7 +2222,7 @@ check "rice-switch tab back: Shift+Tab листает назад, по круг�
 check "rice-switch cancel: Escape возвращает на исходное окно и закрывает панель; pick N переходит на нужное; лишнее отвергается" bash -c '
   sw_reset
   sw tab; sw tab; sw cancel || exit 1
-  [ "$(cat "$SWT/active")" = 0x1 ] && grep -qx "ipc call switcher hide" "$SWT/qs.log" && [ ! -e "$SWT/state.json" ] || exit 2
+  [ "$(cat "$SWT/active")" = 0x1 ] && grep -qx "ipc call switcher dismiss" "$SWT/qs.log" && [ ! -e "$SWT/state.json" ] || exit 2
   sw_reset; sw tab; sw tab; sw pick 3 || exit 3
   [ "$(cat "$SWT/active")" = 0x4 ] && [ ! -e "$SWT/state.json" ] || exit 4
   sw_reset; sw tab; sw tab
@@ -2247,7 +2247,7 @@ check "rice-switch: быстрый тап, у которого SUPER отпус�
   sw state | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d[\"open\"] is False, d" || exit 6
   # без отметки (SUPER держат) второе нажатие по-прежнему открывает панель
   sw_reset; rm -f "$SWT/rel"; sw tab; sw tab
-  grep -qx "ipc call switcher show" "$SWT/qs.log"' _
+  grep -qx "ipc call switcher reveal" "$SWT/qs.log"' _
 check "rice-switch: на пустом столе первое нажатие берёт самое недавнее окно, а не второе; Escape не прыгает никуда" bash -c '
   sw_reset; export RICE_SWITCH_REL="$SWT/rel2"
   : > "$SWT/active"
@@ -2264,6 +2264,13 @@ check "rice-switch: единственное окно или пустой сто
   [ ! -s "$SWT/log" ] && [ ! -s "$SWT/qs.log" ] || r=2
   printf "[]" > "$SWT/clients.json"; sw_reset; sw tab && sw commit && sw list | grep -q "\"items\": \[\]" || r=3
   cp "$SWT/clients.full" "$SWT/clients.json"; exit ${r:-0}' _
+check "IPC Quickshell: ни один вызов «ipc call цель функция» не использует имя show, call или prop (так зовутся подкоманды: вместо вызова печатается список функций и ничего не происходит); у каждого notify() переключателя есть такая функция в Switcher.qml" bash -c '
+  ! grep -rEn "ipc call [A-Za-z]+ (show|call|prop)( |\"|$)" "$0/dotfiles" "$0/install.sh" 2>/dev/null | grep -vE ":[0-9]+:[[:space:]]*(//|#)" | grep -q . || { echo "вызов с именем подкоманды"; exit 1; }
+  for n in $(grep -oE "notify\(\"[a-z]+\"\)" "$0/dotfiles/local/bin/rice-switch" | sed -E "s/notify\(\"([a-z]+)\"\)/\1/" | sort -u); do
+    case "$n" in show|call|prop) echo "имя подкоманды: $n"; exit 2 ;; esac
+    grep -q "function $n(): void" "$0/dotfiles/config/quickshell/Switcher.qml" || { echo "нет функции $n"; exit 3; }
+  done
+  ! grep -E "function (show|call|prop)\(" "$0/dotfiles/config/quickshell/Switcher.qml"' "$ROOT"
 check "SUPER+Tab: бинды Tab, Shift+Tab и отпускание SUPER зовут rice-switch, панель подключена, описана в шпаргалке, в слоях есть размытие" bash -c '
   l="$0/config/hypr/monochrome.lua"; q="$0/config/quickshell"
   grep -F "hl.bind(" "$l" | grep -F "\" + Tab\"" | grep -qF "sw .. \"tab\"" &&
@@ -2457,12 +2464,12 @@ check "rice deps --yes: ставит недостающее одной кома�
 check "rice deps: без списка пакетов подсказывает запустить install.sh, неверный аргумент отвергается" bash -c '
   ! PATH="$DPT/bin:$PATH" HOME="$DPT/home" RICE_PKG_LIST="$DPT/нет" bash "$RICEB" deps 2>"$DPT/err" && grep -q "install.sh" "$DPT/err" || exit 1
   ! dr --bogus 2>/dev/null'
-check "install.sh: список packages.list пишется всегда (с --no-packages тоже), в нём gvfs, udisks2, thunar-volman, tumbler, gvfs-mtp, hyprpolkitagent и пакеты экрана блокировки отдельной группой" bash -c '
+check "install.sh: список packages.list пишется всегда (с --no-packages тоже), в нём gvfs, udisks2, thunar-volman, tumbler, gvfs-mtp, агент polkit (в Fedora нет hyprpolkitagent: берётся стоящий, иначе lxqt-policykit) и пакеты экрана блокировки отдельной группой" bash -c '
   i="$0/install.sh"; t=$(mktemp -d)
-  { grep -E "^(CRITICAL|OPTIONAL|APPS|LOCKP)=" "$i"; sed -n "/^feature() {/,/^}/p" "$i"; sed -n "/^write_pkg_list() {/,/^}/p" "$i"; echo write_pkg_list; } > "$t/x.sh"
+  { grep -E "^(CRITICAL|OPTIONAL|APPS|LOCKP|POLKIT_AGENT)=" "$i"; sed -n "/^feature() {/,/^}/p" "$i"; sed -n "/^write_pkg_list() {/,/^}/p" "$i"; echo write_pkg_list; } > "$t/x.sh"
   XDG_CONFIG_HOME="$t" bash "$t/x.sh" || exit 1
   f="$t/fedoraas/packages.list"
-  for p in gvfs gvfs-mtp udisks2 thunar-volman tumbler hyprpolkitagent thunar-archive-plugin wtype; do grep -q "^[a-z]*|$p|." "$f" || { echo "нет $p"; exit 2; }; done
+  for p in gvfs gvfs-mtp udisks2 thunar-volman tumbler lxqt-policykit thunar-archive-plugin wtype; do grep -q "^[a-z]*|$p|." "$f" || { echo "нет $p"; exit 2; }; done
   grep -q "^lockp|hyprlock|" "$f" && grep -q "^critical|hyprland|" "$f" && ! grep -q "^[a-z]*|[^|]*|$" "$f" || exit 3
   grep -q "^write_pkg_list$" "$i" && [ "$(grep -n "^write_pkg_list$" "$i" | cut -d: -f1)" -lt "$(grep -n "&& packages$" "$i" | cut -d: -f1)" ]' "$ROOT"
 cat > "$DPT/pk.sh" <<'PKEOF'

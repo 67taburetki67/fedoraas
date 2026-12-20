@@ -77,8 +77,8 @@ Scope {
 
   IpcHandler {
     target: "switcher"
-    function show(): void { sw.refresh() }
-    function hide(): void { sw.shown = false }
+    function reveal(): void { sw.refresh() }
+    function dismiss(): void { sw.shown = false }
   }
 
   Process {

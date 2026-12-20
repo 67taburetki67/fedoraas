@@ -154,7 +154,7 @@ def cmd_tab(back):
     now = time.time()
     d = load()
     if d and d.get("open") and not live(d, now):
-        notify("hide")           # застряла открытая панель: закрываем и начинаем заново
+        notify("dismiss")           # застряла открытая панель: закрываем и начинаем заново
         d = None
     if not live(d, now):
         items = windows()
@@ -176,7 +176,7 @@ def cmd_tab(back):
     d["open"] = True
     d["ts"] = now
     save(d)
-    notify("show")
+    notify("reveal")
     return 0
 
 
@@ -188,7 +188,7 @@ def finish(target):
         return 0
     was_open = bool(d.get("open"))
     if was_open:
-        notify("hide")
+        notify("dismiss")
     if target is not None and 0 <= target < len(d["items"]):
         go(d["items"][target])
     return 0

@@ -118,7 +118,7 @@ start() {
 }
 
 stop() {
-  local p file i
+  local p file
   if ! running; then rm -f "$ST/pid" "$ST/start"; unload_mix; sig; return 0; fi
   p=$(cat "$ST/pid"); file=$(cat "$ST/file" 2>/dev/null)
   kill -INT "$p" 2>/dev/null

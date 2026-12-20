@@ -21,7 +21,7 @@ alive() {
   running "$p" && grep -aq "$(basename "$GS")" "/proc/$p/cmdline" 2>/dev/null
 }
 off() {
-  local p i
+  local p
   if alive; then
     p=$(cat "$PIDF")
     kill "$p" 2>/dev/null
@@ -37,8 +37,8 @@ on() {
   off
   setsid -f "$GS" -O "$k" >/dev/null 2>&1 </dev/null
   # у setsid -f нет pid, поэтому ищем запущенный процесс; не нашли за секунду, значит gammastep не стартовал
-  local i p b
-  for i in 1 2 3 4 5 6 7 8 9 10; do
+  local p b
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
     b=$(basename "$GS")
     # [g]ammastep: чтобы шаблон не совпал с собственной командной строкой pgrep и сценария
     p=$(pgrep -n -u "$(id -u)" -f -- "[${b:0:1}]${b:1} -O $k" 2>/dev/null)

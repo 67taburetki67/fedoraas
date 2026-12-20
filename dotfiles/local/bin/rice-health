@@ -26,7 +26,7 @@ newest_kernel() {
 
 disk() {
   head_ "Диск"
-  local seen=" " m dev size avail pct used
+  local seen=" " m dev size avail pct
   for m in / /home; do
     mountpoint -q "$m" 2>/dev/null || [ "$m" = / ] || continue
     read -r dev size avail pct < <(df -P -B1 "$m" 2>/dev/null | awk 'NR == 2 { print $1, $2, $4, $5 }')

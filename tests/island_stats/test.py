@@ -3,7 +3,7 @@
 # Хочется посмотреть картинку: ISLAND_SHOT_DIR=/куда/сложить python3 tests/island_stats/test.py
 import os, sys, shutil, tempfile
 os.environ["QT_QPA_PLATFORM"] = "offscreen"; os.environ["QT_QUICK_BACKEND"] = "software"
-from PySide6.QtCore import QUrl, qInstallMessageHandler
+from PySide6.QtCore import QObject, QUrl, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickView
 from PySide6.QtTest import QTest
@@ -22,7 +22,7 @@ v = QQuickView(); v.setSource(QUrl.fromLocalFile(os.path.join(tmp, "main.qml")))
 assert v.status() == QQuickView.Ready, v.errors()
 v.show(); QTest.qWait(300)
 root = v.rootObject()
-cpu, ram = root.property("cpu"), root.property("ram")
+cpu, ram = root.findChild(QObject, "cpu"), root.findChild(QObject, "ram")   # property() с QML-типом новый PySide6 не отдаёт
 fails = 0
 def check(name, cond, extra=""):
     global fails

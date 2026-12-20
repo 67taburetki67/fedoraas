@@ -40,19 +40,18 @@ cfg() { # ключ значение_по_умолчанию
 sdir() {
   local d
   d=$(cfg sounds_dir "$HOME/Sounds")
-  case "$d" in "~") d="$HOME" ;; "~/"*) d="$HOME/${d#\~/}" ;; esac
+  case "$d" in \~) d="$HOME" ;; \~/*) d="$HOME/${d#\~/}" ;; esac
   printf '%s\n' "$d"
 }
 
 have_cli() { command -v "$PWSP_CLI" >/dev/null 2>&1; }
 daemon_up() { timeout 2 "$PWSP_CLI" action ping >/dev/null 2>&1; }
 ensure_daemon() {
-  local i
   have_cli || return 1
   daemon_up && return 0
   # пакет кладёт пользовательскую службу; без неё запускаем демон напрямую
   systemctl --user start pwsp-daemon >/dev/null 2>&1 || { command -v pwsp-daemon >/dev/null 2>&1 && setsid -f pwsp-daemon >/dev/null 2>&1 </dev/null; }
-  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     daemon_up && return 0
     sleep 0.15
   done
@@ -88,7 +87,7 @@ apply_hear() {
 
 # «группа<TAB>имя<TAB>путь», по порядку: сначала файлы из самой папки, потом группы по алфавиту
 list_files() {
-  local d="$1" rel g f n us=$'\001'
+  local d="$1" g f n us=$'\001'
   [ -d "$d" ] || return 0
   # имена с табуляцией в список не берём: ими нечем разделить поля; промежуточный разделитель не пробельный,
   # иначе пустая группа «схлопнулась» бы

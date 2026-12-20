@@ -11,7 +11,7 @@ Item {
   property int appMutes: 0
   Rectangle { anchors.fill: parent; color: "#0d0d0e" }
   IslandGame {
-    id: g; x: 20; y: 10
+    id: g; objectName: "game"; x: 20; y: 10
     onGameToggle: parent.toggles++
     onMicToggle: parent.mics++
     onDuckToggle: parent.ducks++

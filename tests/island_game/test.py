@@ -3,7 +3,7 @@
 # Посмотреть картинку: ISLAND_SHOT_DIR=/куда/сложить python3 tests/island_game/test.py
 import os, sys, shutil, tempfile
 os.environ["QT_QPA_PLATFORM"] = "offscreen"; os.environ["QT_QUICK_BACKEND"] = "software"
-from PySide6.QtCore import QUrl, QPoint, Qt, qInstallMessageHandler
+from PySide6.QtCore import QObject, QUrl, QPoint, Qt, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickView
 from PySide6.QtTest import QTest
@@ -21,7 +21,7 @@ app = QGuiApplication(sys.argv)
 v = QQuickView(); v.setSource(QUrl.fromLocalFile(os.path.join(tmp, "main.qml")))
 assert v.status() == QQuickView.Ready, v.errors()
 v.show(); QTest.qWait(300)
-root = v.rootObject(); g = root.property("game")
+root = v.rootObject(); g = root.findChild(QObject, "game")
 X0, Y0 = 20, 10        # положение острова в окне
 fails = 0
 def check(name, cond, extra=""):
@@ -85,7 +85,7 @@ click(468 - 24 - 56, 358); check("кнопка «приглушить»", root.p
 # ползунок общей громкости: строка 0, дорожка x=24+122 .. ширина 468-48-122-48=250
 click(24 + 122 + 125, 384 + 14); check("ползунок общей громкости: клик в середину ~50%", abs(root.property("masterLast") - 50) <= 2, root.property("masterLast"))
 # ползунок приложения: строка 1 (Firefox, id 52)
-click(24 + 122 + 250, 384 + 28 + 14); check("ползунок приложения передаёт id и 100%", root.property("appLastId") == "52" and root.property("appLast") == 100, (root.property("appLastId"), root.property("appLast")))
+click(24 + 122 + 249, 384 + 28 + 14); check("ползунок приложения передаёт id и 100%", root.property("appLastId") == "52" and root.property("appLast") == 100, (root.property("appLastId"), root.property("appLast")))
 # перетаскивание: dragging=true, пока кнопка зажата
 QTest.mousePress(v, Qt.LeftButton, Qt.NoModifier, pt(24 + 122 + 50, 384 + 28 * 2 + 14)); QTest.mouseMove(v, pt(24 + 122 + 100, 384 + 28 * 2 + 14)); QTest.qWait(30)
 drag = g.property("dragging"); last = root.property("appLast"); aid = root.property("appLastId")

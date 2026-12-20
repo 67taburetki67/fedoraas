@@ -139,7 +139,7 @@ dflt() {
     scroll_speed) echo 1 ;;
     power_lid) echo logout ;;
     power_screen_off) echo 5 ;;
-    sounds_dir) echo "~/Sounds" ;;
+    sounds_dir) echo \~/Sounds ;;
     sounds_overlap|sounds_hear) echo 0 ;;
     sounds_mic) echo 1 ;;
     snd_vol.*) echo 100 ;;

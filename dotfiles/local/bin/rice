@@ -121,8 +121,12 @@ deps_cmd() {
   if [ "$mode" = count ]; then echo "${#miss[@]}"; return 0; fi
   if [ "${#miss[@]}" = 0 ]; then echo "все пакеты из списка установлены"; return 0; fi
   echo "не хватает пакетов: ${#miss[@]}"
+  # какие из недостающих есть в репозиториях: dnf молча пропускает несуществующие (так пропал hyprpolkitagent). Не смог спросить: ничего не помечаю
+  local avail="" nodnf
+  if command -v dnf >/dev/null 2>&1; then avail=$(timeout 90 dnf -q repoquery --available --queryformat '%{name}\n' "${miss[@]}" 2>/dev/null) || avail=""; fi
   for i in "${!miss[@]}"; do
-    printf '  %-24s %s%s\n' "${miss[$i]}" "${des[$i]}" "$([ "${grp[$i]}" = critical ] && echo '  [нужен для сеанса]')"
+    nodnf=""; [ -n "$avail" ] && ! grep -qx -- "${miss[$i]}" <<<"$avail" && nodnf="  [нет в репозиториях Fedora: не поставится]"
+    printf '  %-24s %s%s%s\n' "${miss[$i]}" "${des[$i]}" "$([ "${grp[$i]}" = critical ] && echo '  [нужен для сеанса]')" "$nodnf"
   done
   [ "$mode" = list ] && return 0
   if [ "$yes" = 0 ]; then

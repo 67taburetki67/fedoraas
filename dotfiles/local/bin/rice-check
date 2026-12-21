@@ -35,6 +35,22 @@ for j in "$Q/widgets.json" "$Q/keybinds.json" "$Q/todo.json" "$T/colors.json" "$
 done
 
 echo "== Hyprland =="
+# Lua-конфиг (hyprland.lua) появился в Hyprland 0.55: на старой версии райс ничего не делает и ничего не пишет об этом
+HYPR_MIN=0.55
+hypr_version() { # версия установленного Hyprland: из пакета, иначе от самой программы; пусто, если не узнать
+  local v
+  v=$(rpm -q --qf '%{VERSION}' hyprland 2>/dev/null) || v=""
+  v=$(printf '%s' "$v" | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?')
+  [ -n "$v" ] || v=$(Hyprland --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1)
+  printf '%s\n' "$v"
+}
+version_lt() { # «0.54.2» < «0.55»
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]
+}
+hv=$(hypr_version)
+if [ -z "$hv" ]; then warn "не удалось узнать версию Hyprland"
+elif version_lt "$hv" "$HYPR_MIN"; then bad "Hyprland $hv старше $HYPR_MIN: Lua-конфиг не читается, райс не работает (обнови Hyprland до $HYPR_MIN или новее)"
+else ok "Hyprland $hv (Lua-конфиг поддерживается)"; fi
 if [ -f "$H/monochrome.lua" ]; then
   if [ $FIX = 1 ]; then
     dd=$(mktemp) && awk '/^hl\.(bind|layer_rule|animation|curve|env|monitor)\(/ { if (seen[$0]++) next } { print }' "$H/monochrome.lua" > "$dd" && cp "$dd" "$H/monochrome.lua"; rm -f "$dd"

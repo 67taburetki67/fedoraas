@@ -294,9 +294,26 @@ deploy() {
 
 valid_layout() { [[ "$1" =~ ^[a-z0-9_]+(,[a-z0-9_]+)*$ ]]; }
 
+# Lua-конфиг (hyprland.lua) появился в Hyprland 0.55: на старой версии райс ничего не делает и ничего не пишет об этом
+HYPR_MIN=0.55
+hypr_version() { # версия установленного Hyprland: из пакета, иначе от самой программы; пусто, если не узнать
+  local v
+  v=$(rpm -q --qf '%{VERSION}' hyprland 2>/dev/null) || v=""
+  v=$(printf '%s' "$v" | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?')
+  [ -n "$v" ] || v=$(Hyprland --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1)
+  printf '%s\n' "$v"
+}
+version_lt() { # «0.54.2» < «0.55»
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]
+}
+
 hypr_setup() {
   say "Настраиваю Hyprland"
-  local H="$HOME/.config/hypr" F="$HOME/.config/hypr/hyprland.lua" L="$LAYOUT" tmp
+  local H="$HOME/.config/hypr" F="$HOME/.config/hypr/hyprland.lua" L="$LAYOUT" tmp hv
+  hv=$(hypr_version)
+  if [ -n "$hv" ] && version_lt "$hv" "$HYPR_MIN"; then
+    warn "Hyprland $hv старше $HYPR_MIN: Lua-конфиг (hyprland.lua) в нём не читается, райс работать не будет; нужен Hyprland $HYPR_MIN или новее (COPR ashbuk/Hyprland-Fedora)"
+  fi
   if [ ! -f "$F" ]; then
     if [ -f /usr/share/hypr/hyprland.lua ]; then cp /usr/share/hypr/hyprland.lua "$F"
     else fail "нет $F: запусти Hyprland один раз и повтори установку"; return 1; fi

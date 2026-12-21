@@ -39,6 +39,29 @@ if command -v luac5.4 >/dev/null 2>&1 || command -v luac >/dev/null 2>&1; then
   LUAC=$(command -v luac5.4 || command -v luac)
   check "luac -p monochrome.lua" "$LUAC" -p "$D/config/hypr/monochrome.lua"
 else echo " [skip] luac не установлен"; fi
+# Lua-конфиги выполняются заглушкой Hyprland, которая принимает только то, что принимает настоящий Hyprland (правила сняты с его исходников)
+LUAI=""; for _c in lua5.4 lua5.3 lua luajit texlua; do command -v "$_c" >/dev/null 2>&1 && { LUAI="$_c"; break; }; done
+if [ -n "$LUAI" ]; then
+  check "Hyprland API: monochrome.lua выполняется заглушкой без нарушений (ключи hl.config, кривые, стили анимаций, диспетчеры, опции биндов)" "$LUAI" "$ROOT/tests/hyprland-api/stub.lua" "$D/config/hypr/monochrome.lua"
+  check "Hyprland API: заглушка ловит неверное (мутации: неизвестный ключ, кривая без определения, size «1344x864», опечатка в диспетчере и опции бинда, пружина с малым damping)" bash -c '
+    f=$(mktemp); cat > "$f" <<LUAEOF
+pcall(function() hl.config({ general = { gaps_inn = 3 } }) end)
+pcall(function() hl.animation({ leaf = "windowsIn", enabled = true, speed = 3, bezier = "nope" }) end)
+pcall(function() hl.window_rule({ match = { class = "x" }, size = "1344x864" }) end)
+pcall(function() hl.dsp.window.fullscren({}) end)
+pcall(function() hl.bind("SUPER + X", hl.dsp.exec_cmd("a"), { releas = true }) end)
+pcall(function() hl.curve("a", { type = "spring", mass = 1, stiffness = 90, damping = 0.1 }) end)
+LUAEOF
+    out=$("$0" "$1" "$f" 2>&1); rc=$?; rm -f "$f"
+    [ "$rc" = 1 ] && [ "$(grep -c "^ОШИБКА" <<<"$out")" = 6 ] || { echo "$out"; exit 1; }' "$LUAI" "$ROOT/tests/hyprland-api/stub.lua"
+  check "Hyprland API: перебор настроек rice-settings (каждое значение каждого ключа и случайные сочетания): settings.lua проходит заглушку, waybar.jsonc валиден, hyprlock-clock.conf без пустых значений" python3 -B -I "$ROOT/tests/settings_matrix.py" "$ROOT" "$LUAI"
+else echo " [skip] нет интерпретатора Lua: заглушка Hyprland не запускалась"; fi
+check "Hyprland API: каждое имя hl.* и hl.dsp.* в конфигах, скриптах, QML и установщике существует в Hyprland (в том числе внутри строк для hyprctl dispatch и eval)" python3 -B -I "$ROOT/tests/hyprland-api/scan.py" "$ROOT"
+check "Hyprland API: сверка имён ловит несуществующее (hl.print, hl.dsp.window.fullscren, hl.dsp.nope)" bash -c '
+  t=$(mktemp -d); mkdir -p "$t/tests/hyprland-api" "$t/dotfiles"; cp "$0/tests/hyprland-api/api.lua" "$t/tests/hyprland-api/"
+  printf "hl.print(1)\nhyprctl dispatch \"hl.dsp.window.fullscren({})\"\nx = hl.dsp.nope()\nok = hl.dsp.window.float({})\n" > "$t/dotfiles/a.lua"
+  out=$(python3 -B -I "$0/tests/hyprland-api/scan.py" "$t" 2>&1); rc=$?; rm -rf "$t"
+  [ "$rc" = 1 ] && [ "$(grep -c "^ОШИБКА" <<<"$out")" = 3 ] || { echo "$out"; exit 1; }' "$ROOT"
 
 echo "== theme / theme-gen в изолированном HOME =="
 TMP=$(mktemp -d); trap 'rm -rf "$TMP" "$CHK_OUT"' EXIT
@@ -421,6 +444,17 @@ check "rice-check: порталы KDE и Hyprland без файла выбора
 mkdir -p "$XT/home/.config/xdg-desktop-portal"; printf '[preferred]\ndefault=hyprland;gtk\n' > "$XT/home/.config/xdg-desktop-portal/hyprland-portals.conf"
 RP2=$(env HOME="$XT/home" PATH="$XT/rp/bin:/usr/bin:/bin" bash "$D/local/bin/rice-check" 2>&1)
 check "rice-check: с файлом выбора портала предупреждения про порталы нет" bash -c '! echo "$0" | grep -q "стоят порталы KDE и Hyprland"' "$RP2"
+# версия Hyprland: Lua-конфиг есть только с 0.55
+mkdir -p "$XT/hv/bin"
+printf '#!/bin/bash\n[ "$1" = -q ] && [ "$4" = hyprland ] && { printf "%%s" "$HV"; exit 0; }\nexit 1\n' > "$XT/hv/bin/rpm"; chmod +x "$XT/hv/bin/rpm"
+HV_OLD=$(env HV=0.45.2 HOME="$XT/home" PATH="$XT/hv/bin:/usr/bin:/bin" bash "$D/local/bin/rice-check" 2>&1)
+HV_NEW=$(env HV='0.55.1^git20260601.abc-1' HOME="$XT/home" PATH="$XT/hv/bin:/usr/bin:/bin" bash "$D/local/bin/rice-check" 2>&1)
+check "rice-check: Hyprland 0.45.2 старше 0.55 — ошибка про Lua-конфиг, 0.55.1 (со снимком git в версии) — ok" bash -c 'echo "$0" | grep -q "\[FAIL\] Hyprland 0.45.2 старше 0.55" && echo "$1" | grep -q "\[ ok \] Hyprland 0.55.1 (Lua" && ! echo "$1" | grep -q "старше 0.55"' "$HV_OLD" "$HV_NEW"
+check "install.sh: version_lt сравнивает по версиям, а не по строкам (0.54.2 < 0.55, 0.55.1 и 0.100.0 не меньше, 0.9 меньше)" bash -c '
+  source <(sed -n "/^version_lt() {/,/^}/p" "$0/install.sh")
+  version_lt 0.54.2 0.55 && version_lt 0.45.2 0.55 && version_lt 0.9 0.55 && ! version_lt 0.55 0.55 && ! version_lt 0.55.1 0.55 && ! version_lt 0.100.0 0.55' "$ROOT"
+check "install.sh: на Hyprland старше 0.55 установщик предупреждает, что Lua-конфиг не читается" bash -c '
+  i="$0/install.sh"; grep -q "^HYPR_MIN=0.55$" "$i" && sed -n "/^hypr_setup() {/,/^}/p" "$i" | grep -q "version_lt \"\$hv\" \"\$HYPR_MIN\"" && sed -n "/^hypr_setup() {/,/^}/p" "$i" | grep -q "Lua-конфиг (hyprland.lua) в нём не читается"' "$ROOT"
 rm -rf "$XT"
 check "Waybar: модуль battery в modules-right" bash -c 'jq -e ".\"modules-right\" | index(\"battery\")" "$0" >/dev/null' "$D/config/waybar/config.jsonc"
 check "в стиле Waybar есть #battery" grep -q '#battery' "$D/config/themes/templates/waybar-style.css"
@@ -1866,7 +1900,7 @@ check "rice-settings: мышь и тачпад: умолчания в dump, му
 check "rice-settings: мышь и тачпад: значения попадают в settings.lua как hl.config, жеста нет (ключ tp_gesture убран), всё в try" bash -c 'h="$0/ms2"; rm -rf "$h"; mkdir -p "$h/home/.config/fedoraas"
   r() { HOME="$h/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; f="$h/home/.config/hypr/settings.lua"
   r "$1" set mouse_speed -0.25 && r "$1" set mouse_accel flat && r "$1" set mouse_left 1 && r "$1" set scroll_speed 1.50 && r "$1" set tp_natural 1 && r "$1" set tp_tap 0 && r "$1" set tp_dwt 0 && r "$1" set tp_clickfinger 1 || exit 1
-  for w in "sensitivity = -0.25" "accel_profile = \"flat\"" "left_handed = true" "scroll_factor = 1.5, touchpad = { scroll_factor = 1.5 }" "natural_scroll = true" "tap_to_click = false" "disable_while_typing = false" "clickfinger_behavior = true"; do grep -qF -- "$w" "$f" || { echo "нет: $w"; exit 2; }; done
+  for w in "sensitivity = -0.25" "accel_profile = \"flat\"" "left_handed = true" "scroll_factor = 1.5, touchpad = { scroll_factor = 1.5 }" "natural_scroll = true" "[\"tap-to-click\"] = false" "disable_while_typing = false" "clickfinger_behavior = true"; do grep -qF -- "$w" "$f" || { echo "нет: $w"; exit 2; }; done
   ! grep -v "^try(\|^local function try\|^--" "$f" | grep -q . || exit 3
   r "$1" set mouse_speed 0.00 && grep -qF "sensitivity = 0 " "$f" || exit 4
   ! grep -q "gesture" "$f" || exit 5' "$RSH" "$RS"
@@ -2440,10 +2474,10 @@ EOF
 # rpm: стоят только перечисленные в файле installed
 printf '#!/bin/sh\nfor p in "$@"; do case "$p" in -q) ;; *) grep -qx "$p" "$DEPS_INSTALLED" || exit 1 ;; esac; done\nexit 0\n' > "$DPT/bin/rpm"
 printf '#!/bin/sh\nexec "$@"\n' > "$DPT/bin/sudo"
-printf '#!/bin/sh\necho "dnf $*" >> "$DEPS_CALLS"\nfor p in "$@"; do case "$p" in -*|install) ;; tumbler) ;; *) echo "$p" >> "$DEPS_INSTALLED" ;; esac; done\nexit 0\n' > "$DPT/bin/dnf"
+printf '#!/bin/sh\n[ "$1" = -q ] && [ "$2" = repoquery ] && { [ -f "$DEPS_AVAIL" ] && cat "$DEPS_AVAIL"; exit 0; }\necho "dnf $*" >> "$DEPS_CALLS"\nfor p in "$@"; do case "$p" in -*|install) ;; tumbler) ;; *) echo "$p" >> "$DEPS_INSTALLED" ;; esac; done\nexit 0\n' > "$DPT/bin/dnf"
 chmod +x "$DPT/bin/"*
 export DPT RICEB
-dr() { PATH="$DPT/bin:$PATH" HOME="$DPT/home" RICE_PKG_LIST="$DPT/list" DEPS_INSTALLED="$DPT/inst" DEPS_CALLS="$DPT/calls" bash "$RICEB" deps "$@"; }
+dr() { PATH="$DPT/bin:$PATH" HOME="$DPT/home" RICE_PKG_LIST="$DPT/list" DEPS_INSTALLED="$DPT/inst" DEPS_CALLS="$DPT/calls" DEPS_AVAIL="$DPT/avail" bash "$RICEB" deps "$@"; }
 export -f dr
 check "rice deps: показывает, каких пакетов не хватает (без пакетов экрана блокировки), count и list ничего не ставят" bash -c '
   printf "hyprland\nwtype\n" > "$DPT/inst"; : > "$DPT/calls"
@@ -2452,6 +2486,12 @@ check "rice deps: показывает, каких пакетов не хват�
   [ "$(dr count)" = 2 ] && [ "$(dr count --lock)" = 3 ] && [ ! -s "$DPT/calls" ] || exit 3
   printf "hyprland\n" > "$DPT/inst"; out=$(dr list); grep -q "hyprland.*сеанс" <<<"$out" && exit 4
   printf "hyprland\nwtype\ngvfs\ntumbler\n" > "$DPT/inst"; [ "$(dr count)" = 0 ] && dr list | grep -q "все пакеты"'
+check "rice deps: помечает пакеты, которых нет в репозиториях Fedora (по dnf repoquery); без ответа dnf ничего не помечает и repoquery не считается установкой" bash -c '
+  printf "hyprland\n" > "$DPT/inst"; : > "$DPT/calls"; rm -f "$DPT/avail"
+  out=$(dr list); ! grep -q "нет в репозиториях" <<<"$out" || { echo "$out"; exit 1; }
+  printf "wtype\ngvfs\n" > "$DPT/avail"
+  out=$(dr list); grep -q "tumbler .*превью  \[нет в репозиториях Fedora: не поставится\]" <<<"$out" && ! grep -q "gvfs .*нет в репозиториях" <<<"$out" && ! grep -q "wtype .*нет в репозиториях" <<<"$out" || { echo "$out"; exit 2; }
+  [ ! -s "$DPT/calls" ] && ! grep -qx tumbler "$DPT/inst"; r=$?; rm -f "$DPT/avail"; exit $r'
 check "rice deps --yes: ставит недостающее одной командой dnf, честно называет то, что не поставилось; без «y» ничего не ставит" bash -c '
   printf "hyprland\n" > "$DPT/inst"; : > "$DPT/calls"
   out=$(dr --yes); rc=$?

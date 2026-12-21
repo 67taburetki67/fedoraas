@@ -35,7 +35,7 @@ hl.config({
 })
 
 -- анимации
-hl.curve("soft", { type = "spring", mass = 1, stiffness = 90, dampening = 14 })
+hl.curve("soft", { type = "spring", mass = 1, stiffness = 90, damping = 14, dampening = 14 })   -- damping в новых версиях, dampening в прежних: хватает обоих
 -- easeOutQuint в анимациях ниже: задаём кривую сами, чтобы не зависеть от встроенных имён (повторное объявление безвредно)
 pcall(hl.curve, "easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })
 
@@ -116,7 +116,8 @@ hl.bind(mod .. " + SHIFT + F6", hl.dsp.exec_cmd(osd .. "briup"),   { repeating =
 -- продолжит работать, а в журнале Hyprland появится строка «fedoraas: ...».
 local function safe(what, fn)
   local ok, err = pcall(fn)
-  if not ok then hl.print("fedoraas: " .. what .. ": " .. tostring(err)) end
+  -- в таблице hl функции print нет (переопределён только глобальный print): с ней обработчик ошибки сам падал и обрывал остаток конфига
+  if not ok then print("fedoraas: " .. what .. ": " .. tostring(err)) end
 end
 
 -- игровой режим: SUPER+G (сам включается, пока открыто окно игры Steam или gamescope; подробности в README)

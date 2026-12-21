@@ -25,11 +25,18 @@ up() {
       [ -x "$HOME/.local/bin/rice-scratchd" ] && command -v python3 >/dev/null 2>&1 && start scratchd "$HOME/.local/bin/rice-scratchd" ;;
     polkit)
       # агент polkit: без него окна «введи пароль» (монтирование дисков, pkexec, системные настройки) не появляются
-      pgrep -f "${RICE_POLKIT_PAT:-polkit.*(agent|authentication)|hyprpolkitagent|lxqt-policykit-agent}" >/dev/null 2>&1 && return 0
+      pgrep -f "${RICE_POLKIT_PAT:-polkit.*(agent|authentication)|hyprpolkitagent|xfce-polkit|lxqt-policykit-agent}" >/dev/null 2>&1 && return 0
       local b
       for b in /usr/libexec/hyprpolkitagent /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/libexec/polkit-gnome-authentication-agent-1 \
-               /usr/libexec/kf6/polkit-kde-authentication-agent-1 /usr/libexec/polkit-kde-authentication-agent-1 /usr/bin/lxqt-policykit-agent "$(command -v hyprpolkitagent 2>/dev/null)"; do
-        [ -n "$b" ] && [ -x "$b" ] && { start polkit "$b"; return 0; }
+               /usr/libexec/kf6/polkit-kde-authentication-agent-1 /usr/libexec/polkit-kde-authentication-agent-1 /usr/libexec/xfce-polkit /usr/libexec/xfce-polkit/xfce-polkit /usr/lib/xfce-polkit/xfce-polkit \
+               /usr/bin/xfce-polkit /usr/bin/lxqt-policykit-agent "$(command -v hyprpolkitagent 2>/dev/null)"; do
+        [ -n "$b" ] && [ -f "$b" ] && [ -x "$b" ] && { start polkit "$b"; return 0; }
+      done
+      # точный путь агента в Fedora не проверен, поэтому ищем его в списке файлов установленного пакета
+      local pk
+      for pk in xfce-polkit mate-polkit lxqt-policykit; do
+        b=$(rpm -ql "$pk" 2>/dev/null | grep -E '/(xfce-polkit|polkit-mate-authentication-agent-1|lxqt-policykit-agent)$' | while IFS= read -r f; do [ -f "$f" ] && [ -x "$f" ] && { echo "$f"; break; }; done)
+        [ -n "$b" ] && { start polkit "$b"; return 0; }
       done ;;
     mic)
       # виртуальный микрофон саундпада как микрофон по умолчанию (страница «Звуки»): один раз при входе, в фоне, без ошибок;
@@ -80,7 +87,7 @@ stop_one() {
     gamed) pkill -f "$HOME/.local/bin/game daemon" 2>/dev/null ;;
     lid) pkill -f "$HOME/.local/bin/rice-lid" 2>/dev/null ;;
     scratchd) pkill -f "$HOME/.local/bin/rice-scratchd" 2>/dev/null ;;
-    polkit) pkill -f 'hyprpolkitagent|polkit-gnome-authentication-agent|polkit-kde-authentication-agent|lxqt-policykit-agent' 2>/dev/null ;;
+    polkit) pkill -f 'hyprpolkitagent|polkit-gnome-authentication-agent|polkit-kde-authentication-agent|xfce-polkit|lxqt-policykit-agent' 2>/dev/null ;;
     clip) pkill -f "$HOME/.local/bin/rice-clip watch" 2>/dev/null; pkill -f "wl-paste .*--watch .*rice-clip" 2>/dev/null ;;
     idle) pkill -x hypridle 2>/dev/null ;;
     mic|autostart) ;;   # разовые действия при входе: останавливать нечего
@@ -151,7 +158,7 @@ case "${1:-}" in
     if pgrep -f "local/bin/game daemon" >/dev/null; then echo "gamed        работает"; else echo "gamed        НЕ запущен"; fi
     # крышка и гашение экрана нужны не везде (ноутбук, hypridle, выбор на странице «Питание»): о них молчим, пока не запущены
     if pgrep -f "local/bin/rice-clip watch" >/dev/null; then echo "clip         работает ($("$HOME/.local/bin/rice-clip" status 2>/dev/null | awk '{ print $2 }') записей в истории буфера)"; else echo "clip         НЕ запущен (история буфера не пишется)"; fi
-    if pgrep -f "${RICE_POLKIT_PAT:-polkit.*(agent|authentication)|hyprpolkitagent|lxqt-policykit-agent}" >/dev/null; then echo "polkit       работает (окна «введи пароль»)"; else echo "polkit       НЕ запущен (нет агента: окна «введи пароль» не появятся; пакет lxqt-policykit или polkit-kde, rice deps)"; fi
+    if pgrep -f "${RICE_POLKIT_PAT:-polkit.*(agent|authentication)|hyprpolkitagent|xfce-polkit|lxqt-policykit-agent}" >/dev/null; then echo "polkit       работает (окна «введи пароль»)"; else echo "polkit       НЕ запущен (нет агента: окна «введи пароль» не появятся; пакет xfce-polkit или polkit-kde, rice deps)"; fi
     if pgrep -f "local/bin/rice-scratchd" >/dev/null; then echo "scratchd     работает (окна Telegram/Discord)"; else echo "scratchd     НЕ запущен (файл из чата откроется на скрытом столе, размер окна не запомнится)"; fi
     pgrep -f "local/bin/rice-lid" >/dev/null && echo "lid          работает (крышка: $(setting power_lid logout))"
     pgrep -x hypridle >/dev/null && echo "idle         работает (экран гаснет через $(setting power_screen_off 5) мин)"

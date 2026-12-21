@@ -2464,12 +2464,12 @@ check "rice deps --yes: ставит недостающее одной кома�
 check "rice deps: без списка пакетов подсказывает запустить install.sh, неверный аргумент отвергается" bash -c '
   ! PATH="$DPT/bin:$PATH" HOME="$DPT/home" RICE_PKG_LIST="$DPT/нет" bash "$RICEB" deps 2>"$DPT/err" && grep -q "install.sh" "$DPT/err" || exit 1
   ! dr --bogus 2>/dev/null'
-check "install.sh: список packages.list пишется всегда (с --no-packages тоже), в нём gvfs, udisks2, thunar-volman, tumbler, gvfs-mtp, агент polkit (в Fedora нет hyprpolkitagent: берётся стоящий, иначе lxqt-policykit) и пакеты экрана блокировки отдельной группой" bash -c '
+check "install.sh: список packages.list пишется всегда (с --no-packages тоже), в нём gvfs, udisks2, thunar-volman, tumbler, gvfs-mtp, агент polkit (в Fedora нет hyprpolkitagent: берётся стоящий, иначе xfce-polkit) и пакеты экрана блокировки отдельной группой" bash -c '
   i="$0/install.sh"; t=$(mktemp -d)
   { grep -E "^(CRITICAL|OPTIONAL|APPS|LOCKP|POLKIT_AGENT)=" "$i"; sed -n "/^feature() {/,/^}/p" "$i"; sed -n "/^write_pkg_list() {/,/^}/p" "$i"; echo write_pkg_list; } > "$t/x.sh"
   XDG_CONFIG_HOME="$t" bash "$t/x.sh" || exit 1
   f="$t/fedoraas/packages.list"
-  for p in gvfs gvfs-mtp udisks2 thunar-volman tumbler lxqt-policykit thunar-archive-plugin wtype; do grep -q "^[a-z]*|$p|." "$f" || { echo "нет $p"; exit 2; }; done
+  for p in gvfs gvfs-mtp udisks2 thunar-volman tumbler xfce-polkit thunar-archive-plugin wtype; do grep -q "^[a-z]*|$p|." "$f" || { echo "нет $p"; exit 2; }; done
   grep -q "^lockp|hyprlock|" "$f" && grep -q "^critical|hyprland|" "$f" && ! grep -q "^[a-z]*|[^|]*|$" "$f" || exit 3
   grep -q "^write_pkg_list$" "$i" && [ "$(grep -n "^write_pkg_list$" "$i" | cut -d: -f1)" -lt "$(grep -n "&& packages$" "$i" | cut -d: -f1)" ]' "$ROOT"
 cat > "$DPT/pk.sh" <<'PKEOF'
@@ -2482,6 +2482,16 @@ grep -q "^polkit .*/hyprpolkitagent$" "$h/sup" || { cat "$h/sup" 2>/dev/null; pg
 grep -qE '^ALL="[^"]* polkit ' "$RICEB" && grep -q "polkit) pkill" "$RICEB" && grep -q "polkit       " "$RICEB"
 PKEOF
 check "rice up polkit: запускает найденный агент под надзором, rice stop и status знают службу" bash "$DPT/pk.sh"
+cat > "$DPT/pk2.sh" <<'PKEOF'
+# путь агента в Fedora не проверен: если его нет в списке известных мест, `rice up polkit` ищет файл в списке пакета (rpm -ql)
+h="$DPT/pk2"; rm -rf "$h"; mkdir -p "$h/bin" "$h/home/.local/bin" "$h/run" "$h/pkg/xfce-polkit"
+printf '#!/bin/sh\necho "$*" >> "%s/sup"\n' "$h" > "$h/home/.local/bin/supervise"; chmod +x "$h/home/.local/bin/supervise"
+printf '#!/bin/sh\nexec sleep 1\n' > "$h/pkg/xfce-polkit/xfce-polkit"; chmod +x "$h/pkg/xfce-polkit/xfce-polkit"
+printf '#!/bin/sh\n[ "$1" = -ql ] && [ "$2" = xfce-polkit ] && { echo "%s/pkg/xfce-polkit"; echo "%s/pkg/xfce-polkit/xfce-polkit"; echo "/usr/share/doc/xfce-polkit/README"; }\n' "$h" "$h" > "$h/bin/rpm"; chmod +x "$h/bin/rpm"
+RICE_POLKIT_PAT="^нет-такого-агента$" HOME="$h/home" XDG_RUNTIME_DIR="$h/run" PATH="$h/bin:$PATH" bash "$RICEB" up polkit; sleep 0.4
+grep -q "^polkit .*/pkg/xfce-polkit/xfce-polkit$" "$h/sup" || { cat "$h/sup" 2>/dev/null; exit 1; }
+PKEOF
+check "rice up polkit: агента нет в известных местах, берёт исполняемый файл из списка файлов пакета (rpm -ql), каталог пропускает" bash "$DPT/pk2.sh"
 rm -rf "${DPT:?}"
 unset DPT RICEB
 

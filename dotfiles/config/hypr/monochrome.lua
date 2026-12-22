@@ -135,8 +135,11 @@ end)
 -- следующий Tab через пару секунд начинает всё заново. Каждое отпускание SUPER оставляет отметку rice-switch.rel: так быстрый тап,
 -- у которого SUPER отпустили раньше, чем rice-switch успел записать состояние, не считается началом долгого переключения.
 -- Python запускается только если переключение идёт (есть файл состояния).
+-- transparent = true обязателен: в Hyprland 0.57 бинд, чей полный набор клавиш сейчас зажат, «затеняется» любым другим событием
+-- клавиатуры (Tab нажали и отпустили), и release-бинд на сам SUPER после SUPER+Tab молча не срабатывает (m_shadowed в keybinds/Manager.cpp,
+-- shadowBinds пропускает только binds с флагом transparent).
 safe("window switcher release", function()
-  hl.bind(mod .. " + Super_L", hl.dsp.exec_cmd("sh -c 'r=\"${XDG_RUNTIME_DIR:-/tmp}\"; touch \"$r/rice-switch.rel\"; [ -e \"$r/rice-switch.json\" ] && exec \"$HOME/.local/bin/rice-switch\" commit'"), { release = true })
+  hl.bind(mod .. " + Super_L", hl.dsp.exec_cmd("sh -c 'r=\"${XDG_RUNTIME_DIR:-/tmp}\"; touch \"$r/rice-switch.rel\"; [ -e \"$r/rice-switch.json\" ] && exec \"$HOME/.local/bin/rice-switch\" commit'"), { release = true, transparent = true })
 end)
 
 -- скрытые рабочие столы поверх игры: Telegram на SUPER+T, Discord на SUPER+Y, повторное нажатие прячет

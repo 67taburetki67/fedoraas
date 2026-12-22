@@ -2354,7 +2354,7 @@ check "SUPER+Tab: бинды Tab, Shift+Tab и отпускание SUPER зов
   l="$0/config/hypr/monochrome.lua"; q="$0/config/quickshell"
   grep -F "hl.bind(" "$l" | grep -F "\" + Tab\"" | grep -qF "sw .. \"tab\"" &&
   grep -F "hl.bind(" "$l" | grep -F "\" + SHIFT + Tab\"" | grep -qF "tab back" &&
-  grep -F "hl.bind(" "$l" | grep -F "Super_L" | grep -F "release = true" | grep -q "rice-switch.json" &&
+  grep -F "hl.bind(" "$l" | grep -F "Super_L" | grep -F "release = true" | grep -F "transparent = true" | grep -q "rice-switch.json" &&
   grep -q "safe(\"window switcher\"" "$l" && grep -q "namespace = \"switcher\"" "$l" &&
   grep -q "target: \"switcher\"" "$q/Switcher.qml" && grep -q "ScreencopyView" "$q/Switcher.qml" && grep -q "rice-switch" "$q/Switcher.qml" &&
   grep -q "\"cancel\"" "$q/Switcher.qml" && grep -q "\"commit\"" "$q/Switcher.qml" && grep -q "\"pick\"" "$q/Switcher.qml" &&

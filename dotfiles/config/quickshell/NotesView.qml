@@ -257,7 +257,7 @@ Scope {
   IpcHandler {
     target: "notes"
     function toggle(): void { nt.open = !nt.open }
-    function show(): void { nt.open = true }
+    function reveal(): void { nt.open = true }
     function hide(): void { nt.open = false }
   }
 

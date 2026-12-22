@@ -379,7 +379,7 @@ ShellRoot {
   IpcHandler {
     target: "widgets"
     function toggle(): void { root.shown = !root.shown }
-    function show(): void { root.shown = true }
+    function reveal(): void { root.shown = true }
     function hide(): void { root.shown = false }
   }
 
@@ -485,7 +485,7 @@ ShellRoot {
   }
   Process {
     id: wProc
-    command: ["curl", "-s", "--max-time", "8", "wttr.in/" + encodeURIComponent(root.cfg.settings.city) + "?format=j1"]
+    command: ["curl", "-s", "--max-time", "8", "https://wttr.in/" + encodeURIComponent(root.cfg.settings.city) + "?format=j1"]
     stdout: StdioCollector {
       onStreamFinished: {
         try {

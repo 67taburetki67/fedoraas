@@ -13,11 +13,19 @@
 # RICE_SWITCH_REL (файл, который бинд отпускания SUPER «трогает» при каждом отпускании).
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 
-RUN = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+RUN = os.environ.get("XDG_RUNTIME_DIR")
+if not RUN:
+    # без сеансового каталога не кладём файлы в общий /tmp под предсказуемым именем: туда может заранее лечь чужой файл или ссылка
+    RUN = os.path.join("/tmp", "rice-switch-%d" % os.getuid())
+    try:
+        os.makedirs(RUN, mode=0o700, exist_ok=True)
+    except OSError:
+        pass
 HYPRCTL = os.environ.get("RICE_HYPRCTL") or "hyprctl"
 QS = os.environ.get("RICE_SWITCH_QS") or "quickshell"
 STATE = os.environ.get("RICE_SWITCH_STATE") or os.path.join(RUN, "rice-switch.json")
@@ -94,7 +102,14 @@ def special_shown(name):
     return (m.get("specialWorkspace") or {}).get("name") == name
 
 
+ADDR_RE = re.compile(r"0x[0-9a-fA-F]{1,16}")
+WS_RE = re.compile(r"special:[A-Za-z0-9_.-]{1,64}")
+
+
 def focus_once(addr):
+    # адрес идёт в Lua-строку для hyprctl dispatch: пускаем только вид 0x1a2b, остальное (в том числе из чужого файла состояния) отвергаем
+    if not isinstance(addr, str) or not ADDR_RE.fullmatch(addr):
+        return False
     if active_addr() == addr:
         return True
     for sel in ("address:" + addr, addr):
@@ -106,7 +121,7 @@ def focus_once(addr):
 
 def go(win):
     """Перейти на окно. Окно на скрытом столе, который сейчас не на экране, сначала показываем."""
-    if win["special"] and special_shown(win["ws"]) is False:
+    if win["special"] and WS_RE.fullmatch(str(win["ws"])) and special_shown(win["ws"]) is False:
         hypr("dispatch", 'hl.dsp.workspace.toggle_special("%s")' % win["ws"][len("special:"):])
     return focus_once(win["address"])
 

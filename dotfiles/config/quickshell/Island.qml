@@ -133,7 +133,7 @@ Scope {
     function dismiss(): void { isl.setKind(""); }
   }
 
-  Timer { id: closeTimer; interval: 360; onTriggered: { if (!isl.open) isl.shown = false; } }
+  Timer { id: closeTimer; interval: Math.max(Fx.islandDur(true), Fx.islandDur(false)) + 60; onTriggered: { if (!isl.open) isl.shown = false; } }
   Timer { interval: 1000; running: isl.kind === "clock"; repeat: true; onTriggered: isl.now = new Date() }
   Timer { interval: isl.kind === "clock" ? 1500 : 1000; running: isl.open; repeat: true; onTriggered: isl.refresh() }
 
@@ -433,7 +433,7 @@ Scope {
         onProfileSet: name => isl.run(["bash", isl.scripts + "/power.sh", "set", name])
         onOpenSettings: {
           isl.setKind("");
-          isl.run(["quickshell", "ipc", "call", "quicksettings", "show"]);
+          isl.run(["quickshell", "ipc", "call", "quicksettings", "reveal"]);
         }
       }
       IslandGame {

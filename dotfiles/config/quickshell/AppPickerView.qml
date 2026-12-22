@@ -59,6 +59,7 @@ Item {
   MouseArea { anchors.fill: parent }   // клики по пустому месту окна не должны закрывать его через подложку
 
   Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     x: 24; y: 20
     text: "добавить приложение"
     color: v.cBright
@@ -96,6 +97,7 @@ Item {
       onAccepted: if (v.filtered.length > 0) v.picked(v.filtered[0])
     }
     Text {
+      textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
       anchors.fill: parent
       anchors.margins: 12
       verticalAlignment: Text.AlignVCenter
@@ -142,6 +144,7 @@ Item {
           visible: status === Image.Ready
         }
         Text {
+          textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
           anchors.centerIn: parent
           visible: rowIcon.status !== Image.Ready
           text: modelData.name.charAt(0).toUpperCase()
@@ -152,6 +155,7 @@ Item {
         }
       }
       Text {
+        textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
         x: 52
         y: modelData.sub ? 6 : 14
         width: parent.width - 64
@@ -163,6 +167,7 @@ Item {
         renderType: Text.NativeRendering
       }
       Text {
+        textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
         x: 52; y: 26
         width: parent.width - 64
         visible: !!modelData.sub
@@ -182,6 +187,7 @@ Item {
       }
     }
     Text {
+      textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
       anchors.centerIn: parent
       visible: v.filtered.length === 0
       text: "ничего не найдено: добавь свою команду ниже"
@@ -194,6 +200,7 @@ Item {
 
   // своя команда
   Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     x: 24; y: 452
     text: "или своя команда"
     color: v.cDim
@@ -217,6 +224,7 @@ Item {
       onAccepted: cmdIn.forceActiveFocus()
     }
     Text {
+      textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
       anchors.fill: parent; anchors.margins: 10
       verticalAlignment: Text.AlignVCenter
       visible: nameIn.text === ""
@@ -241,6 +249,7 @@ Item {
       onAccepted: v.submitCustom()
     }
     Text {
+      textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
       anchors.fill: parent; anchors.margins: 10
       verticalAlignment: Text.AlignVCenter
       visible: cmdIn.text === ""
@@ -255,6 +264,7 @@ Item {
     antialiasing: true
     color: addArea.containsMouse ? v.cBright : v.cFg
     Text {
+      textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
       anchors.centerIn: parent
       text: "добавить"
       color: v.cSurface

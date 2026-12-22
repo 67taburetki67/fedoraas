@@ -31,7 +31,7 @@ Scope {
   }
 
   function actionList(th) {
-    const ipc = n => ["quickshell", "ipc", "call", n, "show"];
+    const ipc = n => ["quickshell", "ipc", "call", n, "reveal"];
     const a = [
       { name: "Заметки", sub: "доски заметок", kw: "notes заметки доска", cmd: ipc("notes"), key: "a:notes" },
       { name: "Плеер", sub: "музыка и визуализатор", kw: "player music музыка плеер", cmd: ipc("player"), key: "a:player" },
@@ -213,7 +213,7 @@ Scope {
   IpcHandler {
     target: "launcher"
     function toggle(): void { ln.open = !ln.open }
-    function show(): void { ln.open = true }
+    function reveal(): void { ln.open = true }
     function hide(): void { ln.open = false }
   }
 
@@ -230,6 +230,7 @@ Scope {
   Timer { id: confirmTimer; interval: 3000; onTriggered: { ln.confirmKey = ""; ln.hint = ""; } }
 
   component Txt: Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     color: Theme.fg
     font.family: ln.ff
   }

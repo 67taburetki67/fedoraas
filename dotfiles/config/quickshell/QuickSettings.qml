@@ -203,7 +203,7 @@ Scope {
   IpcHandler {
     target: "quicksettings"
     function toggle(): void { qk.shown = !qk.shown }
-    function show(): void { qk.shown = true }
+    function reveal(): void { qk.shown = true }
     function wifi(): void { qk.shown = true; qk.openPage("wifi") }   // из острова сети: сразу страница Wi-Fi
     function hide(): void { qk.shown = false }
   }
@@ -409,6 +409,7 @@ Scope {
   }
 
   component Txt: Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     color: Theme.fg
     font.family: qk.ff
   }

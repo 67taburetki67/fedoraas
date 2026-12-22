@@ -50,6 +50,7 @@ Item {
       visible: status === Image.Ready
     }
     Text {
+      textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
       anchors.centerIn: parent
       visible: img.status !== Image.Ready
       text: t.name.charAt(0).toUpperCase()
@@ -61,6 +62,7 @@ Item {
   }
 
   Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     x: 0
     y: bg.y + bg.height + t.size * 0.08
     width: t.width

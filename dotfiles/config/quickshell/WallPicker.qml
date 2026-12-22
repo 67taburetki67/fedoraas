@@ -66,7 +66,7 @@ Scope {
   IpcHandler {
     target: "wallpick"
     function toggle(): void { wk.shown = !wk.shown }
-    function show(): void { wk.shown = true }
+    function reveal(): void { wk.shown = true }
     function hide(): void { wk.shown = false }
   }
 
@@ -143,8 +143,9 @@ Scope {
           }
         }
 
-        Text { x: 28; y: 20; text: "Обои"; color: Theme.fg; font.family: wk.ff; font.pixelSize: 24 }
+        Text { textFormat: Text.PlainText; x: 28; y: 20; text: "Обои"; color: Theme.fg; font.family: wk.ff; font.pixelSize: 24 }
         Text {
+          textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
           anchors.right: parent.right
           anchors.rightMargin: 28
           y: 28
@@ -195,6 +196,7 @@ Scope {
                 smooth: true
               }
               Text {
+                textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
                 anchors.centerIn: parent
                 visible: modelData.thumb === "-"
                 text: wk.badge[modelData.kind] || ""
@@ -210,7 +212,7 @@ Scope {
                 height: 28
                 radius: 14
                 color: Qt.rgba(0, 0, 0, 0.62)
-                Text { id: badgeTxt; anchors.centerIn: parent; text: wk.badge[modelData.kind] || ""; font.pixelSize: 15 }
+                Text { textFormat: Text.PlainText; id: badgeTxt; anchors.centerIn: parent; text: wk.badge[modelData.kind] || ""; font.pixelSize: 15 }
               }
               Rectangle {
                 anchors.left: parent.left
@@ -221,6 +223,7 @@ Scope {
                 radius: 12
                 color: Qt.rgba(0, 0, 0, 0.62)
                 Text {
+                  textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
                   anchors.fill: parent
                   anchors.leftMargin: 10
                   anchors.rightMargin: 10
@@ -241,6 +244,7 @@ Scope {
         }
 
         Text {
+          textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
           anchors.centerIn: strip
           visible: wk.items.length === 0
           width: strip.width - 40
@@ -253,6 +257,7 @@ Scope {
         }
 
         Text {
+          textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
           x: 28
           y: parent.height - 46
           width: parent.width * 0.5
@@ -263,6 +268,7 @@ Scope {
           font.pixelSize: 15
         }
         Text {
+          textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
           anchors.right: parent.right
           anchors.rightMargin: 28
           y: parent.height - 44

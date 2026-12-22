@@ -78,7 +78,7 @@ Scope {
   IpcHandler {
     target: "clip"
     function toggle(): void { cp.shown = !cp.shown }
-    function show(): void { cp.shown = true }
+    function reveal(): void { cp.shown = true }
     function hide(): void { cp.shown = false }
   }
 

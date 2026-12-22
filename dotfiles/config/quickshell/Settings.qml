@@ -53,7 +53,7 @@ Scope {
   IpcHandler {
     target: "settings"
     function toggle(): void { st.shown = !st.shown }
-    function show(): void { st.shown = true }
+    function reveal(): void { st.shown = true }
     function hide(): void { st.shown = false }
   }
 
@@ -110,7 +110,7 @@ Scope {
         transform: Translate { x: Fx.dx(box.p, st.shown); y: Fx.dy(box.p, st.shown) }
         MouseArea { anchors.fill: parent }
 
-        Text { x: 28; y: 24; text: "настройки"; color: Theme.fg; font.family: st.ff; font.pixelSize: 20 }
+        Text { textFormat: Text.PlainText; x: 28; y: 24; text: "настройки"; color: Theme.fg; font.family: st.ff; font.pixelSize: 20 }
 
         Column {
           x: 28

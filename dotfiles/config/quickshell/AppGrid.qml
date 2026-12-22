@@ -34,6 +34,7 @@ Item {
   }
 
   Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     x: g.m; y: g.m
     text: "приложения"
     color: g.cDim
@@ -67,6 +68,7 @@ Item {
   }
 
   Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     visible: g.apps.length === 0
     x: g.m; y: g.contentTop
     width: g.availW

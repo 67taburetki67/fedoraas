@@ -31,7 +31,7 @@ Scope {
   IpcHandler {
     target: "cheatsheet"
     function toggle(): void { cs.shown = !cs.shown }
-    function show(): void { cs.shown = true }
+    function reveal(): void { cs.shown = true }
     function hide(): void { cs.shown = false }
   }
 
@@ -79,7 +79,7 @@ Scope {
         transform: Translate { x: Fx.dx(box.p, cs.shown); y: Fx.dy(box.p, cs.shown) }
         MouseArea { anchors.fill: parent }
 
-        Text { x: 28; y: 24; text: "шпаргалка клавиш"; color: Theme.fg; font.family: cs.ff; font.pixelSize: 20 }
+        Text { textFormat: Text.PlainText; x: 28; y: 24; text: "шпаргалка клавиш"; color: Theme.fg; font.family: cs.ff; font.pixelSize: 20 }
         Rectangle {
           anchors.right: parent.right
           anchors.rightMargin: 28
@@ -101,6 +101,7 @@ Scope {
             onTextChanged: cs.query = text
           }
           Text {
+            textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
             anchors.fill: parent
             anchors.margins: 10
             verticalAlignment: Text.AlignVCenter
@@ -130,7 +131,7 @@ Scope {
                 visible: cs.count(modelData) > 0
                 width: (flow.width - 24) / 2
                 spacing: 8
-                Text { text: modelData.title; color: Theme.dim; font.family: cs.ff; font.pixelSize: 13 }
+                Text { textFormat: Text.PlainText; text: modelData.title; color: Theme.dim; font.family: cs.ff; font.pixelSize: 13 }
                 Repeater {
                   model: modelData.items
                   Row {
@@ -143,9 +144,10 @@ Scope {
                       radius: 9
                       color: Theme.surface
                       border.color: Theme.line
-                      Text { anchors.centerIn: parent; text: modelData.keys; color: Theme.fg; font.family: cs.ff; font.pixelSize: 12 }
+                      Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: modelData.keys; color: Theme.fg; font.family: cs.ff; font.pixelSize: 12 }
                     }
                     Text {
+                      textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
                       width: parent.width - 212
                       height: 28
                       verticalAlignment: Text.AlignVCenter

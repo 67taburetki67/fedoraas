@@ -69,6 +69,7 @@ Item {
     border.color: root.cLine
 
     Text {
+      textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
       visible: root.notice
       anchors.centerIn: parent
       text: root.kind === "mic" ? "mic" : "game"
@@ -151,6 +152,7 @@ Item {
   }
 
   Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     x: 76
     y: 15
     text: root.title
@@ -163,6 +165,7 @@ Item {
   // ползунок
   // для mic и game вместо ползунка крупное слово
   Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     visible: root.notice
     x: 76
     y: 34
@@ -225,6 +228,7 @@ Item {
   }
 
   Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     visible: !root.notice
     x: root.width - 16 - 56
     width: 56

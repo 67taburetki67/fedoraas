@@ -109,7 +109,7 @@ Scope {
   IpcHandler {
     target: "player"
     function toggle(): void { pl.shown = !pl.shown }
-    function show(): void { pl.shown = true }
+    function reveal(): void { pl.shown = true }
     function hide(): void { pl.shown = false }
     function demoMode(): void { pl.toggleDemo(); pl.shown = true }
   }
@@ -208,6 +208,7 @@ Scope {
   }
 
   component Txt: Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     color: Theme.fg
     font.family: pl.ff
   }
@@ -271,6 +272,7 @@ Scope {
   }
 
   component Note: Text {
+    textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
     id: n
     property real baseY: 0
     property int dur: 3000

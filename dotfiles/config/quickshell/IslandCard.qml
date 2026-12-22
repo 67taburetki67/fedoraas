@@ -82,6 +82,7 @@ Item {
       visible: opacity > 0.01
 
       Text {
+        textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
         x: 24; y: 14
         text: root.timeText
         color: root.cBright
@@ -90,6 +91,7 @@ Item {
         renderType: Text.NativeRendering
       }
       Text {
+        textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
         x: 26; y: 70
         width: 200
         elide: Text.ElideRight
@@ -109,14 +111,14 @@ Item {
           width: 126; height: 32; radius: 16; antialiasing: true
           color: root.dnd ? root.cBright : (dndArea.containsMouse ? root.cFaint : root.cSurface2)
           border.width: 1; border.color: root.cLine
-          Text { anchors.centerIn: parent; text: "не беспокоить"; color: root.dnd ? root.cSurface : root.cFg; font.family: root.fontFamily; font.pixelSize: 11; renderType: Text.NativeRendering }
+          Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "не беспокоить"; color: root.dnd ? root.cSurface : root.cFg; font.family: root.fontFamily; font.pixelSize: 11; renderType: Text.NativeRendering }
           MouseArea { id: dndArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.dndToggle() }
         }
         Rectangle {
           width: 112; height: 32; radius: 16; antialiasing: true
           color: root.lite ? root.cBright : (liteArea.containsMouse ? root.cFaint : root.cSurface2)
           border.width: 1; border.color: root.cLine
-          Text { anchors.centerIn: parent; text: "лёгкий режим"; color: root.lite ? root.cSurface : root.cFg; font.family: root.fontFamily; font.pixelSize: 11; renderType: Text.NativeRendering }
+          Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "лёгкий режим"; color: root.lite ? root.cSurface : root.cFg; font.family: root.fontFamily; font.pixelSize: 11; renderType: Text.NativeRendering }
           MouseArea { id: liteArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.liteToggle() }
         }
       }
@@ -128,6 +130,7 @@ Item {
 
         // что играет
         Text {
+          textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
           x: 24; y: 118
           width: 250
           elide: Text.ElideRight
@@ -138,6 +141,7 @@ Item {
           renderType: Text.NativeRendering
         }
         Text {
+          textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
           x: 24; y: 140
           width: 250
           visible: root.hasPlayer
@@ -164,7 +168,7 @@ Item {
               width: 44; height: 34; radius: 17; antialiasing: true
               color: modelData.s === "play" ? (ma.containsMouse ? "#ffffff" : root.cBright) : (ma.containsMouse ? root.cFaint : root.cSurface2)
               border.width: 1; border.color: root.cLine
-              Text { anchors.centerIn: parent; text: modelData.t; color: modelData.s === "play" ? root.cSurface : root.cFg; font.family: root.fontFamily; font.pixelSize: 12; renderType: Text.NativeRendering }
+              Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: modelData.t; color: modelData.s === "play" ? root.cSurface : root.cFg; font.family: root.fontFamily; font.pixelSize: 12; renderType: Text.NativeRendering }
               MouseArea {
                 id: ma
                 anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -222,6 +226,7 @@ Item {
           }
         }
         Text {
+          textFormat: Text.PlainText   // текст из сети, окон и файлов не должен разбираться как HTML
           x: root.expandedW - 24 - 44; y: 168; width: 44; height: 34
           horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
           text: root.muted ? "—" : root.volume + "%"

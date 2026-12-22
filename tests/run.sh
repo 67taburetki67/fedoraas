@@ -2305,6 +2305,51 @@ check "IPC Quickshell: ни один вызов «ipc call цель функци
     grep -q "function $n(): void" "$0/dotfiles/config/quickshell/Switcher.qml" || { echo "нет функции $n"; exit 3; }
   done
   ! grep -E "function (show|call|prop)\(" "$0/dotfiles/config/quickshell/Switcher.qml"' "$ROOT"
+check "IPC Quickshell: в QML нет функций с именами подкоманд (show call wait listen prop), и ни один вызов ipc call в массиве команд их не использует (так лаунчер и остров не открывали панели)" bash -c '
+  q="$0/dotfiles/config/quickshell"
+  ! grep -rEn "function (show|call|wait|listen|prop)\([^)]*\): *(void|string|int|bool|real)" "$q" | grep -q . || { echo "функция IpcHandler с именем подкоманды"; exit 1; }
+  ! grep -rEn "\"ipc\", *\"call\"[^]]*\"(show|call|wait|listen|prop)\"" "$q" | grep -vE ":[0-9]+:[[:space:]]*//" | grep -q . || { echo "вызов с именем подкоманды в массиве"; exit 2; }
+  # каждое имя функции, которое зовут из лаунчера и острова, объявлено хотя бы одним IpcHandler
+  for fn in $(grep -rhoE "\"ipc\", *\"call\", *(n|\"[a-z]+\"), *\"[a-z]+\"" "$q" | grep -oE "\"[a-z]+\"$" | tr -d "\"" | sort -u); do
+    grep -rqE "function $fn\(" "$q" || { echo "нет функции $fn"; exit 3; }
+  done
+  grep -rqE "\"ipc\", *\"call\", *n, *\"reveal\"" "$q/Launcher.qml"' "$ROOT"
+check "QML: любой Text показывает текст как простой (PlainText): названия окон, треков, сетей и устройств с тегом <img> не должны ходить в сеть и подменять вид" bash -c '
+  cd "$0/dotfiles/config/quickshell" || exit 9
+  python3 -I - <<PY || exit 1
+import re, glob, sys
+bad = []
+for f in sorted(glob.glob("*.qml")):
+    lines = open(f, encoding="utf-8").read().split("\n")
+    for i, ln in enumerate(lines):
+        if re.search(r"(^|[^A-Za-z.])Text *\{", ln) and not re.search(r"^\s*//", ln):
+            ctx = ln + "\n" + "\n".join(lines[i + 1:i + 4])
+            if "textFormat" not in ctx:
+                bad.append("%s:%d" % (f, i + 1))
+if bad:
+    print("Text без textFormat:", " ".join(bad)); sys.exit(1)
+PY' "$ROOT"
+check "rice-switch: адрес окна из файла состояния идёт в Lua-строку только в виде 0x…, чужой текст отвергается; без XDG_RUNTIME_DIR файлы лежат в каталоге 0700, а не в общем /tmp под предсказуемым именем" bash -c '
+  sw_reset
+  sw tab; sw tab || exit 1
+  python3 -I - "$SWT/state.json" <<PY || exit 2
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+d["items"][d["idx"]]["address"] = "0x1\" }); os.exit(\"x"
+json.dump(d, open(p, "w"))
+PY
+  : > "$SWT/log"
+  sw commit
+  ! grep -qE "os.exit|0x1\"" "$SWT/log" || { echo "чужой текст попал в dispatch: $(cat "$SWT/log")"; exit 3; }
+  # без XDG_RUNTIME_DIR и без явных путей
+  u=$(id -u); rm -rf "/tmp/rice-switch-$u"
+  sw_reset; : > "$SWT/log"
+  old=$(stat -c %y /tmp/rice-switch.json 2>/dev/null)
+  env -u XDG_RUNTIME_DIR -u RICE_SWITCH_STATE -u RICE_SWITCH_REL ST="$SWT" RICE_HYPRCTL="$SWT/bin/hyprctl" RICE_SWITCH_QS="$SWT/bin/qs" python3 "$RSW" tab || exit 4
+  m=$(stat -c %a "/tmp/rice-switch-$u") && [ "$m" = 700 ] || { echo "права каталога: $m"; exit 5; }
+  [ "$(stat -c %y /tmp/rice-switch.json 2>/dev/null)" = "$old" ] || { echo "файл в общем /tmp тронут"; exit 6; }
+  rm -rf "/tmp/rice-switch-$u"' _
 check "SUPER+Tab: бинды Tab, Shift+Tab и отпускание SUPER зовут rice-switch, панель подключена, описана в шпаргалке, в слоях есть размытие" bash -c '
   l="$0/config/hypr/monochrome.lua"; q="$0/config/quickshell"
   grep -F "hl.bind(" "$l" | grep -F "\" + Tab\"" | grep -qF "sw .. \"tab\"" &&

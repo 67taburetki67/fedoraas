@@ -94,7 +94,7 @@ Scope {
   IpcHandler {
     target: "soundpad"
     function toggle(): void { sp.shown = !sp.shown }
-    function show(): void { sp.shown = true }
+    function reveal(): void { sp.shown = true }
     function hide(): void { sp.shown = false }
     function stop(): void { sp.stopAll() }
   }

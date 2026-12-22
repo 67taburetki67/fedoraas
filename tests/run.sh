@@ -2350,6 +2350,14 @@ PY
   m=$(stat -c %a "/tmp/rice-switch-$u") && [ "$m" = 700 ] || { echo "права каталога: $m"; exit 5; }
   [ "$(stat -c %y /tmp/rice-switch.json 2>/dev/null)" = "$old" ] || { echo "файл в общем /tmp тронут"; exit 6; }
   rm -rf "/tmp/rice-switch-$u"' _
+check "Switcher.qml: плитки создаются, только когда панель показана (иначе превью первого открытия не приходили до следующего Tab), список не пересоздаётся без изменений, вызов во время чтения состояния не теряется, не пришедшее превью запрашивается заново" bash -c '
+  f="$0/dotfiles/config/quickshell/Switcher.qml"
+  grep -qF "model: sw.tiles ? sw.items : []" "$f" || { echo "модель плиток"; exit 1; }
+  ! grep -qE "model: sw\.items$" "$f" || { echo "плитки от списка без условия"; exit 2; }
+  grep -qF "if (key !== itemsKey)" "$f" || { echo "список пересоздаётся каждый раз"; exit 3; }
+  grep -qF "if (stater.running) again = true" "$f" && grep -qF "onExited: { if (sw.again)" "$f" || { echo "потерянный вызов"; exit 4; }
+  grep -qF "scr.retrying" "$f" && grep -qF "scr.tries < 5" "$f" || { echo "повтор превью"; exit 5; }
+  grep -qF "tilesOff.restart()" "$f"' "$ROOT"
 check "SUPER+Tab: бинды Tab, Shift+Tab и отпускание SUPER зовут rice-switch, панель подключена, описана в шпаргалке, в слоях есть размытие" bash -c '
   l="$0/config/hypr/monochrome.lua"; q="$0/config/quickshell"
   grep -F "hl.bind(" "$l" | grep -F "\" + Tab\"" | grep -qF "sw .. \"tab\"" &&

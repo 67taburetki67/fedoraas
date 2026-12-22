@@ -13,7 +13,12 @@ Scope {
   id: sw
 
   property bool shown: false
+  // плитки (и захват превью) существуют, только пока панель показана и ещё миг после закрытия: при открытии они создаются
+  // уже с готовым списком окон, а закрытая панель не держит захваты экрана
+  property bool tiles: false
   property var items: []
+  property string itemsKey: ""
+  property bool again: false
   property int idx: 0
   readonly property string bin: Quickshell.env("HOME") + "/.local/bin/rice-switch"
   readonly property int tileW: 232
@@ -24,12 +29,15 @@ Scope {
     let d = null;
     try { d = JSON.parse(t); } catch (e) { d = null; }
     if (!d || !d.ok) { shown = false; return; }
-    items = d.items;
+    // список меняем, только если он изменился: иначе каждый Tab пересоздаёт все плитки и заново снимает превью
+    const key = JSON.stringify(d.items);
+    if (key !== itemsKey) { itemsKey = key; items = d.items; }
     idx = d.idx;
     if (d.open && !shown) { try { Hyprland.refreshToplevels(); } catch (e) {} }
     shown = d.open === true;
   }
-  function refresh() { if (!stater.running) stater.running = true; }
+  // вызов во время чтения состояния не теряем: после выхода читаем ещё раз
+  function refresh() { if (stater.running) again = true; else stater.running = true; }
   function run(args) { Quickshell.execDetached([bin].concat(args)); }
   function tab(back) { run(back ? ["tab", "back"] : ["tab"]); }
 
@@ -72,8 +80,10 @@ Scope {
   }
   onIdxChanged: ensureVisible()
   onShownChanged: {
-    if (shown) { sc.contentY = 0; keys.forceActiveFocus(); Qt.callLater(ensureVisible); }
+    if (shown) { tilesOff.stop(); tiles = true; sc.contentY = 0; keys.forceActiveFocus(); Qt.callLater(ensureVisible); }
+    else tilesOff.restart();
   }
+  Timer { id: tilesOff; interval: Fx.dur(false) + 160; onTriggered: { if (!sw.shown) sw.tiles = false; } }
 
   IpcHandler {
     target: "switcher"
@@ -85,6 +95,7 @@ Scope {
     id: stater
     command: [sw.bin, "state"]
     stdout: StdioCollector { onStreamFinished: sw.parse(text) }
+    onExited: { if (sw.again) { sw.again = false; stater.running = true; } }
   }
 
   PanelWindow {
@@ -168,7 +179,7 @@ Scope {
             spacing: sw.gap
 
             Repeater {
-              model: sw.items
+              model: sw.tiles ? sw.items : []
               delegate: Rectangle {
                 id: tile
                 required property var modelData
@@ -215,7 +226,17 @@ Scope {
                     height: width / ar
                     anchors.centerIn: parent
                     live: sw.shown
-                    captureSource: sw.shown ? sw.topFor(modelData.address) : null
+                    captureSource: (sw.shown && !scr.retrying) ? sw.topFor(modelData.address) : null
+                    // превью не пришло (окно Hyprland ещё не сопоставлено с окном Wayland, захват не начался): пробуем заново, до пяти раз
+                    property bool retrying: false
+                    property int tries: 0
+                    Connections { target: sw; function onShownChanged() { if (sw.shown) scr.tries = 0; } }
+                    Timer {
+                      interval: 350
+                      repeat: true
+                      running: sw.shown && !scr.hasContent && scr.tries < 5
+                      onTriggered: { scr.tries++; scr.retrying = true; Qt.callLater(() => { scr.retrying = false; }); }
+                    }
                   }
                 }
                 WTxt {

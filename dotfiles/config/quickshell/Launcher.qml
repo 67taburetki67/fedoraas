@@ -21,7 +21,6 @@ Scope {
 
   function sc(text, q, loose) {
     if (!text) return 0;
-    text = Lay.fold(text);
     if (text === q) return 120;
     if (text.indexOf(q) === 0) return 100;
     if (text.indexOf(" " + q) >= 0) return 70;
@@ -31,11 +30,12 @@ Scope {
     for (let c = 0; c < text.length && k < q.length; c++) if (text[c] === q[k]) k++;
     return k === q.length ? 18 : 0;
   }
-  // vs: запрос как набран и он же в другой раскладке (Lay.variants). Другая раскладка всегда слабее набранной
+  // lv: запрос как набран, в другой раскладке и транслитом (Lay.levels). Всё, кроме набранного, слабее его
   // (иначе чужое совпадение встало бы выше настоящего) и без «нечёткого» поиска, чтобы не тащить мусор.
-  function best(text, vs) {
-    let s = sc(text, vs[0], true);
-    for (let i = 1; i < vs.length; i++) s = Math.max(s, sc(text, vs[i], false) * 0.4);
+  function best(text, lv) {
+    if (!text) return 0;
+    let s = 0;
+    for (let i = 0; i < lv.length; i++) s = Math.max(s, sc(lv[i].prep(text), lv[i].needle, i === 0) * lv[i].weight);
     return s;
   }
 
@@ -128,7 +128,7 @@ Scope {
     }
 
     const toks = low.split(/\s+/).filter(t => t);
-    const vars = toks.map(t => Lay.variants(t));
+    const vars = toks.map(t => Lay.levels(t));
     const fits = (parts) => {
       let total = 0;
       for (let i = 0; i < toks.length; i++) {

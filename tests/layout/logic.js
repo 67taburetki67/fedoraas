@@ -5,7 +5,7 @@ const qs = path.join(__dirname, "..", "..", "dotfiles", "config", "quickshell");
 const read = f => fs.readFileSync(path.join(qs, f), "utf8");
 
 const laySrc = read("Lay.js").replace(/^\.pragma library$/m, "");
-const Lay = new Function(laySrc + "\nreturn { fold, swap, variants, pick, filter, EN, RU };")();
+const Lay = new Function(laySrc + "\nreturn { fold, swap, variants, key, levels, hit, pick, filter, EN, RU };")();
 
 let fails = 0;
 function t(name, fn) { try { fn(); console.log("[ ok ] " + name); } catch (e) { fails++; console.log("[FAIL] " + name + "\n       " + e.message.split("\n")[0]); } }
@@ -51,6 +51,21 @@ t("filter с пустым запросом отдаёт всё новой коп
   assert.deepStrictEqual(out, items); assert.notStrictEqual(out, items);
 });
 
+t("транслит: телеграм это telegram, дискорд это discord, стим это steam", () => {
+  const names = ["Telegram Desktop", "Discord", "Steam", "Google Chrome", "YouTube", "Obsidian", "Yandex Browser", "Visual Studio Code", "LibreOffice"];
+  const find = q => Lay.filter(names, q, x => x);
+  for (const [q, name] of [["телеграм", 0], ["дискорд", 1], ["стим", 2], ["хром", 3], ["ютуб", 4], ["обсидиан", 5], ["яндекс", 6], ["код", 7], ["либреофис", 8]])
+    assert.deepStrictEqual(find(q), [names[name]], q);
+});
+t("транслит в обратную сторону в списках: privet находит «привет»", () => {
+  assert.deepStrictEqual(Lay.filter(["привет мир", "пока"], "privet", x => x), ["привет мир"]);
+});
+t("транслит последняя ступень: раскладка и набранное важнее, одна буква не транслитерируется", () => {
+  assert.deepStrictEqual(Lay.filter(["стим как он есть", "Steam"], "стим", x => x), ["стим как он есть"]);
+  assert.strictEqual(Lay.levels("сьь").length, Lay.variants("сьь").length);
+  assert.deepStrictEqual(Lay.filter(["Steam"], "zzz", x => x), []);
+});
+
 t("буфер обмена: поиск в чужой раскладке", () => {
   const f = new Function("Lay", "query", "items", body("ClipPanel.qml", "readonly property var results: {"));
   const items = [{ hay: "chromium --incognito" }, { hay: "привет мир" }];
@@ -79,7 +94,7 @@ t("автозапуск: уже добавленное не предлагает
 t("шпаргалка: строка ищется в той раскладке, в которой что-то есть", () => {
   const src = read("Cheatsheet.qml");
   const a = src.indexOf("  function hay(it)"), b = src.indexOf("  function count(g)");
-  const code = src.slice(a, b).replace(/readonly property string needle: (.*)/, "const needle = $1;");
+  const code = src.slice(a, b).replace(/readonly property var level: (.*)/, "const level = $1;");
   const mk = query => new Function("Lay", "query", "groups", code + "\nreturn match;")(Lay, query, [{ items: [{ keys: "SUPER + N", desc: "быстрые настройки" }, { keys: "SUPER + Q", desc: "закрыть окно" }] }]);
   const shown = q => ["быстрые настройки", "закрыть окно"].filter((d, i) => mk(q)({ keys: i ? "SUPER + Q" : "SUPER + N", desc: d }));
   assert.deepStrictEqual(shown("pfrhsnm"), ["закрыть окно"]);
@@ -98,6 +113,13 @@ t("лаунчер: сркщьшгь находит Chromium первым, ntktuh
   assert.strictEqual(find("сркщьшгь")[0].title, "Chromium");
   assert.strictEqual(find("chromium")[0].title, "Chromium");
   assert.strictEqual(find("ntktuhfv")[0].title, "Телеграм");
+});
+t("лаунчер: «телеграм» находит Telegram, «стим» Steam, латиницей транслит не включается", () => {
+  const list = [app("Telegram Desktop"), app("Steam"), app("Files", { comment: "Просмотр файлов и тем" })];
+  const titles = q => calc(q, list, {}, []).filter(r => r.kind === "app").map(r => r.title);
+  assert.deepStrictEqual(titles("телеграм"), ["Telegram Desktop"]);
+  assert.strictEqual(titles("стим")[0], "Steam");   // ниже может остаться нечёткое совпадение по русскому описанию
+  assert.deepStrictEqual(titles("te"), ["Telegram Desktop", "Steam"]);   // «те» из описания Files не подмешивается
 });
 t("лаунчер: действия тоже в обеих раскладках, выключение всё так же с подтверждением", () => {
   const off = find("dsrk.xbnm")[0];

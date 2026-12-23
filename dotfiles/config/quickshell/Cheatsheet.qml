@@ -13,9 +13,9 @@ Scope {
   readonly property string ff: "JetBrains Mono"
 
   function hay(it) { return it.keys + " " + it.desc; }
-  // запрос в той раскладке, в которой что-то находится (см. Lay.js)
-  readonly property string needle: Lay.pick(groups.reduce((a, g) => a.concat(g.items), []), query.trim(), hay)
-  function match(it) { return needle === "" || Lay.fold(hay(it)).indexOf(needle) >= 0; }
+  // как искать: набранное, другая раскладка или транслит, смотря что находится (см. Lay.js)
+  readonly property var level: Lay.pick(groups.reduce((a, g) => a.concat(g.items), []), query.trim(), hay)
+  function match(it) { return level.needle === "" || Lay.hit(level, hay(it)); }
   function count(g) { return g.items.filter(it => match(it)).length; }
 
   FileView {

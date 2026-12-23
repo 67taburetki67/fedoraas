@@ -23,6 +23,8 @@ Scope {
   // плитки (и захват превью) существуют, только пока панель показана и ещё миг после закрытия: при открытии они создаются
   // уже с готовым списком окон, а закрытая панель не держит захваты экрана
   property bool tiles: false
+  // захват превью включается чуть позже самих плиток: плитки (значок, название) рисуются сразу и не зависят от захвата экрана
+  property bool previews: false
   property var items: []
   property string itemsKey: ""
   property bool again: false
@@ -78,17 +80,37 @@ Scope {
     if (/^[0-9]+$/.test(w.ws)) return "стол " + w.ws;
     return w.ws;
   }
+  // Показать плитку выбранного окна. Пока у панели нет размера (окно только создано, высота ещё 0), ничего не прокручиваем:
+  // раньше здесь contentY становился равным высоте плитки, и когда размер появлялся, плитки оставались выше видимой области
+  // (карточка нужного размера, но пустая) до следующего Tab. Прокрутку держим в пределах содержимого.
   function ensureVisible() {
-    if (grid.columns < 1) return;
+    if (grid.columns < 1 || sc.height <= 0) return;
+    const maxY = Math.max(0, sc.contentHeight - sc.height);
     const row = Math.floor(idx / grid.columns);
     const top = row * (tileH + gap);
-    if (top < sc.contentY) sc.contentY = top;
-    else if (top + tileH > sc.contentY + sc.height) sc.contentY = top + tileH - sc.height;
+    let y = sc.contentY;
+    if (top < y) y = top;
+    else if (top + tileH > y + sc.height) y = top + tileH - sc.height;
+    sc.contentY = Math.max(0, Math.min(maxY, y));
   }
   onIdxChanged: ensureVisible()
   onShownChanged: {
-    if (shown) { tilesOff.stop(); tiles = true; sc.contentY = 0; keys.forceActiveFocus(); Qt.callLater(ensureVisible); }
-    else tilesOff.restart();
+    if (shown) { diag.restart(); prevOn.restart(); tilesOff.stop(); tiles = true; sc.contentY = 0; keys.forceActiveFocus(); Qt.callLater(ensureVisible); }
+    else { prevOn.stop(); previews = false; tilesOff.restart(); }
+  }
+  Timer { id: prevOn; interval: 140; onTriggered: { if (sw.shown) sw.previews = true; } }
+  // Одна строка состояния в журнал (rice logs quickshell) через 0,7 с после показа: по ней видно, что рисуется, если панель пустая.
+  Timer {
+    id: diag
+    interval: 700
+    onTriggered: {
+      if (!sw.shown) return;
+      const t = rep.itemAt(0);
+      console.log("switcher: окон " + sw.items.length + ", плитки " + sw.tiles + ", создано " + rep.count + ", окно " + Math.round(keys.width) + "x" + Math.round(keys.height)
+        + ", карточка " + Math.round(card.width) + "x" + Math.round(card.height) + " прозр. " + card.opacity.toFixed(2) + " масштаб " + card.scale.toFixed(2)
+        + ", прокрутка " + Math.round(sc.contentY) + " в " + Math.round(sc.height) + ", сетка " + Math.round(grid.width) + "x" + Math.round(grid.height)
+        + (t ? ", плитка 0: " + Math.round(t.x) + "," + Math.round(t.y) + " " + Math.round(t.width) + "x" + Math.round(t.height) + " видна " + t.visible + " прозр. " + t.opacity.toFixed(2) : ", плитки 0 нет"));
+    }
   }
   Timer { id: tilesOff; interval: Fx.dur(false) + 160; onTriggered: { if (!sw.shown) sw.tiles = false; } }
 
@@ -178,6 +200,8 @@ Scope {
           contentHeight: grid.height
           clip: true
           boundsBehavior: Flickable.StopAtBounds
+          onHeightChanged: sw.ensureVisible()
+          onContentHeightChanged: sw.ensureVisible()
           Behavior on contentY { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
           Grid {
@@ -186,12 +210,14 @@ Scope {
             spacing: sw.gap
 
             Repeater {
+              id: rep
               model: sw.tiles ? sw.items : []
               delegate: Rectangle {
                 id: tile
                 required property var modelData
                 required property int index
                 readonly property bool cur: index === sw.idx
+                readonly property bool hasPrev: scrL.item ? scrL.item.hasContent : false
                 width: sw.tileW
                 height: sw.tileH
                 radius: 16
@@ -212,7 +238,7 @@ Scope {
                     anchors.centerIn: parent
                     width: 48
                     height: 48
-                    visible: !scr.hasContent
+                    visible: !tile.hasPrev
                     source: sw.iconFor(modelData.class)
                     sourceSize.width: 96
                     sourceSize.height: 96
@@ -221,32 +247,38 @@ Scope {
                   }
                   WTxt {
                     anchors.centerIn: parent
-                    visible: !scr.hasContent && sw.iconFor(modelData.class) === ""
+                    visible: !tile.hasPrev && sw.iconFor(modelData.class) === ""
                     text: (modelData.class || "?").slice(0, 1).toUpperCase()
                     font.pixelSize: 34
                     color: Theme.dim
                   }
-                  ScreencopyView {
-                    id: scr
-                    readonly property real ar: hasContent && sourceSize.height > 0 ? sourceSize.width / sourceSize.height : 1.6
-                    width: Math.min(pv.width, pv.height * ar)
-                    height: width / ar
+                  Loader {
+                    id: scrL
                     anchors.centerIn: parent
-                    live: sw.shown
-                    captureSource: (sw.shown && !scr.retrying) ? sw.topFor(modelData.address) : null
-                    // превью не пришло (окно Hyprland ещё не сопоставлено с окном Wayland, захват не начался): пробуем заново, до пяти раз
-                    property bool retrying: false
-                    property int tries: 0
-                    Connections { target: sw; function onShownChanged() { if (sw.shown) scr.tries = 0; } }
-                    Timer {
-                      interval: 350
-                      repeat: true
-                      running: sw.shown && !scr.hasContent && scr.tries < 5
-                      onTriggered: {
-                        scr.tries++;
-                        if (scr.tries >= 5) console.warn("switcher: нет превью для " + modelData.class + ": окно Wayland "
-                          + (sw.topFor(modelData.address) ? "найдено, но кадр не пришёл" : "не сопоставлено с окном Hyprland"));
-                        scr.retrying = true; Qt.callLater(() => { scr.retrying = false; }); }
+                    active: sw.previews
+                    sourceComponent: Component {
+                        ScreencopyView {
+                          id: scr
+                          readonly property real ar: hasContent && sourceSize.height > 0 ? sourceSize.width / sourceSize.height : 1.6
+                          width: Math.min(pv.width, pv.height * ar)
+                          height: width / ar
+                          live: sw.shown
+                          captureSource: (sw.shown && !scr.retrying) ? sw.topFor(modelData.address) : null
+                          // превью не пришло (окно Hyprland ещё не сопоставлено с окном Wayland, захват не начался): пробуем заново, до пяти раз
+                          property bool retrying: false
+                          property int tries: 0
+                          Connections { target: sw; function onShownChanged() { if (sw.shown) scr.tries = 0; } }
+                          Timer {
+                            interval: 350
+                            repeat: true
+                            running: sw.shown && !scr.hasContent && scr.tries < 5
+                            onTriggered: {
+                              scr.tries++;
+                              if (scr.tries >= 5) console.warn("switcher: нет превью для " + modelData.class + ": окно Wayland "
+                                + (sw.topFor(modelData.address) ? "найдено, но кадр не пришёл" : "не сопоставлено с окном Hyprland"));
+                              scr.retrying = true; Qt.callLater(() => { scr.retrying = false; }); }
+                          }
+                        }
                     }
                   }
                 }

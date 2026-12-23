@@ -138,6 +138,7 @@ if python3 -c 'import PySide6.QtQuick, PySide6.QtTest' >/dev/null 2>&1; then
   check "остров: раскрытие, переключатели, плеер, громкость" python3 "$ROOT/tests/island/test.py"
   check "острова cpu и ram: раскрытие, график, текст, переключение" python3 "$ROOT/tests/island_stats/test.py"
   check "игровой остров: данные, подсказка про видеокарту, клики и ползунки микшера" python3 "$ROOT/tests/island_game/test.py"
+  check "панель SUPER+Tab: выбранная плитка всегда видна, прокрутка не уходит за содержимое, когда размер появляется позже" python3 "$ROOT/tests/switcher_scroll/test.py"
   if command -v convert >/dev/null 2>&1 || command -v magick >/dev/null 2>&1; then
     check "анимированные обои: кадры, пауза, видео, нет QtMultimedia" python3 "$ROOT/tests/wall/test.py"
   fi
@@ -2350,6 +2351,22 @@ PY
   m=$(stat -c %a "/tmp/rice-switch-$u") && [ "$m" = 700 ] || { echo "права каталога: $m"; exit 5; }
   [ "$(stat -c %y /tmp/rice-switch.json 2>/dev/null)" = "$old" ] || { echo "файл в общем /tmp тронут"; exit 6; }
   rm -rf "/tmp/rice-switch-$u"' _
+check "QML: id элемента не совпадает с именем свойства того же файла (id перекрывает свойство и вычисления падают с «is not a function», так список Bluetooth в быстрых настройках был пуст)" bash -c '
+  cd "$0/dotfiles/config/quickshell" || exit 9
+  python3 -I - <<PY || exit 1
+import glob, re, sys
+bad = []
+for f in sorted(glob.glob("*.qml")):
+    t = open(f, encoding="utf-8").read()
+    props = set(re.findall(r"^\s*(?:readonly\s+)?property\s+[\w.<>]+\s+(\w+)", t, re.M))
+    ids = set(re.findall(r"^\s*id:\s*(\w+)\s*(?://.*)?$", t, re.M))
+    for n in sorted(props & ids):
+        if (f, n) == ("Player.qml", "n"):
+            continue   # id внутри component Note, свойство в другом объекте: области разные
+        bad.append("%s: %s" % (f, n))
+if bad:
+    print("id совпадает со свойством:", "; ".join(bad)); sys.exit(1)
+PY' "$ROOT"
 check "Switcher.qml: плитки создаются, только когда панель показана (иначе превью первого открытия не приходили до следующего Tab), список не пересоздаётся без изменений, вызов во время чтения состояния не теряется, не пришедшее превью запрашивается заново" bash -c '
   f="$0/dotfiles/config/quickshell/Switcher.qml"
   grep -qF "model: sw.tiles ? sw.items : []" "$f" || { echo "модель плиток"; exit 1; }
@@ -2358,6 +2375,14 @@ check "Switcher.qml: плитки создаются, только когда п
   grep -qF "if (stater.running) again = true" "$f" && grep -qF "onExited: { if (sw.again)" "$f" || { echo "потерянный вызов"; exit 4; }
   grep -qF "scr.retrying" "$f" && grep -qF "scr.tries < 5" "$f" || { echo "повтор превью"; exit 5; }
   grep -qF "tilesOff.restart()" "$f" || exit 6
+  # захват экрана (ScreencopyView) не создаётся вместе с плитками, а позже и в Loader: плитки с названием и значком рисуются сами по себе
+  grep -qF "active: sw.previews" "$f" && grep -qF "sourceComponent: Component" "$f" && grep -qF "prevOn.restart()" "$f" || { echo "превью не отделены от плиток"; exit 8; }
+  python3 -I - "$f" <<PY2 || { echo "ScreencopyView вне Loader"; exit 9; }
+import re, sys
+t = open(sys.argv[1], encoding="utf-8").read()
+i = t.index("ScreencopyView {")
+sys.exit(0 if "sourceComponent: Component {" in t[max(0, i - 200):i] and t.count("ScreencopyView {") == 1 else 1)
+PY2
   # Quickshell.Hyprland подключён только здесь и создаётся при первом обращении: обращаемся при запуске, а не при первом показе
   python3 -I - "$f" <<PY || { echo "Hyprland не поднимается при запуске оболочки"; exit 7; }
 import re, sys

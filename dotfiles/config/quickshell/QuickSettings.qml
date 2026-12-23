@@ -810,14 +810,14 @@ Scope {
             font.pixelSize: 12
           }
           ListView {
-            id: btList
+            id: btView
             width: parent.width
             height: Math.min(280, contentHeight)
             clip: true
             spacing: 6
             model: qk.btShown
             delegate: Entry {
-              width: btList.width
+              width: btView.width
               title: modelData.name
               rtext: modelData.connected ? "подключено" : ((modelData.paired ? "подключить" : "сопрячь") + (modelData.rssi !== null && !modelData.paired ? "  " + modelData.rssi + " дБм" : ""))
               active: modelData.connected

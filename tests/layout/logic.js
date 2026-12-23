@@ -5,7 +5,7 @@ const qs = path.join(__dirname, "..", "..", "dotfiles", "config", "quickshell");
 const read = f => fs.readFileSync(path.join(qs, f), "utf8");
 
 const laySrc = read("Lay.js").replace(/^\.pragma library$/m, "");
-const Lay = new Function(laySrc + "\nreturn { fold, swap, variants, key, levels, hit, pick, filter, EN, RU };")();
+const Lay = new Function(laySrc + "\nreturn { fold, swap, variants, key, levels, hit, rough, pick, filter, EN, RU };")();
 
 let fails = 0;
 function t(name, fn) { try { fn(); console.log("[ ok ] " + name); } catch (e) { fails++; console.log("[FAIL] " + name + "\n       " + e.message.split("\n")[0]); } }
@@ -66,6 +66,18 @@ t("транслит последняя ступень: раскладка и н�
   assert.deepStrictEqual(Lay.filter(["Steam"], "zzz", x => x), []);
 });
 
+const APPS = ["Firefox", "Spotify", "Skype", "Viber", "Wine", "Telegram Desktop", "Thunderbird", "KDE Connect", "Inkscape", "Files"];
+t("грубая ступень: фаерфокс, спотифай, скайп, вайбер, вайн, телега, тандерберд находятся", () => {
+  for (const [q, name] of [["фаерфокс", 0], ["файрфокс", 0], ["спотифай", 1], ["скайп", 2], ["вайбер", 3], ["вайн", 4], ["телега", 5], ["тандерберд", 6], ["кдеконнект", 7], ["инкскейп", 8]])
+    assert.deepStrictEqual(Lay.filter(APPS, q, x => x), [APPS[name]], q);
+});
+t("грубая ступень: не для коротких и не для латиницы, и только когда иначе ничего нет", () => {
+  assert.strictEqual(Lay.rough("вин"), null);
+  assert.strictEqual(Lay.rough("skaip"), null);
+  assert.deepStrictEqual(Lay.filter(APPS, "skaip", x => x), []);
+  assert.deepStrictEqual(Lay.filter(["System Monitor", "Steam"], "стим", x => x), ["Steam"]);
+});
+
 t("буфер обмена: поиск в чужой раскладке", () => {
   const f = new Function("Lay", "query", "items", body("ClipPanel.qml", "readonly property var results: {"));
   const items = [{ hay: "chromium --incognito" }, { hay: "привет мир" }];
@@ -120,6 +132,16 @@ t("лаунчер: «телеграм» находит Telegram, «стим» St
   assert.deepStrictEqual(titles("телеграм"), ["Telegram Desktop"]);
   assert.strictEqual(titles("стим")[0], "Steam");   // ниже может остаться нечёткое совпадение по русскому описанию
   assert.deepStrictEqual(titles("te"), ["Telegram Desktop", "Steam"]);   // «те» из описания Files не подмешивается
+});
+t("лаунчер: фаерфокс находит Firefox, даже если буквы вразброс есть в чужом описании", () => {
+  const list = [app("Firefox"), app("Справка", { comment: "файлы, аналитика, ещё разные формы оформления кнопок сайта" })];
+  assert.strictEqual(calc("фаерфокс", list, {}, []).map(r => r.title)[0], "Firefox");
+  assert.deepStrictEqual(calc("телега", [app("Telegram Desktop")], {}, []).map(r => r.title), ["Telegram Desktop"]);
+});
+t("лаунчер: пока что-то нашлось целым куском, угадывание по согласным молчит; действий не угадывает", () => {
+  const list = [app("System Monitor"), app("Steam")];
+  assert.deepStrictEqual(calc("стим", list, {}, []).filter(r => r.kind === "app").map(r => r.title), ["Steam"]);
+  assert.deepStrictEqual(calc("вакалчат", [], {}, []), []);   // согласные как у «выключить», но действие не предлагается
 });
 t("лаунчер: действия тоже в обеих раскладках, выключение всё так же с подтверждением", () => {
   const off = find("dsrk.xbnm")[0];

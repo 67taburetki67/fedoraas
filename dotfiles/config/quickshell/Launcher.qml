@@ -129,6 +129,9 @@ Scope {
 
     const toks = low.split(/\s+/).filter(t => t);
     const vars = toks.map(t => Lay.levels(t));
+    // нашлось ли хоть что-то целым куском (а не буквами вразброс): если нет, ниже ищем программы по согласным
+    let solid = false;
+    const plain = (parts) => vars.every(lv => parts.some(p => p[0] && lv.some(l => Lay.hit(l, p[0]))));
     const fits = (parts) => {
       let total = 0;
       for (let i = 0; i < toks.length; i++) {
@@ -146,8 +149,10 @@ Scope {
       const bonus = Math.min(40, ((use[e.id] || {}).n || 0) * 4);
       let s = bonus;
       if (toks.length > 0) {
-        const f = fits([[e.name, 1], [e.genericName, 0.6], [(e.keywords || []).join(" "), 0.5], [e.comment, 0.3], [e.id, 0.4]]);
+        const parts = [[e.name, 1], [e.genericName, 0.6], [(e.keywords || []).join(" "), 0.5], [e.comment, 0.3], [e.id, 0.4]];
+        const f = fits(parts);
         if (f < 0) continue;
+        solid = solid || plain(parts);
         s = f + bonus;
       }
       all.push({ kind: "app", entry: e, title: e.name, sub: e.genericName || e.comment || "", icon: e.icon, score: s, key: "app:" + e.id });
@@ -159,7 +164,20 @@ Scope {
         const a = acts[i];
         const f = fits([[a.name, 1], [a.kw, 0.6]]);
         if (f < 0) continue;
+        solid = solid || plain([[a.name], [a.kw]]);
         all.push({ kind: "act", title: a.name, sub: a.sub, icon: "", score: f * 0.95, key: a.key, cmd: a.cmd, confirm: !!a.confirm });
+      }
+    }
+    // только названия программ: действиям (сон, выключение) такое угадывание ни к чему
+    const rough = toks.map(t => Lay.rough(t));
+    if (!solid && toks.length > 0 && rough.every(l => l)) {
+      for (let i = 0; i < apps.length; i++) {
+        const e = apps[i];
+        if (e.noDisplay || !rough.every(l => Lay.hit(l, e.name))) continue;
+        const score = 20 + Math.min(40, ((use[e.id] || {}).n || 0) * 4);   // выше букв вразброс (18)
+        const had = all.find(r => r.key === "app:" + e.id);
+        if (had) had.score = Math.max(had.score, score);
+        else all.push({ kind: "app", entry: e, title: e.name, sub: e.genericName || e.comment || "", icon: e.icon, score: score, key: "app:" + e.id });
       }
     }
     all.sort((x, y) => (y.score - x.score) || (x.title < y.title ? -1 : (x.title > y.title ? 1 : 0)));

@@ -57,14 +57,43 @@ function levels(q, both) {
   return out;
 }
 
+// Самая грубая ступень, когда по буквам не нашлось ничего: сравниваются только согласные (первая буква слова
+// остаётся на месте). «фаерфокс» и firefox, «скайп» и skype, «телега» и telegram дают одно и то же.
+function bones(word) {
+  var head = /[aeiou]/.test(word.charAt(0)) ? "a" : word.charAt(0);
+  return (head + word.slice(1).replace(/[aeiou]/g, "")).replace(/(.)\1+/g, "$1");
+}
+
+function words(s) {
+  return key(s).split(/[^a-z0-9]+/).filter(function (w) { return w !== ""; });
+}
+
+// каждое слово текста отдельно, в конце все слитно («кдеконнект» и KDE Connect)
+function skeleton(s) {
+  var w = words(s);
+  return " " + w.map(bones).concat(bones(w.join(""))).join(" ");
+}
+
+// только для русского запроса от четырёх букв: на коротких совпадает что попало. null, если не годится
+function rough(q) {
+  var w = words(q);
+  if (!/[а-яё]/i.test(q) || w.join("").length < 4) return null;
+  var each = w.map(function (x) { return " " + bones(x); });
+  if (each.join("").replace(/ /g, "").length < 2) return null;
+  return { needle: each.join(""), each: each, prep: skeleton, weight: 0 };
+}
+
 function hit(level, text) {
-  return level.prep(text).indexOf(level.needle) >= 0;
+  var t = level.prep(text);
+  if (level.each) return level.each.every(function (n) { return t.indexOf(n) >= 0; });
+  return t.indexOf(level.needle) >= 0;
 }
 
 // какую ступень искать: первую, которая хоть что-то находит. Набранное как есть всегда важнее,
 // поэтому при верной раскладке чужие совпадения в список не подмешиваются.
 function pick(items, q, textOf) {
-  var lv = levels(q, true);
+  var lv = levels(q, true), last = rough(q);
+  if (last) lv.push(last);
   for (var i = 0; i < lv.length; i++) {
     for (var j = 0; j < items.length; j++) {
       if (hit(lv[i], textOf(items[j]))) return lv[i];

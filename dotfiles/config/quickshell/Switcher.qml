@@ -13,6 +13,13 @@ Scope {
   id: sw
 
   property bool shown: false
+  // Quickshell.Hyprland нигде больше не подключён, а его объект создаётся при первом обращении. Если дотронуться до него только при
+  // первом показе панели, список окон и сопоставление окон Hyprland с окнами Wayland (нужное для превью) собираются уже после показа,
+  // и плитки остаются без картинок. Поэтому поднимаем его при запуске оболочки, а не при первом SUPER+Tab.
+  Component.onCompleted: {
+    try { Hyprland.refreshToplevels(); } catch (e) {}
+    try { Hyprland.toplevels.values.length; } catch (e) {}
+  }
   // плитки (и захват превью) существуют, только пока панель показана и ещё миг после закрытия: при открытии они создаются
   // уже с готовым списком окон, а закрытая панель не держит захваты экрана
   property bool tiles: false
@@ -235,7 +242,11 @@ Scope {
                       interval: 350
                       repeat: true
                       running: sw.shown && !scr.hasContent && scr.tries < 5
-                      onTriggered: { scr.tries++; scr.retrying = true; Qt.callLater(() => { scr.retrying = false; }); }
+                      onTriggered: {
+                        scr.tries++;
+                        if (scr.tries >= 5) console.warn("switcher: нет превью для " + modelData.class + ": окно Wayland "
+                          + (sw.topFor(modelData.address) ? "найдено, но кадр не пришёл" : "не сопоставлено с окном Hyprland"));
+                        scr.retrying = true; Qt.callLater(() => { scr.retrying = false; }); }
                     }
                   }
                 }

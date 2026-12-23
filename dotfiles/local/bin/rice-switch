@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # rice-switch: переключатель окон на SUPER+Tab.
-#   rice-switch tab [back]   нажатие Tab: первое сразу прыгает на предыдущее окно (как раньше, Alt+Tab),
-#                            следующие, пока держишь SUPER, открывают панель со всеми окнами и листают её
+#   rice-switch tab [back]   нажатие Tab: первое переходит на предыдущее окно (как Alt+Tab) при отпускании SUPER или через
+#                            RICE_SWITCH_PENDING секунд, а если за это время нажали Tab ещё раз, перехода на предыдущее нет совсем:
+#                            вместо него открывается панель со всеми окнами, и её листают, пока держишь SUPER
 #   rice-switch commit       отпустили SUPER: перейти на выбранное окно и закрыть панель
 #   rice-switch cancel       Escape: вернуться на то окно, с которого начали, и закрыть панель
 #   rice-switch pick N       выбрать окно номер N (клик по плитке)
@@ -10,7 +11,8 @@
 # Порядок окон берётся из истории фокуса Hyprland, включая окна на скрытых столах Telegram и Discord.
 # Переменные для проверок: RICE_HYPRCTL, RICE_SWITCH_STATE (файл состояния), RICE_SWITCH_QS (команда quickshell),
 # RICE_SWITCH_WINDOW (сколько секунд после первого Tab следующий Tab считается продолжением, по умолчанию 1.2),
-# RICE_SWITCH_REL (файл, который бинд отпускания SUPER «трогает» при каждом отпускании).
+# RICE_SWITCH_REL (файл, который бинд отпускания SUPER «трогает» при каждом отпускании),
+# RICE_SWITCH_PENDING (сколько секунд первый Tab ждёт второго, прежде чем перейти на предыдущее окно, по умолчанию 0.4; 0 значит сразу).
 import json
 import os
 import re
@@ -31,6 +33,11 @@ QS = os.environ.get("RICE_SWITCH_QS") or "quickshell"
 STATE = os.environ.get("RICE_SWITCH_STATE") or os.path.join(RUN, "rice-switch.json")
 WINDOW = float(os.environ.get("RICE_SWITCH_WINDOW") or 1.2)
 REL = os.environ.get("RICE_SWITCH_REL") or os.path.join(RUN, "rice-switch.rel")
+_PEND = os.environ.get("RICE_SWITCH_PENDING")
+try:
+    PENDING = float(_PEND) if _PEND not in (None, "") else 0.4
+except ValueError:
+    PENDING = 0.4
 START = time.time()
 LAG = 0.15     # на столько раньше запуска процесса мог быть нажат Tab: быстрый тап отпускает SUPER, пока python ещё стартует
 STUCK = 30.0   # панель открыта дольше этого без единого нажатия: считаем, что отпускание SUPER потерялось
@@ -180,18 +187,61 @@ def cmd_tab(back):
         else:
             # на пустом столе (окна в фокусе нет) «предыдущее» окно — самое недавнее, а не второе
             idx = 1 if n > 1 and items[0]["address"] == act else 0
-        save({"ts": min(now, START - LAG), "items": items, "idx": idx, "open": False, "start": act})
+        d = {"ts": min(now, START - LAG), "items": items, "idx": idx, "open": False, "start": act}
         if n and items[idx]["address"] != act:
+            if PENDING > 0 and not released_since(d["ts"]):
+                # переход откладываем: если следом придёт второй Tab, человеку нужно окно из панели, а не предыдущее
+                d["pending"] = True
+                save(d)
+                spawn_flush(d["ts"])
+                return 0
+            save(d)
             go(items[idx])
+            return 0
+        save(d)
         return 0
     n = len(d["items"])
     if n < 2:
         return 0
     d["idx"] = (d["idx"] + (-1 if back else 1)) % n
     d["open"] = True
+    d.pop("pending", None)
     d["ts"] = now
     save(d)
     notify("reveal")
+    return 0
+
+
+def released_since(ts):
+    """SUPER уже отпускали после этого нажатия Tab (быстрый тап обогнал запуск процесса)."""
+    try:
+        return os.stat(REL).st_mtime >= ts
+    except OSError:
+        return False
+
+
+def spawn_flush(ts):
+    """Отдельный процесс, который через PENDING секунд сам переходит на предыдущее окно, если отпускание SUPER потерялось."""
+    try:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "flush", repr(ts)], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except (OSError, subprocess.SubprocessError):
+        d = load()
+        if d and d.get("pending"):
+            d.pop("pending", None)
+            save(d)
+            go(d["items"][d["idx"]])
+
+
+def cmd_flush(ts):
+    time.sleep(PENDING)
+    d = load()
+    if not d or not d.get("pending") or d.get("open") or abs(float(d.get("ts") or 0) - ts) > 1e-6:
+        return 0               # второй Tab, отпускание SUPER или отмена уже всё решили
+    d.pop("pending", None)
+    save(d)
+    if 0 <= d["idx"] < len(d["items"]):
+        go(d["items"][d["idx"]])
     return 0
 
 
@@ -213,7 +263,7 @@ def cmd_commit():
     d = load()
     if not d:
         return 0
-    return finish(d["idx"] if d.get("open") else None)
+    return finish(d["idx"] if d.get("open") or d.get("pending") else None)
 
 
 def cmd_cancel():
@@ -248,6 +298,11 @@ def main(argv):
         return cmd_tab(len(argv) > 2 and argv[2] == "back")
     if cmd == "commit":
         return cmd_commit()
+    if cmd == "flush":
+        try:
+            return cmd_flush(float(argv[2]))
+        except (IndexError, ValueError):
+            return 2
     if cmd == "cancel":
         return cmd_cancel()
     if cmd == "pick":

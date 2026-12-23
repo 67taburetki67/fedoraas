@@ -2208,7 +2208,7 @@ EOF
 printf '#!/bin/sh\necho "$*" >> "$ST/qs.log"\n' > "$SWT/bin/qs"
 chmod +x "$SWT/bin/hyprctl" "$SWT/bin/qs"
 sw_reset() { rm -f "$SWT/log" "$SWT/qs.log" "$SWT/state.json"; echo 0x1 > "$SWT/active"; : > "$SWT/special"; : > "$SWT/log"; : > "$SWT/qs.log"; }
-sw() { ST="$SWT" RICE_HYPRCTL="$SWT/bin/hyprctl" RICE_SWITCH_QS="$SWT/bin/qs" RICE_SWITCH_STATE="$SWT/state.json" RICE_SWITCH_REL="${RICE_SWITCH_REL:-$SWT/rel0}" python3 "$RSW" "$@"; }
+sw() { RICE_SWITCH_PENDING="${RICE_SWITCH_PENDING:-0}" ST="$SWT" RICE_HYPRCTL="$SWT/bin/hyprctl" RICE_SWITCH_QS="$SWT/bin/qs" RICE_SWITCH_STATE="$SWT/state.json" RICE_SWITCH_REL="${RICE_SWITCH_REL:-$SWT/rel0}" python3 "$RSW" "$@"; }
 export -f sw sw_reset; export SWT RSW
 check "rice-switch list: окна от недавнего к давнему, невидимые и безымянные пропущены, окно скрытого стола помечено" bash -c '
   sw_reset
@@ -2346,7 +2346,7 @@ PY
   u=$(id -u); rm -rf "/tmp/rice-switch-$u"
   sw_reset; : > "$SWT/log"
   old=$(stat -c %y /tmp/rice-switch.json 2>/dev/null)
-  env -u XDG_RUNTIME_DIR -u RICE_SWITCH_STATE -u RICE_SWITCH_REL ST="$SWT" RICE_HYPRCTL="$SWT/bin/hyprctl" RICE_SWITCH_QS="$SWT/bin/qs" python3 "$RSW" tab || exit 4
+  env -u XDG_RUNTIME_DIR -u RICE_SWITCH_STATE -u RICE_SWITCH_REL RICE_SWITCH_PENDING=0 ST="$SWT" RICE_HYPRCTL="$SWT/bin/hyprctl" RICE_SWITCH_QS="$SWT/bin/qs" python3 "$RSW" tab || exit 4
   m=$(stat -c %a "/tmp/rice-switch-$u") && [ "$m" = 700 ] || { echo "права каталога: $m"; exit 5; }
   [ "$(stat -c %y /tmp/rice-switch.json 2>/dev/null)" = "$old" ] || { echo "файл в общем /tmp тронут"; exit 6; }
   rm -rf "/tmp/rice-switch-$u"' _
@@ -2357,7 +2357,45 @@ check "Switcher.qml: плитки создаются, только когда п
   grep -qF "if (key !== itemsKey)" "$f" || { echo "список пересоздаётся каждый раз"; exit 3; }
   grep -qF "if (stater.running) again = true" "$f" && grep -qF "onExited: { if (sw.again)" "$f" || { echo "потерянный вызов"; exit 4; }
   grep -qF "scr.retrying" "$f" && grep -qF "scr.tries < 5" "$f" || { echo "повтор превью"; exit 5; }
-  grep -qF "tilesOff.restart()" "$f"' "$ROOT"
+  grep -qF "tilesOff.restart()" "$f" || exit 6
+  # Quickshell.Hyprland подключён только здесь и создаётся при первом обращении: обращаемся при запуске, а не при первом показе
+  python3 -I - "$f" <<PY || { echo "Hyprland не поднимается при запуске оболочки"; exit 7; }
+import re, sys
+t = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"Component\.onCompleted: \{(.*?)\n  \}", t, re.S)
+sys.exit(0 if m and "Hyprland.refreshToplevels()" in m.group(1) and "Hyprland.toplevels" in m.group(1) else 1)
+PY' "$ROOT"
+check "rice-switch: первый Tab ждёт второго и не бросает на предыдущее окно; двойной Tab открывает панель и ведёт на нужное окно без перехода на предыдущее" bash -c '
+  export RICE_SWITCH_PENDING=3
+  sw_reset; rm -f "$SWT/rel0"
+  sw tab || exit 1
+  [ "$(cat "$SWT/active")" = 0x1 ] || { echo "прыгнул сразу: $(cat "$SWT/active")"; exit 2; }
+  sw tab; sw tab || exit 3
+  grep -qx "ipc call switcher reveal" "$SWT/qs.log" || exit 4
+  sw commit || exit 5
+  [ "$(cat "$SWT/active")" = 0x4 ] || { echo "активно $(cat "$SWT/active")"; exit 6; }
+  ! grep -qF "address:0x2" "$SWT/log" || { echo "было лишнее переключение на предыдущее окно"; cat "$SWT/log"; exit 7; }
+  sleep 0.3; [ "$(cat "$SWT/active")" = 0x4 ] || exit 8' _
+check "rice-switch: одиночный Tab переходит на предыдущее окно при отпускании SUPER, а если отпускание потерялось, через RICE_SWITCH_PENDING секунд; Escape отменяет ожидание; уже отпущенный SUPER переходит сразу" bash -c '
+  sw_reset; rm -f "$SWT/rel0"
+  RICE_SWITCH_PENDING=3 sw tab || exit 1
+  [ "$(cat "$SWT/active")" = 0x1 ] || exit 2
+  RICE_SWITCH_PENDING=3 sw commit || exit 3
+  [ "$(cat "$SWT/active")" = 0x2 ] && [ ! -e "$SWT/state.json" ] || { echo "после отпускания активно $(cat "$SWT/active")"; exit 4; }
+  # отпускание потерялось: сам переходит по таймеру
+  sw_reset; RICE_SWITCH_PENDING=0.4 sw tab || exit 5
+  [ "$(cat "$SWT/active")" = 0x1 ] || exit 6
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ "$(cat "$SWT/active")" = 0x2 ] && break; sleep 0.2; done
+  [ "$(cat "$SWT/active")" = 0x2 ] || { echo "по таймеру не перешёл: $(cat "$SWT/active")"; exit 7; }
+  # Escape отменяет ожидание
+  sw_reset; RICE_SWITCH_PENDING=0.5 sw tab || exit 8
+  RICE_SWITCH_PENDING=0.5 sw cancel || exit 9
+  sleep 1.2; [ "$(cat "$SWT/active")" = 0x1 ] || { echo "после Escape ушёл на $(cat "$SWT/active")"; exit 10; }
+  # SUPER отпустили раньше, чем запустился rice-switch: ждать нечего
+  sw_reset; touch "$SWT/rel0"
+  RICE_SWITCH_PENDING=5 sw tab || exit 11
+  [ "$(cat "$SWT/active")" = 0x2 ] || { echo "быстрый тап не перешёл: $(cat "$SWT/active")"; exit 12; }
+  rm -f "$SWT/rel0"' _
 check "SUPER+Tab: бинды Tab, Shift+Tab и отпускание SUPER зовут rice-switch, панель подключена, описана в шпаргалке, в слоях есть размытие" bash -c '
   l="$0/config/hypr/monochrome.lua"; q="$0/config/quickshell"
   grep -F "hl.bind(" "$l" | grep -F "\" + Tab\"" | grep -qF "sw .. \"tab\"" &&

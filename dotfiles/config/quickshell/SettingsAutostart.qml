@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "Lay.js" as Lay
 
 // Страница «Автозапуск»: какие программы стартуют при входе в Hyprland. Программы берутся из меню приложений (файлы .desktop);
 // у каждой есть выключатель, задержка и (для Steam, Discord и Telegram) запуск свёрнутым в трей. Работает через `autostart …`,
@@ -37,10 +38,9 @@ Flickable {
   function delayLabel(d) { return d === 0 ? "без задержки" : "задержка " + d + " с"; }
   // программы, которых ещё нет в списке автозапуска, по строке поиска
   function filtered() {
-    const f = filter.trim().toLowerCase();
     const have = {};
     items.forEach(i => { have[i.id] = true; });
-    return apps.filter(a => !have[a.id] && (f === "" || a.name.toLowerCase().indexOf(f) >= 0));
+    return Lay.filter(apps.filter(a => !have[a.id]), filter.trim(), a => a.name);
   }
   function openPicker() {
     filter = "";

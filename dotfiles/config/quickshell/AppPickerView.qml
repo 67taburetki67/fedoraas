@@ -1,4 +1,5 @@
 import QtQuick
+import "Lay.js" as Lay
 
 // Окно выбора приложения: поиск по установленным приложениям и ввод своей команды.
 // Чистый QtQuick: список приложений приходит снаружи (apps), выбор уходит сигналами.
@@ -17,13 +18,7 @@ Item {
   property color cBright: "#d0d0d2"
 
   readonly property var filtered: {
-    const q = search.text.trim().toLowerCase();
-    const out = [];
-    for (let i = 0; i < v.apps.length && out.length < 300; i++) {
-      const a = v.apps[i];
-      if (q === "" || a.name.toLowerCase().indexOf(q) >= 0 || (a.sub || "").toLowerCase().indexOf(q) >= 0) out.push(a);
-    }
-    return out;
+    return Lay.filter(v.apps, search.text.trim(), a => a.name + "\n" + (a.sub || "")).slice(0, 300);
   }
 
   signal picked(var app)

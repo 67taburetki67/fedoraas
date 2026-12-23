@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import "Lay.js" as Lay
 
 Scope {
   id: nt
@@ -36,8 +37,7 @@ Scope {
 
   readonly property var sorted: {
     rev;
-    const q = query.trim().toLowerCase();
-    const a = boards.filter(b => q === "" || ((b.title || "") + " " + b.items.map(i => i.text || "").join(" ")).toLowerCase().indexOf(q) >= 0);
+    const a = Lay.filter(boards, query.trim(), b => (b.title || "") + " " + b.items.map(i => i.text || "").join(" "));
     a.sort((x, y) => ((y.pinned ? 1 : 0) - (x.pinned ? 1 : 0)) || (y.updated - x.updated));
     return a;
   }

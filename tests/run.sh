@@ -639,6 +639,19 @@ if command -v node >/dev/null 2>&1; then
   check "логика островов: разбор данных, история, память, форматы" node "$ROOT/tests/island_stats/logic.js"
 else echo " [skip] node не установлен"; fi
 
+echo "== поиск с неверной раскладкой (Lay.js) =="
+check "каждое поле поиска подключает Lay.js и не сравнивает строки мимо него" bash -c '
+  q="$0/dotfiles/config/quickshell"
+  for f in Launcher AppPickerView Cheatsheet ClipPanel NotesView SoundPad SettingsAutostart; do
+    grep -q "^import \"Lay.js\" as Lay$" "$q/$f.qml" || { echo "$f.qml не подключает Lay.js"; exit 1; }
+    grep -q "Lay\." "$q/$f.qml" || { echo "$f.qml не вызывает Lay"; exit 1; }
+    grep -qE "toLowerCase\(\)\.indexOf\(|hay\.indexOf\(" "$q/$f.qml" && { echo "$f.qml сравнивает напрямую"; exit 1; }
+  done
+  exit 0' "$ROOT"
+if command -v node >/dev/null 2>&1; then
+  check "поиск: «сркщьшгь» находит Chromium во всех полях, команды «>» и «?» не переводятся" node "$ROOT/tests/layout/logic.js"
+else echo " [skip] node не установлен"; fi
+
 echo "== игровой режим, скретчпады, микшер, видеокарта =="
 GT=$(mktemp -d); mkdir -p "$GT/bin" "$GT/home/.local/bin" "$GT/home/.config/quickshell/scripts" "$GT/run" "$GT/sys"
 cp "$D/config/quickshell/scripts/power.sh" "$GT/home/.config/quickshell/scripts/"

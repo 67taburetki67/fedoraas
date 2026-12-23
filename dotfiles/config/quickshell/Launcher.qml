@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import "Lay.js" as Lay
 
 Scope {
   id: ln
@@ -18,16 +19,24 @@ Scope {
   readonly property string terminal: "foot"
   readonly property string bin: home + "/.local/bin"
 
-  function sc(text, q) {
+  function sc(text, q, loose) {
     if (!text) return 0;
-    text = String(text).toLowerCase();
+    text = Lay.fold(text);
     if (text === q) return 120;
     if (text.indexOf(q) === 0) return 100;
     if (text.indexOf(" " + q) >= 0) return 70;
     if (text.indexOf(q) >= 0) return 45;
+    if (!loose) return 0;
     let k = 0;
     for (let c = 0; c < text.length && k < q.length; c++) if (text[c] === q[k]) k++;
     return k === q.length ? 18 : 0;
+  }
+  // vs: запрос как набран и он же в другой раскладке (Lay.variants). Другая раскладка всегда слабее набранной
+  // (иначе чужое совпадение встало бы выше настоящего) и без «нечёткого» поиска, чтобы не тащить мусор.
+  function best(text, vs) {
+    let s = sc(text, vs[0], true);
+    for (let i = 1; i < vs.length; i++) s = Math.max(s, sc(text, vs[i], false) * 0.4);
+    return s;
   }
 
   function actionList(th) {
@@ -119,11 +128,12 @@ Scope {
     }
 
     const toks = low.split(/\s+/).filter(t => t);
+    const vars = toks.map(t => Lay.variants(t));
     const fits = (parts) => {
       let total = 0;
       for (let i = 0; i < toks.length; i++) {
         let s = 0;
-        for (let j = 0; j < parts.length; j++) s = Math.max(s, sc(parts[j][0], toks[i]) * parts[j][1]);
+        for (let j = 0; j < parts.length; j++) s = Math.max(s, best(parts[j][0], vars[i]) * parts[j][1]);
         if (s <= 0) return -1;
         total += s;
       }

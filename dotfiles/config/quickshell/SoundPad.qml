@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import "Lay.js" as Lay
 
 // Саундпад (Ctrl+/, сочетание меняется в окне настроек): плитки звуков из папки ~/Sounds.
 // Бросил звук в папку, открыл панель, нажал: звук уходит в виртуальный микрофон PWSP (pwsp-virtual-mic).
@@ -25,9 +26,9 @@ Scope {
   readonly property string ff: "JetBrains Mono"
   readonly property string bin: Quickshell.env("HOME") + "/.local/bin/sounds"
   readonly property var results: {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (q === "") return items;
-    return items.filter(x => x.name.toLowerCase().indexOf(q) >= 0 || x.group.toLowerCase().indexOf(q) >= 0);
+    return Lay.filter(items, q, x => x.name + "\n" + x.group);
   }
 
   // «dir<TAB>папка<TAB>состояние», дальше «группа<TAB>имя<TAB>путь<TAB>бинд<TAB>громкость%»

@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import "Lay.js" as Lay
 
 Scope {
   id: cs
@@ -11,10 +12,10 @@ Scope {
   property string query: ""
   readonly property string ff: "JetBrains Mono"
 
-  function match(it) {
-    const q = query.trim().toLowerCase();
-    return q === "" || (it.keys + " " + it.desc).toLowerCase().indexOf(q) >= 0;
-  }
+  function hay(it) { return it.keys + " " + it.desc; }
+  // запрос в той раскладке, в которой что-то находится (см. Lay.js)
+  readonly property string needle: Lay.pick(groups.reduce((a, g) => a.concat(g.items), []), query.trim(), hay)
+  function match(it) { return needle === "" || Lay.fold(hay(it)).indexOf(needle) >= 0; }
   function count(g) { return g.items.filter(it => match(it)).length; }
 
   FileView {

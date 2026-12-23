@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import "Lay.js" as Lay
 
 // История буфера обмена (SUPER+SHIFT+V): текст и картинки, которые ты копировал. Список собирает и хранит команда `rice-clip`
 // (служба `rice up clip`), панель только показывает его. Печатай, чтобы искать; стрелки двигают выбор,
@@ -20,9 +21,9 @@ Scope {
   readonly property string ff: "JetBrains Mono"
   readonly property string bin: Quickshell.env("HOME") + "/.local/bin/rice-clip"
   readonly property var results: {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (q === "") return items;
-    return items.filter(x => x.hay.indexOf(q) >= 0);
+    return Lay.filter(items, q, x => x.hay);
   }
 
   function parse(t) {

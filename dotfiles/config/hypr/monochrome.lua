@@ -95,7 +95,7 @@ hl.bind(mod .. " + CTRL + 3", hl.dsp.exec_cmd("quickshell ipc call island ram"))
 -- Клавиши Fn+F1 (без звука), Fn+F2/F3 (тише/громче), Fn+F5/F6 (яркость) ноутбук отдаёт как XF86-клавиши.
 -- Стандартные привязки из hyprland.lua меняют громкость без плашки: сначала снимаем их, иначе шаг сработает дважды.
 -- hl.unbind снимает привязки, объявленные ДО него, поэтому monochrome подключается в конце hyprland.lua.
-for _, key in ipairs({ "XF86AudioMute", "XF86AudioLowerVolume", "XF86AudioRaiseVolume", "XF86MonBrightnessDown", "XF86MonBrightnessUp" }) do
+for _, key in ipairs({ "XF86AudioMute", "XF86AudioLowerVolume", "XF86AudioRaiseVolume", "XF86AudioMicMute", "XF86MonBrightnessDown", "XF86MonBrightnessUp" }) do
   hl.unbind(key)
 end
 local osd = "bash $HOME/.config/quickshell/scripts/osd.sh "

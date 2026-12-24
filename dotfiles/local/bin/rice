@@ -11,7 +11,10 @@ up() {
       # набор модулей, собранный в настройках (SUPER+\), лежит отдельным файлом; без него Waybar берёт обычный конфиг
       if [ -f "$HOME/.config/fedoraas/waybar.jsonc" ]; then start waybar waybar -c "$HOME/.config/fedoraas/waybar.jsonc"
       else start waybar waybar; fi ;;
-    swaync)   start swaync swaync ;;
+    swaync)
+      # systemd поднимает свой swaync по D-Bus от первого же уведомления (swaync.service): тогда наш выходил с «already running»
+      # и надзор крутил его по кругу. Перед каждым запуском чужой экземпляр убирается и освобождает имя на шине
+      start swaync sh -c 'systemctl --user stop swaync.service >/dev/null 2>&1; pkill -x swaync 2>/dev/null; i=0; while pgrep -x swaync >/dev/null 2>&1 && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done; exec swaync' ;;
     wsd)      start wsd "$HOME/.config/waybar/ws-daemon.sh" ;;
     gamed)    start gamed "$HOME/.local/bin/game" daemon ;;
     lid)

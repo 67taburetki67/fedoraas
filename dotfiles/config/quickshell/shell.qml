@@ -340,6 +340,7 @@ ShellRoot {
   FileView {
     id: todoFile
     path: root.home + "/.config/quickshell/todo.json"
+    printErrors: false   // файла может не быть: это не ошибка
     onLoaded: { try { root.todos = JSON.parse(todoFile.text()); } catch (e) { root.todos = []; } }
   }
   FileView {

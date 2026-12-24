@@ -63,6 +63,7 @@ Scope {
   function evalExpr(src) {
     const s = src.replace(/\*\*/g, "^");
     let i = 0, depth = 0;
+    let expr = null, unary = null;   // ссылаются друг на друга: объявлены до первого использования
     const peek = () => { while (i < s.length && /\s/.test(s[i])) i++; return s[i]; };
     const number = () => {
       peek();
@@ -83,7 +84,7 @@ Scope {
       return number();
     };
     const power = () => { const b = atom(); if (peek() === "^") { i++; return Math.pow(b, unary()); } return b; };
-    const unary = () => { const c = peek(); if (c === "-") { i++; return -unary(); } if (c === "+") { i++; return unary(); } return power(); };
+    unary = () => { const c = peek(); if (c === "-") { i++; return -unary(); } if (c === "+") { i++; return unary(); } return power(); };
     const term = () => {
       let v = unary();
       for (;;) {
@@ -94,7 +95,7 @@ Scope {
         else return v;
       }
     };
-    const expr = () => {
+    expr = () => {
       let v = term();
       for (;;) {
         const c = peek();

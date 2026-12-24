@@ -122,7 +122,7 @@ check "theme: после починки команда применяет тем
 
 echo "== клавиши громкости и яркости =="
 MONO="$D/config/hypr/monochrome.lua"
-for k in XF86AudioMute XF86AudioLowerVolume XF86AudioRaiseVolume XF86MonBrightnessDown XF86MonBrightnessUp; do
+for k in XF86AudioMute XF86AudioLowerVolume XF86AudioRaiseVolume XF86AudioMicMute XF86MonBrightnessDown XF86MonBrightnessUp; do
   check "$k: сначала unbind, потом bind" bash -c 'u=$(grep -n "\"$0\"" "$1" | head -1 | cut -d: -f1); b=$(grep -n "hl.bind(\"$0\"" "$1" | head -1 | cut -d: -f1); [ -n "$u" ] && [ -n "$b" ] && [ "$u" -le "$b" ]' "$k" "$MONO"
 done
 check "osd.sh вызывает ту функцию, что объявлена в OSD.qml" bash -c 'f=$(grep -o "ipc call osd [a-z]*" "$0/scripts/osd.sh" | awk "{print \$4}" | sort -u); [ "$(echo "$f" | wc -l)" = 1 ] && grep -q "function $f(" "$0/OSD.qml"' "$D/config/quickshell"
@@ -2969,6 +2969,37 @@ check "Quickshell: страница «Мониторы» подключена к
   grep -q "SettingsMonitors" "$q/Settings.qml" && grep -q "SettingsMonitors" "$q/qmldir" && grep -q "id: \"monitors\"" "$q/Settings.qml"' "$D/config/quickshell"
 unset RICE_HYPRCTL RICE_SETTINGS_DIR RICE_HYPR_DIR RICE_STATE_DIR RICE_BIN RICE_SETTINGS_BIN RICE_NO_RELOAD RICE_MON_SECS
 rm -rf "${MT:?}"
+
+echo "== прогон перед выпуском: swaync, двойные бинды, окно уведомлений =="
+check "rice up swaync: сначала убирается swaync, поднятый systemd по D-Bus (иначе «already running» по кругу), потом запуск" bash -c '
+  h=$(mktemp -d); mkdir -p "$h/home/.local/bin" "$h/bin" "$h/run"
+  printf "#!/bin/sh\nshift; exec \"\$@\"\n" > "$h/home/.local/bin/supervise"
+  printf "#!/bin/sh\necho \"systemctl \$*\" >> \"%s/log\"\n" "$h" > "$h/bin/systemctl"
+  printf "#!/bin/sh\necho \"pkill \$*\" >> \"%s/log\"\n" "$h" > "$h/bin/pkill"
+  printf "#!/bin/sh\necho pgrep >> \"%s/log\"; [ \$(grep -c pgrep \"%s/log\") -le 2 ]\n" "$h" "$h" > "$h/bin/pgrep"
+  printf "#!/bin/sh\necho swaync >> \"%s/log\"\n" "$h" > "$h/bin/swaync"
+  chmod +x "$h"/bin/* "$h/home/.local/bin/supervise"; : > "$h/log"
+  HOME="$h/home" XDG_RUNTIME_DIR="$h/run" PATH="$h/bin:$PATH" bash "$0" up swaync </dev/null >/dev/null 2>&1
+  for _ in $(seq 1 50); do grep -qx swaync "$h/log" && break; sleep 0.1; done
+  want="systemctl --user stop swaync.service|pkill -x swaync|pgrep|pgrep|pgrep|swaync|"
+  got=$(tr "\n" "|" < "$h/log"); rm -rf "$h"
+  [ "$got" = "$want" ] || { echo "порядок: $got"; exit 1; }' "$D/local/bin/rice"
+check "rice-check: стандартные клавиши из hyprland.lua, снятые райсом, не дубли; настоящий дубль виден" bash -c '
+  h=$(mktemp -d); mkdir -p "$h/.config/hypr"; cp "$0/config/hypr/monochrome.lua" "$h/.config/hypr/"
+  { echo "hl.bind(mainMod .. \" + SHIFT + S\", x)"
+    for k in XF86AudioRaiseVolume XF86AudioLowerVolume XF86AudioMute XF86AudioMicMute XF86MonBrightnessUp XF86MonBrightnessDown; do echo "hl.bind(\"$k\", x)"; done
+    echo "require(\"monochrome\")"; } > "$h/.config/hypr/hyprland.lua"
+  out=$(HOME="$h" bash "$0/local/bin/rice-check" 2>&1)
+  echo "$out" | grep -q "\[ ok \] двойных биндов нет" || { echo "$out" | grep -i "дважды\|биндов"; rm -rf "$h"; exit 1; }
+  sed -i "1i hl.bind(mainMod .. \" + N\", x)" "$h/.config/hypr/hyprland.lua"
+  out=$(HOME="$h" bash "$0/local/bin/rice-check" 2>&1); rm -rf "$h"
+  echo "$out" | grep "назначены дважды" | grep -qF "+ N"' "$D"
+check "уведомления по клику: маленькое окно только со списком, без дублей быстрых настроек" python3 -I -c '
+import json, sys
+c = json.load(open(sys.argv[1], encoding="utf-8"))
+assert c["widgets"] == ["title", "notifications"] and set(c["widget-config"]) == set(c["widgets"]), c["widgets"]
+assert c["fit-to-screen"] is False and c["control-center-height"] <= 500 and c["control-center-width"] <= 400
+' "$D/config/swaync/config.json"
 
 echo
 if [ "$FAIL" -eq 0 ]; then echo "все проверки пройдены"; else echo "провалено проверок: $FAIL"; fi

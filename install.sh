@@ -396,7 +396,14 @@ starship_setup() {
   [ "$PKGS" = 1 ] || return 0
   sudo dnf install -y starship >/dev/null 2>&1 && return 0
   if extra_wanted starship "Поставить starship (красивая строка терминала) скриптом с официального сайта в ~/.local/bin?"; then
-    curl -sS https://starship.rs/install.sh | sh -s -- -b "$HOME/.local/bin" -y || warn "starship не поставился"
+    # сначала скачать целиком, потом запускать: оборвавшаяся загрузка не должна выполниться наполовину
+    local sh_tmp
+    if sh_tmp=$(mktemp) && curl --proto '=https' -fsSL -o "$sh_tmp" https://starship.rs/install.sh; then
+      sh "$sh_tmp" -b "$HOME/.local/bin" -y || warn "starship не поставился"
+    else
+      warn "скрипт starship не скачался: строка терминала останется обычной"
+    fi
+    rm -f "${sh_tmp:-}"
   else
     warn "starship нет в репозиториях и не поставлен скриптом (строка терминала останется обычной); добавить позже: ./install.sh --extras starship"
   fi

@@ -57,7 +57,15 @@ if [ -f "$H/monochrome.lua" ]; then
     sed -i '/^  hl.exec_cmd("waybar")$/d; /^  hl.exec_cmd("swaync")$/d; /^  hl.exec_cmd("hypridle")$/d; /^  hl.exec_cmd("quickshell")$/d; /^  hl.exec_cmd("env QT_QUICK_BACKEND=software quickshell")$/d' "$H/monochrome.lua"
     ok "убрал одинаковые строки и прямые запуски служб в monochrome.lua"
   fi
-  d=$(grep -ho '^hl\.bind([^,]*' "$H/hyprland.lua" "$H/monochrome.lua" 2>/dev/null | sed 's/mainMod/mod/' | sort | uniq -d | tr '\n' ' ')
+  # дубль: клавиша дважды в одном файле, или в hyprland.lua и в monochrome.lua без hl.unbind перед своим биндом
+  # (стандартные клавиши из примера hyprland.lua райс снимает сам: это не дубль)
+  binds() { grep -ho '^hl\.bind([^,]*' "$1" 2>/dev/null | sed 's/^hl\.bind(//; s/mainMod/mod/; s/[[:space:]]*$//'; }
+  unbound() {
+    grep -ho '^hl\.unbind([^)]*' "$H/monochrome.lua" | sed 's/^hl\.unbind(//'
+    awk '/^for .* in ipairs\(\{/ { keys = $0; getline; if ($0 ~ /hl\.unbind\(key\)/) print keys }' "$H/monochrome.lua" | grep -o '"[^"]*"'
+  }
+  d=$( { binds "$H/hyprland.lua" | sort | uniq -d; binds "$H/monochrome.lua" | sort | uniq -d
+         comm -12 <(binds "$H/hyprland.lua" | sort -u) <(binds "$H/monochrome.lua" | sort -u) | grep -vxF -f <(unbound); } | sort -u | tr '\n' ' ')
   [ -z "$d" ] && ok "двойных биндов нет" || bad "клавиши назначены дважды: $d"
   n=$(grep -c 'rice up' "$H/monochrome.lua"); [ "$n" -le 1 ] && ok "rice up запускается $n раз" || bad "rice up запускается $n раз"
   grep -qE 'exec_cmd\("(waybar|swaync|hypridle|quickshell|env QT_QUICK_BACKEND=software quickshell)"\)' "$H/monochrome.lua" && warn "есть прямые запуски служб рядом с rice up (будут двойники)"

@@ -7,7 +7,7 @@ active() { hyprctl activeworkspace -j 2>/dev/null | grep -m1 '"id"' | tr -dc '0-
 publish() {
   local cur="$1" old=""
   [ -z "$cur" ] && return
-  read -r old < "$STATE" 2>/dev/null
+  { read -r old < "$STATE"; } 2>/dev/null   # файла ещё нет при первом запуске
   if [ "$old" != "$cur" ]; then
     echo "$cur" > "$STATE"
     pkill -RTMIN+8 -x waybar 2>/dev/null

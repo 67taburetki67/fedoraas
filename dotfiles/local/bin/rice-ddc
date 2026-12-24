@@ -7,6 +7,8 @@
 #   rice-ddc setup               один раз: модуль ядра i2c-dev (и при каждой загрузке) и доступ к шине для твоего сеанса (нужен sudo)
 # Кто зовёт: Fn+F5 / Fn+F6 через osd.sh, когда в фокусе внешний экран. Карта «экран → шина i2c» запоминается в $XDG_RUNTIME_DIR.
 # Для проверок: RICE_DDC_BIN (команда ddcutil), RICE_DDC_CACHE (папка карты).
+# shellcheck source=rice-pkg.sh
+. "$(dirname "$0")/rice-pkg.sh" 2>/dev/null || . "$HOME/.local/bin/rice-pkg.sh"
 DDC="${RICE_DDC_BIN:-ddcutil}"
 CACHE="${RICE_DDC_CACHE:-${XDG_RUNTIME_DIR:-/tmp}}/rice-ddc.map"
 
@@ -58,7 +60,7 @@ set_pct() {
 }
 
 setup() {
-  have "$DDC" || { echo "нет ddcutil: sudo dnf install ddcutil (или rice deps)" >&2; return 1; }
+  have "$DDC" || { echo "нет ddcutil: $(pkg_hint ddcutil) (или rice deps)" >&2; return 1; }
   echo "Нужен sudo: подключу модуль ядра i2c-dev (и при каждой загрузке) и разрешу твоему сеансу доступ к шинам i2c."
   sudo modprobe i2c-dev || { echo "модуль i2c-dev не загрузился" >&2; return 1; }
   printf 'i2c-dev\n' | sudo tee /etc/modules-load.d/i2c-dev.conf >/dev/null || return 1

@@ -18,6 +18,8 @@ head_() { printf '== %s\n' "$1"; }
 num() { [[ "$1" =~ ^[0-9]+$ ]]; }
 gib() { awk -v b="$1" 'BEGIN { printf "%.0f", b / 1073741824 }'; }
 
+# shellcheck source=rice-pkg.sh
+. "$(dirname "$0")/rice-pkg.sh" 2>/dev/null || . "$HOME/.local/bin/rice-pkg.sh"
 # самое новое установленное ядро (Fedora); пусто, если rpm нет
 newest_kernel() {
   command -v rpm >/dev/null 2>&1 || return 0
@@ -114,7 +116,10 @@ system() {
   local run newest
   run=$(uname -r)
   newest=$(newest_kernel)
-  if [ -n "$newest" ] && [ "$newest" != "$run" ]; then
+  if [ "$RICE_FAMILY" = arch ] && [ ! -d "${RICE_MODULES_DIR:-/usr/lib/modules}/$run" ]; then
+    # на Arch после обновления ядра модули работающего удаляются сразу
+    row warn "ядро" "работает $run, а его модулей уже нет: ядро обновилось, перезагрузись"
+  elif [ -n "$newest" ] && [ "$newest" != "$run" ]; then
     row warn "ядро" "работает $run, установлено новее: $newest. Перезагрузись, когда удобно"
   else
     row ok "ядро" "$run"
@@ -159,7 +164,24 @@ services() {
   else row ok "службы" "все работают"; fi
 }
 
+# Arch: checkupdates из pacman-contrib смотрит обновления по своей копии базы, систему не трогает
+updates_arch() {
+  command -v checkupdates >/dev/null 2>&1 || { echo "нет checkupdates: $(pkg_hint pacman-contrib)"; exit 1; }
+  local out rc n note=""
+  out=$(timeout 120 checkupdates 2>/dev/null); rc=$?
+  case $rc in
+    0)
+      n=$(grep -c . <<<"$out")
+      grep -qE '^(linux|linux-lts|linux-zen|linux-hardened|nvidia[a-z0-9-]*) ' <<<"$out" && note=" (среди них ядро или драйвер NVIDIA: после установки перезагрузись)"
+      echo "доступно обновлений: $n$note" ;;
+    2) echo "обновлений нет" ;;
+    124) echo "checkupdates не ответил за две минуты (нет сети?)"; exit 1 ;;
+    *) echo "checkupdates: ошибка проверки (код $rc), нет сети?"; exit 1 ;;
+  esac
+}
+
 updates() {
+  if [ "$RICE_FAMILY" = arch ]; then updates_arch; return; fi
   command -v dnf >/dev/null 2>&1 || { echo "dnf не найден"; exit 1; }
   local out rc n
   out=$(timeout 120 dnf check-update -q 2>/dev/null); rc=$?

@@ -154,7 +154,7 @@ Flickable {
       spacing: 8
       WPill { label: "обновить"; onClicked: pg.load() }
       WPill {
-        label: pg.updBusy ? "проверяю обновления…" : "проверить обновления Fedora"
+        label: pg.updBusy ? "проверяю обновления…" : "проверить обновления системы"
         active: pg.updBusy
         onClicked: { if (!pg.updBusy) { pg.updBusy = true; pg.updMsg = ""; upd.running = true; } }
       }

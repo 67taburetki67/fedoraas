@@ -316,7 +316,7 @@ Scope {
             wrapMode: Text.WordWrap
             font.pixelSize: 13
             color: Theme.dim
-            text: "Поставить: ./install.sh --extras soundpad (или sudo dnf copr enable arabianq/pwsp && sudo dnf install pwsp)."
+            text: "Поставить: ./install.sh --extras soundpad."
           }
           WPill {
             visible: sp.state !== "no-pwsp" && sp.items.length === 0

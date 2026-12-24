@@ -31,6 +31,7 @@ up() {
       pgrep -f "${RICE_POLKIT_PAT:-polkit.*(agent|authentication)|hyprpolkitagent|xfce-polkit|lxqt-policykit-agent}" >/dev/null 2>&1 && return 0
       local b
       for b in /usr/libexec/hyprpolkitagent /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/libexec/polkit-gnome-authentication-agent-1 \
+               /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 /usr/lib/polkit-kde-authentication-agent-1 /usr/lib/mate-polkit/polkit-mate-authentication-agent-1 \
                /usr/libexec/kf6/polkit-kde-authentication-agent-1 /usr/libexec/polkit-kde-authentication-agent-1 /usr/libexec/xfce-polkit /usr/libexec/xfce-polkit/xfce-polkit /usr/lib/xfce-polkit/xfce-polkit \
                /usr/bin/xfce-polkit /usr/bin/lxqt-policykit-agent "$(command -v hyprpolkitagent 2>/dev/null)"; do
         [ -n "$b" ] && [ -f "$b" ] && [ -x "$b" ] && { start polkit "$b"; return 0; }
@@ -98,6 +99,8 @@ stop_one() {
   esac
   return 0
 }
+# shellcheck source=rice-pkg.sh
+. "$(dirname "$0")/rice-pkg.sh" 2>/dev/null || . "$HOME/.local/bin/rice-pkg.sh"
 # rice deps: каких пакетов из списка установщика не хватает (список пишет ./install.sh в ~/.config/fedoraas/packages.list)
 #   rice deps            показать недостающее и предложить поставить
 #   rice deps list       только показать
@@ -118,7 +121,7 @@ deps_cmd() {
   while IFS='|' read -r g p d; do
     [ -n "$p" ] || continue
     [ "$g" = lockp ] && [ "$lock" = 0 ] && continue
-    rpm -q "$p" >/dev/null 2>&1 && continue
+    pkg_has "$p" && continue
     miss+=("$p"); grp+=("$g"); des+=("$d")
   done < "$list"
   if [ "$mode" = count ]; then echo "${#miss[@]}"; return 0; fi
@@ -126,21 +129,21 @@ deps_cmd() {
   echo "не хватает пакетов: ${#miss[@]}"
   # какие из недостающих есть в репозиториях: dnf молча пропускает несуществующие (так пропал hyprpolkitagent). Не смог спросить: ничего не помечаю
   local avail="" nodnf
-  if command -v dnf >/dev/null 2>&1; then avail=$(timeout 90 dnf -q repoquery --available --queryformat '%{name}\n' "${miss[@]}" 2>/dev/null) || avail=""; fi
+  avail=$(pkg_available "${miss[@]}")
   for i in "${!miss[@]}"; do
-    nodnf=""; [ -n "$avail" ] && ! grep -qx -- "${miss[$i]}" <<<"$avail" && nodnf="  [нет в репозиториях Fedora: не поставится]"
+    nodnf=""; [ -n "$avail" ] && ! grep -qx -- "${miss[$i]}" <<<"$avail" && nodnf="  [нет в репозиториях $RICE_DISTRO: не поставится]"
     printf '  %-24s %s%s%s\n' "${miss[$i]}" "${des[$i]}" "$([ "${grp[$i]}" = critical ] && echo '  [нужен для сеанса]')" "$nodnf"
   done
   [ "$mode" = list ] && return 0
   if [ "$yes" = 0 ]; then
     local ans=""
-    read -r -p "Поставить через dnf? [y/N] " ans || true
+    read -r -p "Поставить через $RICE_PM? [y/N] " ans || true
     [ "$ans" = y ] || [ "$ans" = Y ] || { echo "ничего не ставлю"; return 0; }
   fi
-  sudo dnf install -y --skip-unavailable --skip-broken "${miss[@]}"
+  pkg_install "${miss[@]}"
   local left=()
-  for p in "${miss[@]}"; do rpm -q "$p" >/dev/null 2>&1 || left+=("$p"); done
-  if [ "${#left[@]}" -gt 0 ]; then echo "не поставились (нет в репозиториях Fedora или конфликт): ${left[*]}"; return 1; fi
+  for p in "${miss[@]}"; do pkg_has "$p" || left+=("$p"); done
+  if [ "${#left[@]}" -gt 0 ]; then echo "не поставились (нет в репозиториях $RICE_DISTRO или конфликт): ${left[*]}"; return 1; fi
   echo "готово; службам, которым нужен новый пакет, поможет «rice up» или перезапуск сеанса"
 }
 ALL="wsd gamed waybar swaync quickshell clip scratchd polkit lid idle mic autostart"

@@ -6,7 +6,7 @@ mkdir -p "$OUT"
 if command -v magick >/dev/null 2>&1; then IM=(magick); ID=(magick identify)
 elif command -v convert >/dev/null 2>&1 && command -v identify >/dev/null 2>&1; then IM=(convert); ID=(identify)
 else
-  echo "NOTE:нет ImageMagick (sudo dnf install -y ImageMagick), углы не скруглены"
+  echo "NOTE:нет пакета ImageMagick, углы не скруглены"
   echo "$in"
   exit 0
 fi

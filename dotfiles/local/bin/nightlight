@@ -7,6 +7,8 @@
 #   nightlight off      выключить
 #   nightlight toggle   переключить
 #   nightlight status   off | on К | no-gammastep
+# shellcheck source=rice-pkg.sh
+. "$(dirname "$0")/rice-pkg.sh" 2>/dev/null || . "$HOME/.local/bin/rice-pkg.sh"
 RT="${XDG_RUNTIME_DIR:-/tmp}"
 PIDF="${RICE_NIGHT_PID:-$RT/rice-nightlight.pid}"
 TMPF="${RICE_NIGHT_TEMP:-$RT/rice-nightlight.k}"
@@ -33,7 +35,7 @@ off() {
 on() {
   local k="${1:-3500}"
   [[ "$k" =~ ^[0-9]+$ ]] && [ "$k" -ge 1000 ] && [ "$k" -le 6500 ] || die "температура: число от 1000 до 6500"
-  command -v "$GS" >/dev/null 2>&1 || die "нет gammastep: sudo dnf install gammastep"
+  command -v "$GS" >/dev/null 2>&1 || die "нет gammastep: $(pkg_hint gammastep)"
   off
   setsid -f "$GS" -O "$k" >/dev/null 2>&1 </dev/null
   # у setsid -f нет pid, поэтому ищем запущенный процесс; не нашли за секунду, значит gammastep не стартовал

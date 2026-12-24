@@ -34,12 +34,14 @@ for j in "$Q/widgets.json" "$Q/keybinds.json" "$Q/todo.json" "$T/colors.json" "$
   if have python3; then python3 -m json.tool "$j" >/dev/null 2>&1 && ok "JSON ${j#$HOME/}" || bad "битый JSON: ${j#$HOME/}"; fi
 done
 
+# shellcheck source=rice-pkg.sh
+. "$(dirname "$0")/rice-pkg.sh" 2>/dev/null || . "$HOME/.local/bin/rice-pkg.sh"
 echo "== Hyprland =="
 # Lua-конфиг (hyprland.lua) появился в Hyprland 0.55: на старой версии райс ничего не делает и ничего не пишет об этом
 HYPR_MIN=0.55
 hypr_version() { # версия установленного Hyprland: из пакета, иначе от самой программы; пусто, если не узнать
   local v
-  v=$(rpm -q --qf '%{VERSION}' hyprland 2>/dev/null) || v=""
+  v=$(pkg_version hyprland) || v=""
   v=$(printf '%s' "$v" | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?')
   [ -n "$v" ] || v=$(Hyprland --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1)
   printf '%s\n' "$v"
@@ -101,8 +103,8 @@ if [ -s "$aw" ]; then
   case "${f,,}" in
     *.mp4|*.webm|*.mkv|*.mov)
       if [ -d /usr/lib64/qt6/qml/QtMultimedia ] || [ -d /usr/lib/qt6/qml/QtMultimedia ]; then ok "для видео-обоев есть QtMultimedia"
-      else bad "для видео-обоев нужен пакет qt6-qtmultimedia (sudo dnf install qt6-qtmultimedia)"; fi
-      case "${f,,}" in *.mp4|*.mov|*.mkv) warn "кодек H.264 на чистой Fedora может не играть: надёжнее webm (VP9) или GIF" ;; esac ;;
+      else bad "для видео-обоев нужен пакет qt6-qtmultimedia ($(pkg_hint qt6-qtmultimedia))"; fi
+      case "${f,,}" in *.mp4|*.mov|*.mkv) [ "$RICE_FAMILY" = arch ] || warn "кодек H.264 на чистой Fedora может не играть: надёжнее webm (VP9) или GIF" ;; esac ;;
     *.webp)
       webp_ok=0
       for lib in /usr/lib64/qt6/plugins/imageformats/*webp* /usr/lib/qt6/plugins/imageformats/*webp*; do [ -e "$lib" ] && webp_ok=1; done
@@ -149,14 +151,15 @@ if [ -n "$cur" ]; then
 fi
 
 echo "== система =="
-rpm -q polkit >/dev/null 2>&1 && ok "polkit установлен" || warn "нет polkit: выключение и перезагрузка из панели могут не работать (sudo dnf install -y polkit)"
+pkg_has polkit && ok "polkit установлен" || warn "нет polkit: выключение и перезагрузка из панели могут не работать ($(pkg_hint polkit))"
 systemctl is-active --quiet sshd 2>/dev/null && warn "SSH-сервер включён (если не нужен: sudo systemctl disable --now sshd)"
-fc-list 2>/dev/null | grep -qi 'JetBrains Mono' && ok "шрифт JetBrains Mono" || warn "нет шрифта JetBrains Mono (sudo dnf install -y jetbrains-mono-fonts)"
+fc-list 2>/dev/null | grep -qi 'JetBrains Mono' && ok "шрифт JetBrains Mono" || warn "нет шрифта JetBrains Mono ($(pkg_hint jetbrains-mono-fonts))"
 for c in hyprctl quickshell waybar swaync foot swaybg wl-copy; do have "$c" && continue; bad "нет обязательной программы: $c"; done
 dep() { have "$1" || warn "нет $1: не будет функции «$2»"; }
 dep nmcli "панель Wi-Fi"; dep wpctl "громкость"; dep playerctl "плеер"; dep cava "визуализатор"
 dep grim "скриншоты"; dep slurp "скриншот области"; dep wf-recorder "запись экрана (SUPER+ALT+R)"; dep ddcutil "яркость внешнего монитора"; dep socat "номера рабочих столов в панели"; dep fuzzel "выбор файла при вставке в заметки"
-dep wl-paste "история буфера (SUPER+SHIFT+V)"; dep wtype "вставка по клику в истории буфера"; { have satty || [ -x "$HOME/.cargo/bin/satty" ]; } || warn "нет satty: не будет функции «разметка скриншотов» (собирается через cargo, см. ./install.sh)"; have hyprsunset || echo " [info] hyprsunset не установлен: ночной режим недоступен (в репозиториях Fedora его нет, только в COPR)"
+dep wl-paste "история буфера (SUPER+SHIFT+V)"; dep wtype "вставка по клику в истории буфера"; { have satty || [ -x "$HOME/.cargo/bin/satty" ]; } || warn "нет satty: не будет функции «разметка скриншотов» (собирается через cargo, см. ./install.sh)"; [ "$RICE_FAMILY" = arch ] || have hyprsunset || echo " [info] hyprsunset не установлен: ночной режим недоступен (в репозиториях Fedora его нет, только в COPR)"
+[ "$RICE_FAMILY" != arch ] || dep gammastep "ночной режим"
 dep brightnessctl "яркость"; dep notify-send "уведомления из скриптов"
 for c in btop fastfetch mousepad magick; do have "$c" || warn "необязательно, но нет: $c"; done
 if [ -r "$HOME/.config/fedoraas/packages.list" ]; then
@@ -165,15 +168,15 @@ if [ -r "$HOME/.config/fedoraas/packages.list" ]; then
 fi
 
 # порталы: от них зависят окна выбора файла во Flatpak и демонстрация экрана в Discord и браузере
-if rpm -q xdg-desktop-portal-hyprland >/dev/null 2>&1; then
+if pkg_has xdg-desktop-portal-hyprland; then
   ok "портал xdg-desktop-portal-hyprland установлен"
-  if rpm -q xdg-desktop-portal-kde >/dev/null 2>&1; then
+  if pkg_has xdg-desktop-portal-kde; then
     pc=""; for f in "$HOME/.config/xdg-desktop-portal/hyprland-portals.conf" "$HOME/.config/xdg-desktop-portal/portals.conf" /usr/share/xdg-desktop-portal/hyprland-portals.conf /etc/xdg-desktop-portal/hyprland-portals.conf; do [ -f "$f" ] && { pc="$f"; break; }; done
     if [ -n "$pc" ]; then ok "KDE-портал рядом с Hyprland, но выбор портала задан в $pc"
     else warn "стоят порталы KDE и Hyprland, а файла выбора портала нет: демонстрация экрана или окно выбора файла могут открываться через KDE. Создай ~/.config/xdg-desktop-portal/hyprland-portals.conf со строками «[preferred]» и «default=hyprland;gtk»"; fi
   fi
 else
-  warn "нет xdg-desktop-portal-hyprland: демонстрация экрана (Discord, браузер) не заработает (sudo dnf install -y xdg-desktop-portal-hyprland)"
+  warn "нет xdg-desktop-portal-hyprland: демонстрация экрана (Discord, браузер) не заработает ($(pkg_hint xdg-desktop-portal-hyprland))"
 fi
 echo "== железо и игры =="
 SYSR="${SYS_ROOT:-/sys}"

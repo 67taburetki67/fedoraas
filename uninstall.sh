@@ -139,6 +139,6 @@ act rm -f -- "$MANIFEST" "$STATE_DIR/gsettings-prev" "$STATE_DIR/version" "$STAT
 
 echo
 say "Готово."
-echo "Пакеты и приложения, которые ставил install.sh, не удалялись (sudo dnf remove ..., flatpak uninstall ...), копии ~/.rice-backup-*.tar.gz остались."
+echo "Пакеты и приложения, которые ставил install.sh, не удалялись (sudo dnf remove или pacman -R, flatpak uninstall), копии ~/.rice-backup-*.tar.gz остались."
 [ -f "$HOME/.config/hypr/user.lua" ] && echo "Твой файл ~/.config/hypr/user.lua остался на месте (удали сам, если не нужен)."
 echo "Открой новый терминал, чтобы пропал алиас hypr и строка starship."

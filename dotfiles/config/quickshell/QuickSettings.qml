@@ -968,7 +968,7 @@ Scope {
             Pill { label: qk.nightOn ? "выключить" : "включить"; active: qk.nightOn; onClicked: qk.setNight(!qk.nightOn, qk.nightTemp) }
           }
           Txt { text: "температура: " + qk.nightTemp + "K (чем ниже, тем теплее)"; color: Theme.dim; font.pixelSize: 12 }
-          Txt { visible: qk.nightMissing; width: parent.width; wrapMode: Text.Wrap; color: Theme.fg; font.pixelSize: 12; text: "нужен пакет gammastep: sudo dnf install gammastep. Режим включается только вручную и сам не запускается." }
+          Txt { visible: qk.nightMissing; width: parent.width; wrapMode: Text.Wrap; color: Theme.fg; font.pixelSize: 12; text: "нужен пакет gammastep. Режим включается только вручную и сам не запускается." }
           Row {
             spacing: 8
             Repeater {

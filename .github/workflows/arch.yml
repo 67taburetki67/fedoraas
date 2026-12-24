@@ -1,0 +1,33 @@
+# Экспериментальная поддержка Arch. Отдельно от ci, чтобы её падение не красило значок про Fedora
+name: arch
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  # установщик на настоящем Arch. Графический сеанс здесь не запускается
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Все пакеты из списков есть в репозиториях Arch
+        run: |
+          pacman -Syu --noconfirm
+          eval "$(grep -E '^ARCH_(CRITICAL|OPTIONAL|APPS|LOCKP|POLKIT)=' arch/installer.sh)"
+          miss=""
+          for p in $ARCH_CRITICAL $ARCH_OPTIONAL $ARCH_APPS $ARCH_LOCKP $ARCH_POLKIT ffmpeg power-profiles-daemon gst-libav gst-plugins-good gst-plugins-bad intel-media-driver libva-utils gamemode gamescope mangohud vulkan-tools flatpak; do
+            pacman -Si "$p" >/dev/null 2>&1 || miss="$miss $p"
+          done
+          [ -z "$miss" ] || { echo "::error::нет в репозиториях:$miss"; exit 1; }
+      - name: Установщик от обычного пользователя, с пакетами
+        run: |
+          pacman -S --noconfirm --needed sudo
+          useradd -m rice
+          echo 'rice ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/rice
+          cp -r . /home/rice/fedoraas
+          chown -R rice: /home/rice/fedoraas
+          cd /home/rice/fedoraas
+          sudo -u rice -H ./install.sh --yes
+          sudo -u rice -H /home/rice/.local/bin/rice deps list
+          test "$(sudo -u rice -H /home/rice/.local/bin/rice deps count)" = 0
+          sudo -u rice -H /home/rice/.local/bin/rice-check || true

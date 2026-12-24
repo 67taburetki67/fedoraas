@@ -6,6 +6,8 @@
 # строки процессов не печатаются (только имена). Путь домашней папки, имя пользователя и имя компьютера в тексте заменяются.
 # Перед отправкой всё равно просмотри файл: он твой. Команда же `rice report`.
 # Переменные для проверок: RICE_REPORT_OUT, RICE_REPORT_LINES, RICE_REPORT_CHECK_TO (секунды на rice-check, по умолчанию 45).
+# shellcheck source=rice-pkg.sh
+. "$(dirname "$0")/rice-pkg.sh" 2>/dev/null || . "$HOME/.local/bin/rice-pkg.sh"
 BIN="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 OUT="${RICE_REPORT_OUT:-$HOME/rice-report.txt}"
 LINES="${RICE_REPORT_LINES:-80}"
@@ -65,12 +67,12 @@ report() {
   b=$(rbin rice-check); [ -n "$b" ] && TO="${RICE_REPORT_CHECK_TO:-45}" run "$b" | cut_lines || echo "нет rice-check"
 
   sec "пакеты"
-  if have rpm; then
+  if have "$([ "$RICE_FAMILY" = arch ] && echo pacman || echo rpm)"; then
     for p in hyprland quickshell waybar swaync wl-clipboard grim slurp wf-recorder wtype hyprlock hypridle hyprpolkitagent \
              thunar gvfs udisks2 pipewire wireplumber xdg-desktop-portal-hyprland ddcutil; do
-      rpm -q --qf '%{NAME} %{VERSION}-%{RELEASE}\n' "$p" 2>/dev/null || echo "$p: не установлен"
+      pkg_info "$p" || echo "$p: не установлен"
     done
-  else echo "нет rpm"; fi
+  else echo "нет rpm и pacman"; fi
 
   sec "настройки (settings.conf)"
   f="${XDG_CONFIG_HOME:-$HOME/.config}/fedoraas/settings.conf"
@@ -112,7 +114,7 @@ redact() {
   u=$(id -un 2>/dev/null); h=${HOSTNAME:-$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null)}
   [ -n "$HOME" ] && [ "$HOME" != / ] && args+=(-e "s|$(esc "$HOME")|~|g")
   [ "${#u}" -ge 3 ] && args+=(-e "s/\\b$(esc "$u")\\b/user/g")
-  case "$h" in ""|fedora|localhost|localhost.localdomain) ;; *) [ "${#h}" -ge 4 ] && args+=(-e "s/\\b$(esc "$h")\\b/host/g") ;; esac
+  case "$h" in ""|fedora|archlinux|localhost|localhost.localdomain) ;; *) [ "${#h}" -ge 4 ] && args+=(-e "s/\\b$(esc "$h")\\b/host/g") ;; esac
   # страховка вторым проходом: после «пароль=», «token:», «"password": », «Authorization:» закрывается вся остальная строка
   # (границы значения не угадать: в нём бывают пробелы и кавычки), «Bearer xxx» и пароль в адресе вида https://имя:пароль@хост тоже
   { if [ "${#args[@]}" -gt 0 ]; then sed "${args[@]}"; else cat; fi; } |

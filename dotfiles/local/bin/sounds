@@ -229,7 +229,7 @@ case "$cmd" in
       }
       exit 0
     fi
-    have_cli || die "PWSP не установлен: ./install.sh --extras soundpad или sudo dnf copr enable arabianq/pwsp && sudo dnf install pwsp"
+    have_cli || die "PWSP не установлен: ./install.sh --extras soundpad"
     f=$(resolve "$(sdir)" "$1") || exit 1
     ensure_daemon || die "демон PWSP не запустился: systemctl --user status pwsp-daemon"
     args=(action play)

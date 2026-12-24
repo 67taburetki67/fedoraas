@@ -108,7 +108,7 @@ Flickable {
     WTxt { text: "ночной режим"; font.pixelSize: 13; color: Theme.dim; topPadding: 12; bottomPadding: 4 }
     SettingsRow {
       title: "Тёплый экран"
-      hint: pg.night === "no-gammastep" ? "Нужен пакет gammastep: sudo dnf install gammastep. Включается только вручную, по расписанию и при входе не включается."
+      hint: pg.night === "no-gammastep" ? "Нужен пакет gammastep. Включается только вручную, по расписанию и при входе не включается."
         : (pg.nightMsg !== "" ? pg.nightMsg : "Включается только вручную, по расписанию и при входе не включается; после перезагрузки выключен. Из терминала: nightlight on 3500 | off.")
     }
     Flow {

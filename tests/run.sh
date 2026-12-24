@@ -20,12 +20,12 @@ echo "== синтаксис bash =="
 while IFS= read -r f; do
   if head -n1 "$f" | grep -q python; then check "python: разбор ${f#"$ROOT"/}" python3 -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$f"; continue; fi
   check "bash -n ${f#"$ROOT"/}" bash -n "$f"; done < <(
-  { find "$D/local/bin" "$D/config/quickshell/scripts" "$D/config/waybar" -type f \( -name '*.sh' -o -perm -u+x \); echo "$ROOT/install.sh"; echo "$ROOT/uninstall.sh"; } | sort -u)
+  { find "$D/local/bin" "$D/config/quickshell/scripts" "$D/config/waybar" -type f \( -name '*.sh' -o -perm -u+x \); echo "$ROOT/install.sh"; echo "$ROOT/uninstall.sh"; echo "$ROOT/arch/installer.sh"; } | sort -u)
 
 echo "== shellcheck =="
 if command -v shellcheck >/dev/null 2>&1; then
   while IFS= read -r f; do head -n1 "$f" | grep -q python && continue; check "shellcheck ${f#"$ROOT"/}" shellcheck -S warning "$f"; done < <(
-    { find "$D/local/bin" "$D/config/quickshell/scripts" "$D/config/waybar" -type f \( -name '*.sh' -o -perm -u+x \); echo "$ROOT/install.sh"; echo "$ROOT/uninstall.sh"; } | sort -u)
+    { find "$D/local/bin" "$D/config/quickshell/scripts" "$D/config/waybar" -type f \( -name '*.sh' -o -perm -u+x \); echo "$ROOT/install.sh"; echo "$ROOT/uninstall.sh"; echo "$ROOT/arch/installer.sh"; } | sort -u)
 else echo " [skip] shellcheck не установлен"; fi
 
 echo "== JSON =="
@@ -3000,6 +3000,110 @@ c = json.load(open(sys.argv[1], encoding="utf-8"))
 assert c["widgets"] == ["title", "notifications"] and set(c["widget-config"]) == set(c["widgets"]), c["widgets"]
 assert c["fit-to-screen"] is False and c["control-center-height"] <= 500 and c["control-center-width"] <= 400
 ' "$D/config/swaync/config.json"
+
+echo "== Arch (экспериментально) =="
+AR=$(mktemp -d); mkdir -p "$AR/bin" "$AR/osr"
+printf 'NAME="Arch Linux"\nID=arch\n' > "$AR/osr/arch"
+printf 'ID=endeavouros\nID_LIKE="arch"\n' > "$AR/osr/eos"
+printf 'ID=cachyos\nID_LIKE="arch linux"\n' > "$AR/osr/cachy"
+printf 'ID=fedora\n' > "$AR/osr/fedora"
+printf 'ID=ubuntu\nID_LIKE=debian\nPRETTY_NAME="monarch"\n' > "$AR/osr/ubuntu"
+check "rice-pkg: Arch и производные узнаются по ID и ID_LIKE, Fedora и остальные остаются на прежнем пути" bash -c '
+  f() { env -u RICE_FAMILY OS_RELEASE_FILE="$2" bash -c ". \"\$0\"; echo \$RICE_FAMILY" "$1"; }
+  for n in arch eos cachy; do [ "$(f "$0" "$1/$n")" = arch ] || { echo "$n не arch"; exit 1; }; done
+  for n in fedora ubuntu; do [ "$(f "$0" "$1/$n")" = fedora ] || { echo "$n не fedora"; exit 1; }; done' "$D/local/bin/rice-pkg.sh" "$AR/osr"
+# поддельные pacman и sudo: installed (что стоит), repo (что есть в репозиториях), log (что вызывали)
+cat > "$AR/bin/pacman" <<'STUB'
+#!/bin/bash
+echo "pacman $*" >> "$AR/log"
+op="$1"; shift
+pk=(); for a in "$@"; do case "$a" in -*) ;; *) pk+=("$a") ;; esac; done
+case "$op" in
+  -T) grep -qx -- "${pk[0]}" "$AR/installed" ;;
+  -Q) grep -qx -- "${pk[0]}" "$AR/installed" && echo "${pk[0]} 1:0.56.2-2" ;;
+  -Si) grep -qx -- "${pk[0]}" "$AR/repo" ;;
+  -Syu) [ -z "${AR_SYU_FAIL:-}" ] || exit 1; for p in "${pk[@]}"; do echo "$p" >> "$AR/installed"; done ;;
+  -S) for p in "${pk[@]}"; do echo "$p" >> "$AR/installed"; done ;;
+  *) exit 1 ;;
+esac
+STUB
+printf '#!/bin/sh\nexec "$@"\n' > "$AR/bin/sudo"
+printf '#!/bin/sh\nexit 1\n' > "$AR/bin/systemctl"
+printf '#!/bin/sh\nexit 0\n' > "$AR/bin/fc-cache"
+chmod +x "$AR"/bin/*
+ar() { env AR="$AR" RICE_FAMILY=arch PATH="$AR/bin:/usr/bin:/bin" "$@"; }
+: > "$AR/installed"; echo hyprland > "$AR/installed"; : > "$AR/log"
+check "rice-pkg: на Arch версия без эпохи и номера сборки, подсказка про pacman с именем пакета из Arch" env AR="$AR" RICE_FAMILY=arch PATH="$AR/bin:/usr/bin:/bin" bash -c '
+  . "$0"; [ "$(pkg_version hyprland)" = 0.56.2 ] && ! pkg_version waybar && [ "$(pkg_hint jetbrains-mono-fonts)" = "sudo pacman -Syu ttf-jetbrains-mono" ]' "$D/local/bin/rice-pkg.sh"
+printf 'critical|hyprland|сеанс\noptional|cava|визуализатор\noptional|pwsp|саундпад\n' > "$AR/packages.list"
+printf 'cava\nhyprland\n' > "$AR/repo"; : > "$AR/log"
+OUT_DEPS=$(ar RICE_PKG_LIST="$AR/packages.list" bash "$D/local/bin/rice" deps --yes 2>&1)
+check "rice deps на Arch: пакета из AUR не ставит и говорит об этом, остальное ставит вместе с обновлением системы (-Syu)" bash -c '
+  echo "$0" | grep -q "pwsp.*нет в репозиториях Arch" && grep -q "^pacman -Syu --needed cava$" "$1/log" && ! grep -q "^pacman -Sy* .*pwsp" "$1/log" && ! grep -qE "^pacman -Sy( |$)" "$1/log"' "$OUT_DEPS" "$AR"
+
+# установщик: функции из install.sh плюс переопределения arch/installer.sh
+python3 - "$ROOT/install.sh" "$AR/funcs.sh" <<'PY'
+import sys
+s = open(sys.argv[1], encoding="utf-8").read()
+def cut(a, b):
+    i = s.index(a); return s[i:s.index(b, i)]
+open(sys.argv[2], "w", encoding="utf-8").write(
+    'say() { :; }\nwarn() { echo "WARN: $*" >> "$AR/warn"; }\nfail() { echo "FAIL: $*" >> "$AR/warn"; }\nask() { return 0; }\nPKGS=1; LOCK=0; EXTRAS=""\n'
+    + cut('feature() {', '# часть пакетов есть только') + cut('gpu_vendors() {', '# Какая это редакция')
+    + cut('have_pkg() {', 'write_pkg_list() {') + cut('# по --extras, иначе вопрос', '# RPM Fusion'))
+PY
+arun() { : > "$AR/log"; : > "$AR/warn"; : > "$AR/installed"; ar AR_SYU_FAIL="${2:-}" SYS_ROOT="$AR/nosys" bash -c '. "$0/rice-pkg.sh"; . "$1/funcs.sh"; . "$2"; '"$1" "$D/local/bin" "$AR" "$ROOT/arch/installer.sh"; }
+# в репозиториях всё из списков, кроме cava: он изображает пакет, которого нет
+( . <(grep -E '^ARCH_(CRITICAL|OPTIONAL|APPS|LOCKP|POLKIT)=' "$ROOT/arch/installer.sh"); for p in $ARCH_CRITICAL $ARCH_OPTIONAL $ARCH_APPS $ARCH_LOCKP $ARCH_POLKIT ffmpeg power-profiles-daemon; do [ "$p" = cava ] || echo "$p"; done ) > "$AR/repo"
+arun 'YES=0; packages'
+check "Arch: сначала полное обновление (pacman -Syu), потом установка; частичного -Sy нет; без --yes pacman спрашивает сам" bash -c '
+  l="$0/log"; a=$(grep -n "^pacman -Syu" "$l" | head -1 | cut -d: -f1); b=$(grep -n "^pacman -S " "$l" | head -1 | cut -d: -f1)
+  [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] && ! grep -qE "^pacman -Sy( |$)" "$l" && ! grep -q -- "--noconfirm" "$l" && grep -qx hyprland "$0/installed" && grep -qx hyprpolkitagent "$0/installed"' "$AR"
+check "Arch: пакет, которого нет в репозиториях, пропускается с предупреждением и не срывает остальные" bash -c '
+  grep -q "пакета cava нет в репозиториях Arch" "$0/warn" && grep -q "не установился cava: не будет функции «плеер и визуализатор»" "$0/warn" && grep -qx mpv "$0/installed" && ! grep -q "^FAIL" "$0/warn"' "$AR"
+arun 'YES=1; packages' 1
+check "Arch: если обновление системы не прошло, ни один пакет не ставится (иначе частичное обновление)" bash -c '
+  grep -q "^FAIL: обновление системы не прошло" "$0/warn" && ! grep -q "^pacman -S " "$0/log"' "$AR"
+arun 'YES=1; bibata_setup; satty_setup; soundpad_setup; steam_setup'
+check "Arch: из AUR ничего не ставится и не собирается, про Steam сказано про multilib" bash -c '
+  ! grep -qE "^pacman -S.*(bibata|pwsp)" "$0/log" && ! grep -q "paru\|yay\|makepkg" "$1" && grep -q "bibata-cursor-theme-bin" "$0/warn" && grep -q "PWSP) есть только в AUR" "$0/warn" && grep -q multilib "$0/warn"' "$AR" "$ROOT/arch/installer.sh"
+check "Arch: вопросы про необязательное не упоминают RPM Fusion и COPR" bash -c '
+  . "$0/funcs.sh"; . "$1/rice-pkg.sh"; . "$2"; ask() { echo "$1"; return 1; }; YES=0
+  out=$(for n in codecs steam soundpad; do extra_wanted "$n" "подключит RPM Fusion из COPR"; done); ! echo "$out" | grep -q "Fusion\|COPR"' "$AR" "$D/local/bin" "$ROOT/arch/installer.sh"
+check "Arch: списки не отстали от Fedora (новый пакет в install.sh требует пары в arch/installer.sh)" python3 -I - "$ROOT/install.sh" "$ROOT/arch/installer.sh" <<'PY'
+import re, sys
+fed = open(sys.argv[1], encoding="utf-8").read(); arch = open(sys.argv[2], encoding="utf-8").read()
+def words(src, name):
+    return re.search(r'^%s="([^"]*)"' % name, src, re.M).group(1).split()
+rename = {"SwayNotificationCenter": "swaync", "NetworkManager-wifi": "networkmanager", "pipewire-utils": "pipewire",
+          "pulseaudio-utils": "libpulse", "jetbrains-mono-fonts": "ttf-jetbrains-mono", "fira-code-fonts": "ttf-fira-code",
+          "rsms-inter-fonts": "inter-font", "ibm-plex-mono-fonts": "ttf-ibm-plex", "cascadia-code-fonts": "ttf-cascadia-code",
+          "adw-gtk3-theme": "adw-gtk-theme", "qt6-qtmultimedia": "qt6-multimedia", "qt6-qtimageformats": "qt6-imageformats",
+          "ImageMagick": "imagemagick", "Thunar": "thunar"}
+have = set()
+for n in ("ARCH_CRITICAL", "ARCH_OPTIONAL", "ARCH_APPS", "ARCH_LOCKP"):
+    have.update(words(arch, n))
+lost = [p for n in ("CRITICAL", "OPTIONAL", "APPS", "LOCKP") for p in words(fed, n) if not p.startswith("$") and rename.get(p, p) not in have]
+assert not lost, "нет на Arch: %s" % lost
+PY
+# вся установка на «Arch» без пакетов в пустом HOME
+mkdir -p "$AR/home/.config/hypr" "$AR/st"; : > "$AR/home/.config/hypr/hyprland.lua"
+for c in pkill pgrep gsettings xdg-mime notify-send hyprctl; do printf '#!/bin/sh\nexit 1\n' > "$AR/st/$c"; chmod +x "$AR/st/$c"; done
+# установщик отказывается работать от root, а проверки бывают запущены и от него
+printf '#!/bin/sh\n[ "$1" = -u ] && { echo 1000; exit 0; }\nexec /usr/bin/id "$@"\n' > "$AR/st/id"; chmod +x "$AR/st/id"
+: > "$AR/log"
+OUT_INST=$(env HOME="$AR/home" AR="$AR" RICE_FAMILY=arch PATH="$AR/st:$AR/bin:/usr/bin:/bin" timeout 200 bash "$ROOT/install.sh" --yes --no-packages 2>&1 </dev/null); RC_INST=$?
+check "Arch: install.sh --yes --no-packages проходит целиком, предупреждает о тестовой поддержке и пишет список пакетов Arch" bash -c '
+  [ "$1" = 0 ] || { echo "код $1"; echo "$0" | tail -12; exit 1; }
+  echo "$0" | grep -q "Arch: тестовая поддержка" && grep -q "^critical|swaync|" "$2/.config/fedoraas/packages.list" && grep -q "^optional|ttf-jetbrains-mono|шрифт интерфейса" "$2/.config/fedoraas/packages.list" && ! grep -q "SwayNotificationCenter\|jetbrains-mono-fonts" "$2/.config/fedoraas/packages.list" && [ -f "$2/.local/bin/rice-pkg.sh" ] && ! grep -q "^pacman -S" "$3/log"' "$OUT_INST" "$RC_INST" "$AR/home" "$AR"
+printf '#!/bin/sh\n[ -n "$CU_OUT" ] && printf "%%b\\n" "$CU_OUT"\nexit "$CU_RC"\n' > "$AR/st/checkupdates"; chmod +x "$AR/st/checkupdates"
+check "rice-health на Arch: обновления через checkupdates (базу системы не трогает), после нового ядра просит перезагрузиться" bash -c '
+  h() { env AR="$1" RICE_FAMILY=arch CU_OUT="$2" CU_RC="$3" PATH="$1/st:$1/bin:/usr/bin:/bin" bash "$4" updates 2>&1; }
+  [ "$(h "$0" "cava 1-1 -> 1-2\nlinux 6.1-1 -> 6.2-1" 0 "$1")" = "доступно обновлений: 2 (среди них ядро или драйвер NVIDIA: после установки перезагрузись)" ] || { h "$0" "a 1 -> 2" 0 "$1"; exit 1; }
+  [ "$(h "$0" "" 2 "$1")" = "обновлений нет" ] || exit 2
+  ! h "$0" "" 1 "$1" >/dev/null || exit 3
+  env RICE_FAMILY=arch RICE_MODULES_DIR="$0/nomodules" PATH="$0/st:$0/bin:/usr/bin:/bin" bash "$1" status 2>/dev/null | grep -q "warn|ядро|.*модулей уже нет"' "$AR" "$D/local/bin/rice-health"
+rm -rf "$AR"
 
 echo
 if [ "$FAIL" -eq 0 ]; then echo "все проверки пройдены"; else echo "провалено проверок: $FAIL"; fi

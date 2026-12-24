@@ -168,7 +168,7 @@ Flickable {
       title: "Состояние"
       hint: pg.padState === "ok" ? "PWSP работает. В Discord и играх выбери микрофоном pwsp-virtual-mic."
         : (pg.padState === "no-daemon" ? "PWSP стоит, но демон не запущен: он запустится при первом звуке (или systemctl --user enable --now pwsp-daemon)."
-           : (pg.padState === "no-pwsp" ? "PWSP не установлен: ./install.sh --extras soundpad или sudo dnf copr enable arabianq/pwsp && sudo dnf install pwsp." : "проверяю…"))
+           : (pg.padState === "no-pwsp" ? "PWSP не установлен: ./install.sh --extras soundpad." : "проверяю…"))
       WPill { label: "проверить"; onClicked: pg.reloadAll() }
     }
 
@@ -184,7 +184,7 @@ Flickable {
     SettingsRow {
       title: "Слышать звуки самому"
       hint: pg.capMonitor ? "Сколько звука идёт тебе в наушники (друзья слышат его в любом случае). По умолчанию ничего."
-        : "Эта версия PWSP не умеет отдельную громкость в наушниках: обнови (sudo dnf upgrade pwsp), и здесь заработает выбор."
+        : "Эта версия PWSP не умеет отдельную громкость в наушниках: обнови пакет pwsp, и здесь заработает выбор."
       WPill { label: "нет"; active: pg.hear === "0"; onClicked: pg.call(["set", "sounds_hear", "0"]) }
       WPill { label: "тихо"; active: pg.hear === "30"; onClicked: pg.call(["set", "sounds_hear", "30"]) }
       WPill { label: "как есть"; active: pg.hear === "100"; onClicked: pg.call(["set", "sounds_hear", "100"]) }
@@ -306,7 +306,7 @@ Flickable {
       font.pixelSize: 11
       color: Theme.muted
       topPadding: 4
-      text: "Громкость отдельных звуков нужна версия PWSP с play --volume: обнови (sudo dnf upgrade pwsp)."
+      text: "Громкость отдельных звуков нужна версия PWSP с play --volume: обнови пакет pwsp."
     }
 
     WTxt { text: "папка и поведение"; font.pixelSize: 13; color: Theme.dim; topPadding: 12; bottomPadding: 4 }

@@ -9,6 +9,8 @@
 # Для «both» на время записи создаётся виртуальное устройство rice_rec, после остановки оно убирается.
 # Для проверок: RICE_REC_BIN RICE_REC_STATE RICE_REC_DIR RICE_REC_SLURP RICE_REC_PACTL RICE_REC_AUDIO RICE_REC_HYPRCTL.
 
+# shellcheck source=rice-pkg.sh
+. "$(dirname "$0")/rice-pkg.sh" 2>/dev/null || . "$HOME/.local/bin/rice-pkg.sh"
 ST="${RICE_REC_STATE:-${XDG_RUNTIME_DIR:-/tmp}/rice-rec}"
 OUT="${RICE_REC_DIR:-$HOME/Videos/Recordings}"
 REC="${RICE_REC_BIN:-wf-recorder}"
@@ -85,7 +87,7 @@ fmt() {
 
 start() {
   local what="$1" geo="" outn="" dev file args=()
-  command -v "$REC" >/dev/null 2>&1 || { note "Запись экрана" "не установлен wf-recorder: sudo dnf install wf-recorder (или rice deps)"; exit 1; }
+  command -v "$REC" >/dev/null 2>&1 || { note "Запись экрана" "не установлен wf-recorder: $(pkg_hint wf-recorder) (или rice deps)"; exit 1; }
   mkdir -p "$ST" "$OUT" 2>/dev/null
   running && { note "Запись уже идёт" "остановить: тот же бинд или клик по точке в панели"; exit 0; }
   case "$what" in

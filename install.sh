@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Установщик Quickshell-райса для Fedora + Hyprland. Справка: ./install.sh --help
+# Установщик Quickshell-райса для Fedora + Hyprland (и экспериментально Arch Linux). Справка: ./install.sh --help
 set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SRC="$ROOT/dotfiles"
@@ -95,11 +95,21 @@ hint() {
 
 if [ "$(id -u)" = 0 ]; then echo "Запускай от обычного пользователя, не от root."; exit 1; fi
 . /etc/os-release
-if [ "${ID:-}" != fedora ]; then echo "Нужна Fedora (у тебя ${ID:-неизвестно}). Другие дистрибутивы пока не поддерживаются."; exit 1; fi
-case "${VERSION_ID:-0}" in
-  44|45) ;;
-  *) warn "Проверено на Fedora 44 и 45, у тебя ${VERSION_ID:-?}: возможны сюрпризы" ;;
-esac
+# shellcheck source=dotfiles/local/bin/rice-pkg.sh
+. "$SRC/local/bin/rice-pkg.sh" || { echo "Не найдена dotfiles/local/bin/rice-pkg.sh рядом со скриптом."; exit 1; }
+NET_HOST=fedoraproject.org
+if [ "$RICE_FAMILY" = arch ]; then
+  NET_HOST=archlinux.org
+  warn "Arch: тестовая поддержка, на живой системе не проверена, без гарантий"
+  [ "${ID:-}" = arch ] || warn "${ID:-этот дистрибутив} основан на Arch, но отдельно не проверялся: пакеты могут называться или обновляться иначе"
+elif [ "${ID:-}" != fedora ]; then
+  echo "Нужна Fedora или Arch (у тебя ${ID:-неизвестно}). Другие дистрибутивы не поддерживаются."; exit 1
+else
+  case "${VERSION_ID:-0}" in
+    44|45) ;;
+    *) warn "Проверено на Fedora 44 и 45, у тебя ${VERSION_ID:-?}: возможны сюрпризы" ;;
+  esac
+fi
 VM=0; systemd-detect-virt -q 2>/dev/null && VM=1
 [ -d "$SRC" ] || { echo "Не найдена папка dotfiles рядом со скриптом."; exit 1; }
 
@@ -144,13 +154,13 @@ preflight() {
   local g lap=нет mb
   is_laptop && lap=да
   g=$(gpu_vendors)
-  echo "  редакция Fedora: $(host_desktop)"
+  echo "  редакция или рабочая среда ($RICE_DISTRO): $(host_desktop)"
   echo "  ноутбук: $lap; виртуальная машина: $([ "$VM" = 1 ] && echo да || echo нет); видеокарты: ${g:-не найдены}"
   mb=$(free_mb "$HOME"); [ -n "$mb" ] && { echo "  свободно в домашней папке: $mb МБ"; [ "$mb" -lt 3000 ] && warn "в домашней папке меньше 3 ГБ свободного места: пакеты могут не поместиться"; }
-  mb=$(free_mb /); [ -n "$mb" ] && [ "$mb" -lt 4000 ] && warn "на системном разделе меньше 4 ГБ свободного места: dnf может не справиться"
+  mb=$(free_mb /); [ -n "$mb" ] && [ "$mb" -lt 4000 ] && warn "на системном разделе меньше 4 ГБ свободного места: $RICE_PM может не справиться"
   if [ "$PKGS" = 1 ]; then
     if ! command -v sudo >/dev/null 2>&1; then fail "нет sudo: пакеты поставить нечем (установи sudo или запусти с --no-packages)"; return 1; fi
-    getent hosts fedoraproject.org >/dev/null 2>&1 || warn "не вижу сети (fedoraproject.org не открывается): установка пакетов, скорее всего, не пройдёт"
+    getent hosts "$NET_HOST" >/dev/null 2>&1 || warn "не вижу сети ($NET_HOST не открывается): установка пакетов, скорее всего, не пройдёт"
   fi
   case " $g " in *" nvidia "*)
     if secure_boot_on; then warn "включён Secure Boot: драйвер NVIDIA придётся подписывать (docs/laptop.md, раздел «Драйвер видеокарты»); сам по себе райс на Secure Boot работает"; fi ;;
@@ -159,7 +169,7 @@ preflight() {
 }
 
 if [ "$DRY" = 1 ]; then
-  echo "План: проверка Fedora; пакеты: $([ "$PKGS" = 1 ] && echo да || echo нет); резервная копия; копирование конфигов; настройка Hyprland; темы и обои; программы по умолчанию; экран блокировки: $([ "$LOCK" = 1 ] && echo да || echo нет); виртуальная машина: $([ "$VM" = 1 ] && echo да || echo нет)"
+  echo "План: проверка $RICE_DISTRO; пакеты: $([ "$PKGS" = 1 ] && echo да || echo нет); резервная копия; копирование конфигов; настройка Hyprland; темы и обои; программы по умолчанию; экран блокировки: $([ "$LOCK" = 1 ] && echo да || echo нет); виртуальная машина: $([ "$VM" = 1 ] && echo да || echo нет)"
   echo "Необязательные программы: ${EXTRAS:-$([ "$YES" = 1 ] && echo "нет (--yes без --extras)" || echo "спрошу по одной")}; драйвер видеокарты не ставится никогда"
   preflight; [ ${#FAILS[@]} -eq 0 ] || exit 2
   [ ${#WARNS[@]} -eq 0 ] || { echo; printf '  ! %s\n' "${WARNS[@]}"; }
@@ -659,6 +669,12 @@ gpu_report() {
   return 0
 }
 # ---- extras-end
+
+# на Arch часть функций делает то же самое иначе
+if [ "$RICE_FAMILY" = arch ]; then
+  # shellcheck source=arch/installer.sh
+  . "$ROOT/arch/installer.sh" || { echo "Не найден arch/installer.sh."; exit 1; }
+fi
 
 preflight || { echo "Установка прервана."; exit 1; }
 if [ "$PKGS" = 1 ] && ! sudo -v; then echo "Не удалось получить права sudo: пакеты не поставить. Проверь пароль или запусти с --no-packages."; exit 1; fi

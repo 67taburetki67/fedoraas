@@ -441,7 +441,7 @@ Scope {
           visible: !pl.cavaOk && !pl.demo
           x: 32
           y: 400
-          text: "cava не запустился, визуализации нет (sudo dnf install cava)"
+          text: "cava не запустился, визуализации нет (проверь, что пакет cava установлен)"
           color: Theme.muted
           font.pixelSize: 11
         }

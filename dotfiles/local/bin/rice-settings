@@ -9,7 +9,7 @@
 #   rice-settings apply [--no-reload]     пересоздать файлы и применить (--no-reload: только файлы, для установщика)
 #   rice-settings monitors-write [ФАЙЛ]  заменить все настройки мониторов строками mon.* (из файла или со входа); для rice-monitors
 #   rice-settings lock-gen                пересобрать ~/.config/fedoraas/hyprlock-clock.conf (часы экрана блокировки; hyprlock.conf подключает его строкой source)
-#   rice-settings reset [kb|win|islands|bar|wall|power|sounds|monitors|input|rec|all]
+#   rice-settings reset [kb|win|islands|bar|wall|power|sounds|monitors|input|rec|games|all]
 #   rice-settings about [--copy]          сведения о системе (--copy: готовый отчёт в буфер обмена, для вопроса в issue)
 #
 # Выбор лежит в ~/.config/fedoraas/settings.conf (строки ключ=значение), обновления райса его не трогают.
@@ -19,6 +19,7 @@
 #
 # Ключи: kb_layouts kb_toggle blur blur_terminal opacity_active opacity_inactive app.КЛАСС (прозрачность окна
 # относительно общей) wall_anim (растекание новых обоев, 0/1) wall_corner (tl tr bl br random)
+# game_auto|lite|dnd|perf|vrr|awake 0|1 (части игрового режима и его самовключение)
 # island_clock|cpu|ram|game|wifi|battery hide_clock|cpu|ram|game|wifi|battery (скрытые блоки острова через запятую)
 # power_lid (logout|lock|system: что делать при закрытии крышки) power_screen_off (минуты до гашения экрана, 0: не гасить)
 # sounds_dir sounds_bind sounds_stop_bind (пусто: без бинда) sounds_close sounds_overlap sounds_hear (0|30|100) sounds_mic (саундпад, см. `sounds`)
@@ -131,7 +132,7 @@ raw() {
 }
 dflt() {
   case "$1" in
-    blur|blur_terminal|island_*|wall_anim|sounds_close|tp_tap|tp_dwt) echo 1 ;;
+    blur|blur_terminal|island_*|game_*|wall_anim|sounds_close|tp_tap|tp_dwt) echo 1 ;;
     mouse_left|tp_natural|tp_clickfinger) echo 0 ;;
     rec_audio) echo system ;;
     mouse_speed) echo 0 ;;
@@ -275,7 +276,7 @@ check_value() {
       case "$v" in tl|tr|bl|br|random) printf '%s\n' "$v" ;; *) echo "угол: tl, tr, bl, br или random" >&2; return 1 ;; esac ;;
     blur|blur_terminal|wall_anim|island_clock|island_cpu|island_ram|island_game|island_wifi|island_battery)
       case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
-    mouse_left|tp_natural|tp_tap|tp_dwt|tp_clickfinger)
+    mouse_left|tp_natural|tp_tap|tp_dwt|tp_clickfinger|game_auto|game_lite|game_dnd|game_perf|game_vrr|game_awake)
       case "$v" in 0|1) printf '%s\n' "$v" ;; *) echo "значение: 0 или 1" >&2; return 1 ;; esac ;;
     rec_audio)
       case "$v" in none|system|mic|both) printf '%s\n' "$v" ;; *) echo "звук записи: none (без звука), system (что играет), mic (микрофон) или both (оба)" >&2; return 1 ;; esac ;;
@@ -713,6 +714,8 @@ apply_bar() {
   [ -x "$BIN/rice" ] && "$BIN/rice" restart waybar >/dev/null 2>&1 9>&-
   return 0
 }
+# замок (дескриптор 9) не должен достаться долгим детям игрового режима
+apply_game() { [ -x "$BIN/game" ] && "$BIN/game" refresh >/dev/null 2>&1 9>&-; return 0; }
 apply_for_key() {
   case "$1" in
     kb_*|blur|blur_terminal|opacity_*|anim_*|app.*|sounds_bind|sounds_stop_bind|snd_bind.*|mon.*|mouse_*|scroll_speed|tp_*) apply_hypr ;;
@@ -722,6 +725,7 @@ apply_for_key() {
     bar_*) apply_bar ;;
     power_lid) apply_service lid ;;
     power_screen_off) apply_service idle ;;
+    game_*) apply_game ;;
     *) ;;   # острова и обои читают файл настроек сами
   esac
 }
@@ -768,6 +772,7 @@ dump() {
   printf '%s\n' "$TOGGLES" | awk -F'|' '{ print "toggle." $1 "=" $3 }'
   l=$(raw kb_layouts >/dev/null && echo 1 || echo 0)
   echo "kb_custom=$l"
+  for k in game_auto game_lite game_dnd game_perf game_vrr game_awake; do echo "$k=$(getv "$k")"; done
   echo "rec_audio=$(getv rec_audio)"
   for k in clock_style clock_font lock_style lock_font anim_open anim_close anim_ws anim_speed anim_rice_open anim_rice_close; do echo "$k=$(getv "$k")"; done
   echo "fonts_avail=$(fonts_avail)"
@@ -932,12 +937,14 @@ case "$cmd" in
       sounds) conf_del_prefix "sounds_"; conf_del_prefix "snd_" ;;
       monitors) conf_del_prefix "mon." ;;
       rec) conf_del rec_audio ;;
+      games) conf_del_prefix "game_" ;;
       input) conf_del_prefix "mouse_"; conf_del_prefix "tp_"; conf_del scroll_speed ;;
       bar) conf_del bar_left; conf_del bar_center; conf_del bar_right ;;
       all) : > "$CONF" ;;
-      *) die "reset kb | win | islands | bar | wall | power | sounds | monitors | input | rec | all" ;;
+      *) die "reset kb | win | islands | bar | wall | power | sounds | monitors | input | rec | games | all" ;;
     esac
     apply_hypr && apply_bar && case "${1:-all}" in power|all) apply_service lid && apply_service idle ;; esac
+    case "${1:-all}" in games|all) apply_game ;; esac
     case "${1:-all}" in sounds|all) sounds_bg monitor; sounds_bg mic apply ;; esac ;;
   *)
     echo "rice-settings dump | get КЛЮЧ | set КЛЮЧ ЗНАЧЕНИЕ | unset КЛЮЧ | bar … | apply [--no-reload] | reset [kb|win|islands|bar|wall|power|sounds|monitors|input|rec|all] | monitors-write [ФАЙЛ] | about [--copy|--text]" >&2

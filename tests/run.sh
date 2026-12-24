@@ -1584,7 +1584,7 @@ check "rice up autostart: зовёт autostart run только если ком�
 check "Quickshell: страница «Автозапуск» зовёт autostart list|apps|add|remove|on|off|delay|quiet; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "\"list\"" "\"apps\"" "\"add\"" "\"remove\"" "\"delay\"" "\"quiet\"" "\"off\" : \"on\"" ".local/bin/autostart"; do grep -q -- "$w" "$q/SettingsAutostart.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsAutostart 1.0 SettingsAutostart.qml" "$q/qmldir" && grep -q "id: \"autostart\"" "$q/Settings.qml" && grep -q "SettingsAutostart {" "$q/Settings.qml" || exit 2
-  grep -q "пятнадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
+  grep -q "шестнадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
 rm -rf "$AT"
 
 echo "== здоровье системы (rice-health, страница «Здоровье») =="
@@ -1713,7 +1713,7 @@ check "rice-health updates: нет обновлений, есть (считае�
 check "Quickshell: страница «Здоровье» зовёт rice-health status|updates и rice-check, обновляется только пока открыта; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "rice-health" "\"status\"" "\"updates\"" "rice-check" "running: pg.visible"; do grep -q -- "$w" "$q/SettingsHealth.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsHealth 1.0 SettingsHealth.qml" "$q/qmldir" && grep -q "id: \"health\"" "$q/Settings.qml" && grep -q "SettingsHealth {" "$q/Settings.qml" || exit 2
-  grep -q "пятнадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
+  grep -q "шестнадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
 rm -rf "${HT:?}"
 
 echo "== быстрые настройки (SUPER+N): звук, Bluetooth, ночной режим =="
@@ -3000,6 +3000,52 @@ c = json.load(open(sys.argv[1], encoding="utf-8"))
 assert c["widgets"] == ["title", "notifications"] and set(c["widget-config"]) == set(c["widgets"]), c["widgets"]
 assert c["fit-to-screen"] is False and c["control-center-height"] <= 500 and c["control-center-width"] <= 400
 ' "$D/config/swaync/config.json"
+
+echo "== игровой режим по частям =="
+GP=$(mktemp -d); mkdir -p "$GP/bin" "$GP/home/.local/bin" "$GP/home/.config/quickshell/scripts" "$GP/home/.config/fedoraas" "$GP/run"
+for c in swaync-client systemd-inhibit; do printf '#!/bin/sh\necho "%s $*" >> "%s/log"\n[ "$1" = -D ] && echo false\nexit 0\n' "$c" "$GP" > "$GP/bin/$c"; done
+cat > "$GP/bin/hyprctl" <<STUB
+#!/bin/sh
+echo "hyprctl \$*" >> "$GP/log"
+case "\$1" in
+  getoption) echo "int: 1" ;;
+  clients) [ -e "$GP/game-open" ] && echo '[{"class": "steam_app_730"}]' || echo '[]' ;;
+esac
+exit 0
+STUB
+printf '#!/bin/sh\necho "perf $1" >> "%s/log"\ncase "$1" in lite) : > "%s/run/perf-lite" ;; full) rm -f "%s/run/perf-lite" ;; esac\n' "$GP" "$GP" "$GP" > "$GP/home/.local/bin/perf"
+printf '#!/bin/sh\n[ "$1" = get ] && { echo balanced; exit 0; }\necho "power $*" >> "%s/log"\n' "$GP" > "$GP/home/.config/quickshell/scripts/power.sh"
+chmod +x "$GP"/bin/* "$GP/home/.local/bin/perf"
+cat > "$GP/env.sh" <<STUB
+gp() { env HOME="$GP/home" XDG_RUNTIME_DIR="$GP/run" PATH="$GP/bin:/usr/bin:/bin" bash "$D/local/bin/game" "\$@"; }
+# conf ключ=значение… ; журнал очищается
+conf() { : > "$GP/home/.config/fedoraas/settings.conf"; for kv in "\$@"; do echo "\$kv" >> "$GP/home/.config/fedoraas/settings.conf"; done; : > "$GP/log"; }
+has() { sleep 0.1; grep -q -- "\$1" "$GP/log"; }
+STUB
+check "игровой режим: по умолчанию включается всё, и при выключении всё возвращается" bash -c '. "$0/env.sh"; conf; gp on
+  has "perf lite" && has "swaync-client -dn" && has "power set performance" && has "vrr = 2" && has "systemd-inhibit --what=idle" || { cat "$0/log"; exit 1; }
+  : > "$0/log"; gp off; has "perf full" && has "swaync-client -df" && has "power set balanced" && has "vrr = 1" || { cat "$0/log"; exit 2; }' "$GP"
+check "игровой режим: выключенные части не трогаются ни при включении, ни при выключении" bash -c '. "$0/env.sh"; conf game_lite=0 game_dnd=0 game_perf=0 game_vrr=0 game_awake=0; gp on; gp off
+  ! has "perf " && ! has "swaync-client -d[nf]" && ! has "^power " && ! has "vrr" && ! has "systemd-inhibit" || { cat "$0/log"; exit 1; }' "$GP"
+check "игровой режим: можно выключить одну часть, остальные работают" bash -c '. "$0/env.sh"; conf game_vrr=0; gp on; has "perf lite" && has "power set performance" && ! has "vrr" || { cat "$0/log"; exit 1; }; gp off; ! has "vrr"' "$GP"
+check "игровой режим: настройку поменяли на ходу: прежнее возвращается, режим остаётся с новым набором" bash -c '. "$0/env.sh"; conf; gp on; conf game_perf=0; gp refresh
+  has "power set balanced" && ! has "power set performance" && has "perf lite" && [ "$(gp status)" = "on manual" ] || { cat "$0/log"; gp status; exit 1; }; gp off' "$GP"
+check "игровой режим: без самовключения открытая игра режим не включает, а уже включённый сам выключается" bash -c '. "$0/env.sh"; : > "$0/game-open"
+  conf game_auto=0; gp refresh; [ "$(gp status)" = off ] || exit 1
+  conf; gp refresh; [ "$(gp status)" = "on auto" ] || exit 2
+  conf game_auto=0; gp refresh; [ "$(gp status)" = off ] || exit 3
+  conf game_auto=0; gp on; [ "$(gp status)" = "on manual" ] || exit 4; gp off; rm -f "$0/game-open"' "$GP"
+printf '#!/bin/sh\necho "game $*" >> "%s/log"\n[ -e /proc/$$/fd/9 ] && echo "замок достался" >> "%s/log"\nexit 0\n' "$GP" "$GP" > "$GP/home/.local/bin/game"; chmod +x "$GP/home/.local/bin/game"
+check "rice-settings: game_*: проверка значения, dump, reset games, переприменение без передачи замка" bash -c '
+  r() { env HOME="$0/home" XDG_RUNTIME_DIR="$0/run" RICE_NO_RELOAD=1 PATH="$0/bin:/usr/bin:/bin" bash "$1" "${@:2}"; }
+  : > "$0/home/.config/fedoraas/settings.conf"; : > "$0/log"
+  [ "$(r "$1" dump | grep -c "^game_[a-z]*=1$")" = 6 ] || exit 1
+  ! r "$1" set game_vrr 2 2>/dev/null || exit 2
+  r "$1" set game_vrr 0 && [ "$(r "$1" get game_vrr)" = 0 ] && grep -qx "game refresh" "$0/log" && ! grep -q "замок" "$0/log" || { cat "$0/log"; exit 3; }
+  : > "$0/log"; r "$1" reset games >/dev/null 2>&1; [ "$(r "$1" get game_vrr)" = 1 ] && grep -qx "game refresh" "$0/log"' "$GP" "$D/local/bin/rice-settings"
+check "страница «Игры»: есть в окне настроек и знает все ключи" bash -c '
+  grep -q "id: \"games\"" "$0/Settings.qml" && grep -q "SettingsGames" "$0/Settings.qml" && for k in auto lite perf vrr dnd awake; do grep -q "game_$k" "$0/SettingsGames.qml" || exit 1; done' "$D/config/quickshell"
+rm -rf "$GP"
 
 echo "== Arch (экспериментально) =="
 AR=$(mktemp -d); mkdir -p "$AR/bin" "$AR/osr"

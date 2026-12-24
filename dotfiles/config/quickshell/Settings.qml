@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Окно настроек (SUPER+\): раскладки, мышь и тачпад, окна (размытие и прозрачность), острова и их блоки, обои (смена), панель Waybar, автозапуск программ, Wi-Fi и Bluetooth (известные сети и устройства), питание (крышка, экран, ночной режим), звуки (саундпад), мониторы (разрешение, частота, масштаб, положение), здоровье системы, сведения о системе.
+// Окно настроек (SUPER+\): раскладки, мышь и тачпад, окна (размытие и прозрачность), острова и их блоки, обои (смена), панель Waybar, автозапуск программ, Wi-Fi и Bluetooth (известные сети и устройства), питание (крышка, экран, ночной режим), звуки (саундпад), мониторы (разрешение, частота, масштаб, положение), здоровье системы, игровой режим, сведения о системе.
 // Окно ничего не решает само: данные берёт у `rice-settings dump`, изменения отдаёт командам `rice-settings set|unset|bar|reset`.
 // Так то же самое можно сделать из терминала, а логику проверяют обычные тесты.
 Scope {
@@ -29,6 +29,7 @@ Scope {
     { id: "wifi", name: "Wi-Fi" },
     { id: "bluetooth", name: "Bluetooth" },
     { id: "power", name: "Питание" },
+    { id: "games", name: "Игры" },
     { id: "sounds", name: "Звуки" },
     { id: "monitors", name: "Мониторы" },
     { id: "health", name: "Здоровье" },
@@ -115,7 +116,7 @@ Scope {
         Column {
           x: 28
           y: 70
-          spacing: 6
+          spacing: 4
           Repeater {
             model: st.pages
             WPill {
@@ -144,6 +145,7 @@ Scope {
           SettingsWifi { anchors.fill: parent; visible: st.page === "wifi"; info: st.info; onCall: (args) => st.call(args) }
           SettingsBluetooth { anchors.fill: parent; visible: st.page === "bluetooth"; info: st.info; onCall: (args) => st.call(args) }
           SettingsPower { anchors.fill: parent; visible: st.page === "power"; info: st.info; onCall: (args) => st.call(args) }
+          SettingsGames { anchors.fill: parent; visible: st.page === "games"; info: st.info; onCall: (args) => st.call(args) }
           SettingsSounds { anchors.fill: parent; visible: st.page === "sounds"; info: st.info; onCall: (args) => st.call(args) }
           SettingsMonitors { anchors.fill: parent; visible: st.page === "monitors"; info: st.info; onCall: (args) => st.call(args) }
           SettingsHealth { anchors.fill: parent; visible: st.page === "health"; info: st.info; onCall: (args) => st.call(args) }

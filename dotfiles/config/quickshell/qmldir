@@ -39,6 +39,7 @@ SettingsMonitors 1.0 SettingsMonitors.qml
 SettingsDefaults 1.0 SettingsDefaults.qml
 SettingsMouse 1.0 SettingsMouse.qml
 SettingsHealth 1.0 SettingsHealth.qml
+SettingsGames 1.0 SettingsGames.qml
 Settings 1.0 Settings.qml
 SoundPad 1.0 SoundPad.qml
 ClipPanel 1.0 ClipPanel.qml

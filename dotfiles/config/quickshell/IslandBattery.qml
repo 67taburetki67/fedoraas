@@ -114,7 +114,7 @@ IslandFrame {
       visible: !root.bat.present
       x: 26; y: 140; width: root.expandedW - 52
       wrapMode: Text.WordWrap
-      text: "Батарея не найдена: компьютер работает от сети. Профиль питания можно сменить ниже."
+      text: "Батарея не найдена."
       color: root.cMuted
     }
   }

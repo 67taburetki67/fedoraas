@@ -3,11 +3,8 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Обои на весь экран: картинки, GIF, WebP и видео. Окно лежит на слое Bottom: выше статичных обоев swaybg
-// и ниже окон и панелей. Если оболочка не запущена (или этот файл не загрузился), остаётся статичная картинка от swaybg.
-// Что показывать, решает команда theme: она пишет путь в ~/.config/themes/current-wall. Новые обои растекаются
-// кругом из угла (WallStage); настройки wall_anim и wall_corner лежат в ~/.config/fedoraas/settings.conf (SUPER+\).
-// Пауза включается вместе с лёгким режимом (SUPER+SHIFT+P) и командой theme wall pause; на паузе обои меняются сразу.
+// Обои (картинки, GIF, видео) на слое Bottom, под ними статичный swaybg на случай, если оболочка не запущена.
+// Путь пишет theme в ~/.config/themes/current-wall. Пауза вместе с лёгким режимом и `theme wall pause`.
 Scope {
   id: wp
 

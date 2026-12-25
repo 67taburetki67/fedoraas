@@ -2,9 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Страница «Здоровье»: место на диске, температуры, драйвер NVIDIA после обновления ядра, нужна ли перезагрузка, упавшие службы,
-// износ батареи, службы райса. Данные даёт `rice-health status` (только чтение, права root не нужны), обновляется раз в 10 секунд,
-// пока страница открыта. Кнопки: проверка обновлений Fedora (`rice-health updates`, нужна сеть) и проверка самого райса (`rice-check`).
+// Страница «Здоровье»: данные от `rice-health status` раз в 10 секунд, пока открыта.
 Flickable {
   id: pg
   property var info: ({})
@@ -91,15 +89,6 @@ Flickable {
     width: parent.width
     spacing: 0
 
-    WTxt { text: "что с системой прямо сейчас"; font.pixelSize: 13; color: Theme.dim; bottomPadding: 6 }
-    WTxt {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      font.pixelSize: 11
-      color: Theme.muted
-      bottomPadding: 6
-      text: "● в порядке  ▲ обрати внимание  ✖ надо исправить. Страница только смотрит и ничего не меняет. Видеокарту NVIDIA ради температуры не бужу: пока она спит, цифры нет."
-    }
     WTxt { visible: !pg.loaded; text: "считываю…"; color: Theme.muted; font.pixelSize: 13 }
     Repeater {
       model: pg.lines

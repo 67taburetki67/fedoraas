@@ -2,10 +2,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Страница «Мониторы»: разрешение и частота, масштаб, поворот, адаптивная синхронизация (VRR), положение экранов друг
-// относительно друга, дублирование, выключение экрана. Всё делает `rice-monitors` (список из `hyprctl monitors`, выбор хранится в
-// settings.conf и попадает в hl.monitor). Любая смена идёт с откатом: 15 секунд на «оставить», иначе прежнее возвращается само
-// (откат делает фоновый процесс, поэтому он сработает, даже если экран погас и нажать нечем).
+// Страница «Мониторы»: всё делает `rice-monitors`. Откат через 15 секунд делает фоновый процесс,
+// поэтому сработает и при погасшем экране.
 Flickable {
   id: pg
   property var info: ({})
@@ -203,7 +201,7 @@ Flickable {
           wrapMode: Text.WordWrap
           font.pixelSize: 11
           color: Theme.bright
-          text: "В ~/.config/hypr/user.lua есть своя строка hl.monitor для этого экрана: она сильнее настроек. Правь её там или удали, тогда экран подчинится этой странице."
+          text: "Этот экран задан в ~/.config/hypr/user.lua, и та строка сильнее настроек."
         }
 
         Column {
@@ -290,13 +288,6 @@ Flickable {
               }
             }
           }
-          WTxt {
-            width: parent.width
-            wrapMode: Text.WordWrap
-            font.pixelSize: 11
-            color: Theme.muted
-            text: "Убирает разрывы картинки в играх, если экран это умеет. Если на гибридной графике появились мерцание или артефакты, верни «выключена»."
-          }
 
           Repeater {
             model: card.others
@@ -356,7 +347,7 @@ Flickable {
     WTxt { text: "запись экрана"; font.pixelSize: 13; color: Theme.dim; topPadding: 16; bottomPadding: 4 }
     SettingsRow {
       title: "Звук в записи"
-      hint: "Запись: SUPER+ALT+R (область) и SUPER+ALT+SHIFT+R (весь экран), ещё раз то же сочетание останавливает. Ролики лежат в ~/Videos/Recordings. Нужен пакет wf-recorder (rice deps)."
+      hint: "SUPER+ALT+R область, SUPER+ALT+SHIFT+R весь экран · нужен wf-recorder"
     }
     Flow {
       x: 16
@@ -379,7 +370,7 @@ Flickable {
       font.pixelSize: 11
       color: Theme.muted
       topPadding: 10
-      text: "★ рекомендуемое разрешение экрана. Любая смена идёт с откатом: 15 секунд на «оставить», иначе возвращается прежнее. Выбор сохраняется после перезагрузки. Единственный включённый экран выключить нельзя. Выключенный экран возвращается кнопкой «включён» на его строке."
+      text: "★ рекомендуемое разрешение"
     }
     WPill {
       visible: pg.anySaved

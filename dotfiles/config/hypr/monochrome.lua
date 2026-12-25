@@ -1,6 +1,4 @@
--- Оформление и привязки райса: одна согласованная конфигурация.
--- Цвета рамок и тени потом переопределяет theme.lua (его генерирует команда theme).
--- Остальные привязки (SUPER+Q/C/V/M, рабочие столы, мышь) берутся из стандартного hyprland.lua.
+-- Оформление и бинды райса. Цвета рамок и тени переопределяет theme.lua (генерирует команда theme).
 local mod = "SUPER"
 
 hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")
@@ -84,17 +82,13 @@ hl.bind(mod .. " + O", hl.dsp.exec_cmd("quickshell ipc call notes toggle"))
 hl.bind(mod .. " + slash", hl.dsp.exec_cmd("quickshell ipc call cheatsheet toggle"))
 hl.bind(mod .. " + F1",    hl.dsp.exec_cmd("quickshell ipc call cheatsheet toggle"))
 
--- острова (быстрые выплывашки сверху, как по клику в Waybar): часы, cpu, ram.
--- Повторное нажатие закрывает остров, другая цифра при открытом острове переключает на соседний.
--- Ctrl, а не Alt: в virt-manager Ctrl+Alt это «отпустить мышь», такие сочетания до гостя могут не дойти.
+-- острова: повторное нажатие закрывает. Ctrl, а не Alt: в virt-manager Ctrl+Alt отпускает мышь
 hl.bind(mod .. " + CTRL + 1", hl.dsp.exec_cmd("quickshell ipc call island clock"))
 hl.bind(mod .. " + CTRL + 2", hl.dsp.exec_cmd("quickshell ipc call island cpu"))
 hl.bind(mod .. " + CTRL + 3", hl.dsp.exec_cmd("quickshell ipc call island ram"))
 
--- громкость и яркость с плашкой на экране (Quickshell OSD).
--- Клавиши Fn+F1 (без звука), Fn+F2/F3 (тише/громче), Fn+F5/F6 (яркость) ноутбук отдаёт как XF86-клавиши.
--- Стандартные привязки из hyprland.lua меняют громкость без плашки: сначала снимаем их, иначе шаг сработает дважды.
--- hl.unbind снимает привязки, объявленные ДО него, поэтому monochrome подключается в конце hyprland.lua.
+-- громкость и яркость с плашкой. Стандартные бинды сначала снимаем, иначе шаг сработает дважды:
+-- hl.unbind снимает только объявленное ДО него, поэтому monochrome подключается в конце hyprland.lua.
 for _, key in ipairs({ "XF86AudioMute", "XF86AudioLowerVolume", "XF86AudioRaiseVolume", "XF86AudioMicMute", "XF86MonBrightnessDown", "XF86MonBrightnessUp" }) do
   hl.unbind(key)
 end
@@ -111,9 +105,7 @@ hl.bind(mod .. " + SHIFT + F3", hl.dsp.exec_cmd(osd .. "volup"),   { repeating =
 hl.bind(mod .. " + SHIFT + F5", hl.dsp.exec_cmd(osd .. "bridown"), { repeating = true })
 hl.bind(mod .. " + SHIFT + F6", hl.dsp.exec_cmd(osd .. "briup"),   { repeating = true })
 
--- ИГРЫ. Всё, что завязано на возможности Hyprland, которые нельзя проверить без живого сеанса,
--- обёрнуто в pcall: если в твоей версии Hyprland какое-то поле или вызов называется иначе, остальной конфиг
--- продолжит работать, а в журнале Hyprland появится строка «fedoraas: ...».
+-- ИГРЫ. Непроверяемое без живого сеанса обёрнуто в pcall: при несовпадении API остальной конфиг работает.
 local function safe(what, fn)
   local ok, err = pcall(fn)
   -- в таблице hl функции print нет (переопределён только глобальный print): с ней обработчик ошибки сам падал и обрывал остаток конфига
@@ -123,21 +115,14 @@ end
 -- игровой режим: SUPER+G (сам включается, пока открыто окно игры Steam или gamescope; подробности в README)
 hl.bind(mod .. " + G", hl.dsp.exec_cmd("$HOME/.local/bin/game toggle"))
 
--- переключение окон: SUPER+Tab. Быстрое нажатие прыгает на предыдущее окно, как Alt+Tab (и на другой стол, если оно там).
--- Если держать SUPER и жать Tab дальше, rice-switch открывает панель со всеми окнами (живые превью, Quickshell: Switcher.qml),
--- отпускание SUPER переходит на выбранное. Окна на скрытых столах Telegram и Discord в списке тоже есть.
+-- SUPER+Tab: быстрое нажатие на предыдущее окно, при удержании панель (rice-switch + Switcher.qml).
 safe("window switcher", function()
   local sw = "$HOME/.local/bin/rice-switch "
   hl.bind(mod .. " + Tab", hl.dsp.exec_cmd(sw .. "tab"))
   hl.bind(mod .. " + SHIFT + Tab", hl.dsp.exec_cmd(sw .. "tab back"))
 end)
--- отпускание SUPER завершает переключение. Запасной путь: панель сама ловит отпускание, а если и оно потерялось,
--- следующий Tab через пару секунд начинает всё заново. Каждое отпускание SUPER оставляет отметку rice-switch.rel: так быстрый тап,
--- у которого SUPER отпустили раньше, чем rice-switch успел записать состояние, не считается началом долгого переключения.
--- Python запускается только если переключение идёт (есть файл состояния).
--- transparent = true обязателен: в Hyprland 0.57 бинд, чей полный набор клавиш сейчас зажат, «затеняется» любым другим событием
--- клавиатуры (Tab нажали и отпустили), и release-бинд на сам SUPER после SUPER+Tab молча не срабатывает (m_shadowed в keybinds/Manager.cpp,
--- shadowBinds пропускает только binds с флагом transparent).
+-- отпускание SUPER завершает переключение и оставляет отметку rice-switch.rel (на случай быстрого тапа).
+-- transparent = true обязателен: иначе Hyprland 0.57 «затеняет» release-бинд после любого другого нажатия.
 safe("window switcher release", function()
   hl.bind(mod .. " + Super_L", hl.dsp.exec_cmd("sh -c 'r=\"${XDG_RUNTIME_DIR:-/tmp}\"; touch \"$r/rice-switch.rel\"; [ -e \"$r/rice-switch.json\" ] && exec \"$HOME/.local/bin/rice-switch\" commit'"), { release = true, transparent = true })
 end)
@@ -176,10 +161,8 @@ wrule("игра непрозрачна", { name = "game-opaque", match = { class
 wrule("игра не даёт гаснуть экрану", { name = "game-idle", match = { class = GAME }, idle_inhibit = "focus" })
 -- тирринг включается отдельно командой «game tearing on»; правило без неё ничего не делает
 wrule("игра с тирингом", { name = "game-immediate", match = { class = GAME }, immediate = true })
--- Telegram и Discord живут на скрытых столах и всплывают плавающим окном по SUPER+T / SUPER+Y
--- размер окна запоминает rice-scratchd (~/.local/state/fedoraas/scratch-size.conf, строки «tg 1344 864»); нет файла: 70% x 80%
--- запомненные размер и положение окна приложения (пишет rice-scratchd): строка «имя ширина высота [X% Y%]»,
--- положение в процентах от экрана (после смены монитора окно не окажется за краем); старые строки с пикселями дают только размер
+-- Telegram и Discord: скрытые столы (SUPER+T / SUPER+Y). Размер и положение пишет rice-scratchd
+-- (scratch-size.conf, «имя ширина высота X% Y%»); нет файла: 70% x 80%.
 local function saved_geometry(key)
   local ok, res = pcall(function()
     local f = io.open((os.getenv("HOME") or "") .. "/.local/state/fedoraas/scratch-size.conf", "r")
@@ -213,9 +196,7 @@ end
 scratch_rule("telegram", "tg", "^(org\\.telegram\\.desktop|TelegramDesktop)$", "special:tg")
 scratch_rule("discord", "dc", "(?i)^(discord|vesktop|webcord|legcord|armcord)$", "special:dc")
 
--- скрытые окна: стандартный SUPER+SHIFT+S только прячет окно в special:magic, а вернуть его нечем.
--- Свой вариант переключает: спрятать окно или, если оно уже спрятано, вернуть на текущий рабочий стол.
--- (SUPER+S из hyprland.lua по-прежнему показывает и убирает скрытый рабочий стол.)
+-- стандартный SUPER+SHIFT+S только прячет окно, этот вариант ещё и возвращает
 hl.unbind(mod .. " + SHIFT + S")
 hl.bind(mod .. " + SHIFT + S", hl.dsp.exec_cmd("$HOME/.local/bin/winhide"))
 

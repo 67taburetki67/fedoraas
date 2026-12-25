@@ -23,7 +23,6 @@ Flickable {
     id: col
     width: parent.width
     spacing: 0
-    WTxt { text: "что у тебя стоит: пригодится, когда пишешь про проблему"; font.pixelSize: 13; color: Theme.dim; bottomPadding: 10 }
     WTxt {
       visible: pg.rows.length === 0
       text: "считываю…"

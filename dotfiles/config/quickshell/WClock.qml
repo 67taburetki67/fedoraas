@@ -2,9 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Часы виджета SUPER+W. Стиль и шрифт выбираются в настройках (SUPER+\, страница «Обои»): ключи clock_style и clock_font
-// в ~/.config/fedoraas/settings.conf. Стили: thin (тонкие, по умолчанию), bold (жирные), stack (часы над минутами), seconds (с секундами),
-// blink (мигающее двоеточие), flip (карточки), ring (кольцо секунд), analog (стрелки), wide (разреженные).
+// Часы виджета SUPER+W: ключи clock_style и clock_font в settings.conf.
 Item {
   id: w
   property var sh

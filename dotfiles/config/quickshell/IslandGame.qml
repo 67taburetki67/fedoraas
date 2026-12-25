@@ -74,7 +74,7 @@ IslandFrame {
     x: 26; y: 74
     width: root.expandedW - 52
     elide: Text.ElideRight
-    text: root.gameMode === "auto" ? "включился сам: открыта игра" : (root.gameMode === "manual" ? "включён вручную (SUPER+G выключит)" : "SUPER+G или сам, когда запустится игра из Steam")
+    text: root.gameMode === "auto" ? "включился сам: открыта игра" : (root.gameMode === "manual" ? "включён вручную" : "SUPER+G")
     color: root.cMuted
     font.pixelSize: 11
   }

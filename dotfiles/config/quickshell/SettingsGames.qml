@@ -11,11 +11,11 @@ Flickable {
   clip: true
 
   readonly property var parts: [
-    { key: "game_lite", title: "Лёгкий режим", hint: "Без размытия и анимаций окон, пока режим включён." },
-    { key: "game_perf", title: "Производительность", hint: "Профиль питания «мощность». На батарее садит заряд заметно быстрее." },
-    { key: "game_vrr", title: "VRR в полноэкранных играх", hint: "Адаптивная частота монитора. На некоторых экранах мерцает: тогда выключи." },
-    { key: "game_dnd", title: "Не беспокоить", hint: "Уведомления не всплывают поверх игры." },
-    { key: "game_awake", title: "Не гасить экран", hint: "Важно для геймпада: он не считается движением мыши или клавиш." }
+    { key: "game_lite", title: "Лёгкий режим" },
+    { key: "game_perf", title: "Производительность" },
+    { key: "game_vrr", title: "VRR в полноэкранных играх" },
+    { key: "game_dnd", title: "Не беспокоить" },
+    { key: "game_awake", title: "Не гасить экран" }
   ]
 
   Column {
@@ -28,7 +28,6 @@ Flickable {
       id: auto
       readonly property bool on: pg.info.game_auto !== "0"
       title: "Сам, когда открыта игра"
-      hint: "Игры Steam и gamescope. Выключено: только вручную, SUPER+G."
       WPill { label: auto.on ? "включено" : "выключено"; active: auto.on; onClicked: pg.call(["set", "game_auto", auto.on ? "0" : "1"]) }
     }
 
@@ -39,7 +38,6 @@ Flickable {
         id: line
         readonly property bool on: pg.info[modelData.key] !== "0"
         title: modelData.title
-        hint: modelData.hint
         WPill { label: line.on ? "включено" : "выключено"; active: line.on; onClicked: pg.call(["set", modelData.key, line.on ? "0" : "1"]) }
       }
     }

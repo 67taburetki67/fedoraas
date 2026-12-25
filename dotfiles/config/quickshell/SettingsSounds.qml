@@ -2,9 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Страница «Звуки»: саундпад (панель на Ctrl+/ по умолчанию), микрофон, бинд и громкость на каждый звук. Сочетание
-// записывается нажатием: «изменить», потом нужные клавиши (буквы на английской раскладке; клавиши цифрового блока
-// тоже подходят, и без Ctrl). Всё остальное делает `rice-settings set sounds_*|snd_*`, панель читает файл сама.
+// Страница «Звуки»: всё делает `rice-settings set sounds_*|snd_*`, панель читает файл сама.
 Flickable {
   id: pg
   property var info: ({})
@@ -163,11 +161,10 @@ Flickable {
     width: parent.width
     spacing: 4
 
-    WTxt { text: "бросил звук в папку и пользуйся"; font.pixelSize: 13; color: Theme.dim; bottomPadding: 4 }
     SettingsRow {
       title: "Состояние"
-      hint: pg.padState === "ok" ? "PWSP работает. В Discord и играх выбери микрофоном pwsp-virtual-mic."
-        : (pg.padState === "no-daemon" ? "PWSP стоит, но демон не запущен: он запустится при первом звуке (или systemctl --user enable --now pwsp-daemon)."
+      hint: pg.padState === "ok" ? "В Discord и играх выбери микрофоном pwsp-virtual-mic."
+        : (pg.padState === "no-daemon" ? "Демон не запущен: запустится при первом звуке."
            : (pg.padState === "no-pwsp" ? "PWSP не установлен: ./install.sh --extras soundpad." : "проверяю…"))
       WPill { label: "проверить"; onClicked: pg.reloadAll() }
     }
@@ -175,16 +172,13 @@ Flickable {
     WTxt { text: "микрофон"; font.pixelSize: 13; color: Theme.dim; topPadding: 12; bottomPadding: 4 }
     SettingsRow {
       title: "Виртуальный микрофон по умолчанию"
-      hint: pg.micState === "virtual" ? "Сейчас микрофон по умолчанию уже pwsp-virtual-mic: в нём твой голос и звуки вместе, в Discord и играх ничего переключать не надо."
-        : (pg.micState === "no-source" ? "Виртуального микрофона пока нет: он появляется, когда запущен демон PWSP (при первом звуке или после входа в сеанс)."
-           : (pg.micState === "real" ? "Сейчас микрофон по умолчанию настоящий. Включишь: станет pwsp-virtual-mic с твоим голосом и звуками; выключишь: вернётся настоящий. Mute микрофона глушит и звуки тоже."
-              : "проверяю…"))
+      hint: pg.micState === "virtual" || pg.micState === "real" ? "Выключишь микрофон: замолчат и звуки."
+        : (pg.micState === "no-source" ? "Появится, когда запустится демон PWSP." : "проверяю…")
       WPill { label: pg.micOn ? "да" : "нет"; active: pg.micOn; onClicked: pg.call(["set", "sounds_mic", pg.micOn ? "0" : "1"]) }
     }
     SettingsRow {
       title: "Слышать звуки самому"
-      hint: pg.capMonitor ? "Сколько звука идёт тебе в наушники (друзья слышат его в любом случае). По умолчанию ничего."
-        : "Эта версия PWSP не умеет отдельную громкость в наушниках: обнови пакет pwsp, и здесь заработает выбор."
+      hint: pg.capMonitor ? "" : "Нужна новая версия пакета pwsp."
       WPill { label: "нет"; active: pg.hear === "0"; onClicked: pg.call(["set", "sounds_hear", "0"]) }
       WPill { label: "тихо"; active: pg.hear === "30"; onClicked: pg.call(["set", "sounds_hear", "30"]) }
       WPill { label: "как есть"; active: pg.hear === "100"; onClicked: pg.call(["set", "sounds_hear", "100"]) }
@@ -205,7 +199,7 @@ Flickable {
     SettingsRow {
       title: "Остановить все звуки"
       hint: pg.capturing && pg.capFor === "sounds_stop_bind" ? "Нажми сочетание (Esc отменяет)…"
-        : "Сейчас: " + pg.pretty(pg.info.sounds_stop_bind) + ". Остановить можно и в панели: кнопка или Ctrl+S."
+        : "Сейчас: " + pg.pretty(pg.info.sounds_stop_bind) + " · в панели Ctrl+S"
       WPill {
         label: pg.capturing && pg.capFor === "sounds_stop_bind" ? "жду клавиши…" : "задать"
         active: pg.capturing && pg.capFor === "sounds_stop_bind"
@@ -223,13 +217,6 @@ Flickable {
     }
 
     WTxt { text: "звуки: бинд и громкость"; font.pixelSize: 13; color: Theme.dim; topPadding: 12; bottomPadding: 4 }
-    WTxt {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      font.pixelSize: 11
-      color: Theme.muted
-      text: "Бинд играет звук из любого окна, в том числе из игры, без панели. Подойдут Ctrl+Alt+цифра или клавиши цифрового блока (их игры почти не берут; тогда без Ctrl). Громкость идёт в виртуальный микрофон, шаг 10 %."
-    }
     WTxt {
       visible: pg.capMsg !== "" && pg.capFor.indexOf("snd_bind.") === 0
       width: parent.width
@@ -312,7 +299,7 @@ Flickable {
     WTxt { text: "папка и поведение"; font.pixelSize: 13; color: Theme.dim; topPadding: 12; bottomPadding: 4 }
     SettingsRow {
       title: "Папка со звуками"
-      hint: "mp3, wav, ogg, flac, mp4, aac; подпапки (на один уровень) становятся подписями плиток. Список читается при каждом открытии панели."
+      hint: "mp3, wav, ogg, flac, mp4, aac"
       Rectangle {
         width: 260
         height: 32
@@ -337,12 +324,10 @@ Flickable {
     }
     SettingsRow {
       title: "Закрывать панель после выбора"
-      hint: "В игре удобно: нажал звук, панель сразу ушла и управление вернулось игре."
       WPill { label: pg.closeOn ? "да" : "нет"; active: pg.closeOn; onClicked: pg.call(["set", "sounds_close", pg.closeOn ? "0" : "1"]) }
     }
     SettingsRow {
       title: "Играть поверх уже играющих"
-      hint: "Выключено: новый звук обрывает прежний. Включено: звуки накладываются."
       WPill { label: pg.overlapOn ? "да" : "нет"; active: pg.overlapOn; onClicked: pg.call(["set", "sounds_overlap", pg.overlapOn ? "0" : "1"]) }
     }
     Item { width: 1; height: 8 }

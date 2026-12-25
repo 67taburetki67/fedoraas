@@ -1,8 +1,6 @@
 import QtQuick
 
-// Страница «Мышь и тачпад»: скорость и ускорение мыши, прокрутка, левая рука, клики тачпада.
-// Всё решает `rice-settings` (ключи mouse_*, scroll_speed, tp_*): здесь только выбор, настройки применяются сразу.
-// Чего не выбрано, то умолчание Hyprland; строки в ~/.config/hypr/user.lua по-прежнему сильнее.
+// Страница «Мышь и тачпад»: только выбор, всё решает `rice-settings`.
 Flickable {
   id: pg
   property var info: ({})
@@ -42,7 +40,6 @@ Flickable {
     WTxt { text: "мышь"; font.pixelSize: 13; color: Theme.dim; bottomPadding: 4 }
     SettingsRow {
       title: "Скорость курсора"
-      hint: "Сдвиг от привычной скорости: минус медленнее, плюс быстрее."
     }
     Flow {
       x: 16
@@ -61,21 +58,17 @@ Flickable {
     }
     SettingsRow {
       title: "Ускорение курсора"
-      hint: pg.accel === "flat" ? "Плоская: курсор идёт ровно за рукой, как нужно в играх."
-        : "Как в системе: чем быстрее двигаешь мышь, тем дальше уходит курсор."
       WPill { label: "как в системе"; active: pg.accel !== "flat"; onClicked: pg.call(["set", "mouse_accel", "adaptive"]) }
       WPill { label: "плоская"; active: pg.accel === "flat"; onClicked: pg.call(["set", "mouse_accel", "flat"]) }
     }
     SettingsRow {
       title: "Левая рука"
-      hint: "Левая и правая кнопки меняются местами (у мыши и у тачпада)."
       WPill { label: pg.on("mouse_left") ? "включено" : "выключено"; active: pg.on("mouse_left"); onClicked: pg.flip("mouse_left") }
     }
 
     WTxt { text: "прокрутка"; font.pixelSize: 13; color: Theme.dim; topPadding: 12; bottomPadding: 4 }
     SettingsRow {
       title: "Скорость прокрутки"
-      hint: "Множитель для колеса мыши и двух пальцев на тачпаде."
     }
     Flow {
       x: 16
@@ -101,37 +94,25 @@ Flickable {
       font.pixelSize: 11
       color: Theme.muted
       bottomPadding: 6
-      text: "Тачпада в системе не видно (это стационарный компьютер или ядро его не показывает). Настройки всё равно сохранятся."
+      text: "Тачпад не найден."
     }
     SettingsRow {
       title: "Прокрутка как на телефоне"
-      hint: "Два пальца вниз двигают страницу вверх (натуральная прокрутка)."
       WPill { label: pg.on("tp_natural") ? "включено" : "выключено"; active: pg.on("tp_natural"); onClicked: pg.flip("tp_natural") }
     }
     SettingsRow {
       title: "Касание как клик"
-      hint: "Лёгкое касание тачпада работает как нажатие."
       WPill { label: pg.on("tp_tap") ? "включено" : "выключено"; active: pg.on("tp_tap"); onClicked: pg.flip("tp_tap") }
     }
     SettingsRow {
       title: "Клик двумя и тремя пальцами"
-      hint: "Нажатие двумя пальцами — правая кнопка, тремя — средняя, где бы ни нажал на тачпад."
       WPill { label: pg.on("tp_clickfinger") ? "включено" : "выключено"; active: pg.on("tp_clickfinger"); onClicked: pg.flip("tp_clickfinger") }
     }
     SettingsRow {
       title: "Отключать при печати"
-      hint: "Пока печатаешь, тачпад не реагирует: ладонь не сдвинет курсор."
       WPill { label: pg.on("tp_dwt") ? "включено" : "выключено"; active: pg.on("tp_dwt"); onClicked: pg.flip("tp_dwt") }
     }
 
-    WTxt {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      font.pixelSize: 11
-      color: Theme.muted
-      topPadding: 8
-      text: "Что не выбрано здесь, остаётся как в Hyprland. Свои строки в ~/.config/hypr/user.lua сильнее этих настроек. Из терминала: rice-settings set tp_natural 1."
-    }
     Item { width: 1; height: 8 }
     WPill { label: "вернуть по умолчанию"; onClicked: pg.call(["reset", "input"]) }
   }

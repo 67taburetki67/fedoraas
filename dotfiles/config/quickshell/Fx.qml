@@ -3,13 +3,9 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Анимации панелей райса (быстрые настройки, лаунчер, шпаргалка, острова и т.д.). Выбор в настройках (SUPER+\, страница «Окна»):
-// anim_rice_open и anim_rice_close (none fade pop drop rise slide zoom bounce), общая скорость anim_speed (slow normal fast),
-// всё в ~/.config/fedoraas/settings.conf.
-// Панель держит прогресс p (0: скрыта, 1: показана), который плавно идёт за shown через Behavior, и берёт из него прозрачность,
-// масштаб и сдвиг: Fx.op(p, shown), Fx.sc(p, shown), Fx.dx(p, shown), Fx.dy(p, shown). Стиль выбирается по направлению:
-// открытие читает anim_rice_open, закрытие anim_rice_close. На p = 1 любой стиль даёт «как есть», поэтому смена стиля посреди движения не прыгает.
-// Для островков (они растут из таблетки) стиль меняет характер движения: islandDur, islandEase, islandOver.
+// Анимации панелей райса (anim_rice_open, anim_rice_close, anim_speed в settings.conf).
+// Панель ведёт прогресс p 0..1 и берёт из него прозрачность, масштаб и сдвиг: Fx.op/sc/dx/dy(p, shown).
+// Для островов стиль меняет характер движения: islandDur, islandEase, islandOver.
 Singleton {
   id: fx
 

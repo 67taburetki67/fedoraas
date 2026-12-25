@@ -2,9 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Страница «Приложения по умолчанию»: чем открываются ссылки, папки, видео, музыка, картинки, PDF, текст и архивы.
-// Всё делает `rice-defaults` (list, set): под каждой строкой программы из меню, которые умеют этот тип; выбранная подсвечена.
-// Назначение пишется в ~/.config/mimeapps.list. На Fedora KDE этот список общий с Plasma: смена здесь меняет и там.
+// Страница «Приложения по умолчанию»: всё делает `rice-defaults`.
 Flickable {
   id: pg
   property var info: ({})
@@ -116,7 +114,7 @@ Flickable {
       font.pixelSize: 11
       color: Theme.muted
       topPadding: 12
-      text: "Выбор пишется в ~/.config/mimeapps.list. На Fedora KDE этот список общий с Plasma: меняется и там. Нужной программы нет в строке: ей не хватает типа в её файле .desktop, тогда `xdg-mime default программа.desktop тип` в терминале."
+      text: "Выбор пишется в ~/.config/mimeapps.list, на Fedora KDE он общий с Plasma."
     }
     Item { width: 1; height: 8 }
   }

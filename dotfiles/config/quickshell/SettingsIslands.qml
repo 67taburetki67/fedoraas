@@ -11,12 +11,12 @@ Flickable {
   clip: true
 
   readonly property var list: [
-    { id: "clock", name: "Часы", hint: "SUPER+CTRL+1, клик по часам: дата, плеер, громкость" },
-    { id: "cpu", name: "Процессор", hint: "SUPER+CTRL+2, клик по cpu: нагрузка, ядра, топ процессов" },
-    { id: "ram", name: "Память", hint: "SUPER+CTRL+3, клик по ram: занято, кэш, swap, топ процессов" },
-    { id: "game", name: "Игровой", hint: "SUPER+CTRL+4: режим, видеокарта, микшер" },
-    { id: "wifi", name: "Сеть", hint: "SUPER+CTRL+5, клик по сети: сигнал, скорость, ближайшие сети" },
-    { id: "battery", name: "Батарея", hint: "SUPER+CTRL+6, клик по батарее: заряд, мощность, профиль питания" }
+    { id: "clock", name: "Часы", hint: "SUPER+CTRL+1" },
+    { id: "cpu", name: "Процессор", hint: "SUPER+CTRL+2" },
+    { id: "ram", name: "Память", hint: "SUPER+CTRL+3" },
+    { id: "game", name: "Игровой", hint: "SUPER+CTRL+4" },
+    { id: "wifi", name: "Сеть", hint: "SUPER+CTRL+5" },
+    { id: "battery", name: "Батарея", hint: "SUPER+CTRL+6" }
   ]
   // «graph:График,top:Топ» в [{ id, name }]
   function blocksOf(island) {
@@ -36,7 +36,6 @@ Flickable {
     id: col
     width: parent.width
     spacing: 2
-    WTxt { text: "какие острова открываются и что в них показывать"; font.pixelSize: 13; color: Theme.dim; bottomPadding: 4 }
     Repeater {
       model: pg.list
       Column {
@@ -72,14 +71,6 @@ Flickable {
           }
         }
       }
-    }
-    WTxt {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      font.pixelSize: 11
-      color: Theme.muted
-      topPadding: 4
-      text: "Подсвеченный блок показывается, нажатие скрывает его, и всё ниже поднимается. Шапка острова (число, переключатели) всегда на месте."
     }
     WPill { label: "показывать всё"; onClicked: pg.call(["reset", "islands"]) }
   }

@@ -3,9 +3,7 @@ import Quickshell
 import Quickshell.Io
 import "Lay.js" as Lay
 
-// Страница «Автозапуск»: какие программы стартуют при входе в Hyprland. Программы берутся из меню приложений (файлы .desktop);
-// у каждой есть выключатель, задержка и (для Steam, Discord и Telegram) запуск свёрнутым в трей. Работает через `autostart …`,
-// список хранится в ~/.config/fedoraas/autostart.conf. Запуск при входе делает `rice up` один раз за сеанс Hyprland.
+// Страница «Автозапуск»: всё делает `autostart`, запуск при входе делает `rice up`.
 Flickable {
   id: pg
   property var info: ({})
@@ -104,7 +102,7 @@ Flickable {
       font.pixelSize: 11
       color: Theme.muted
       bottomPadding: 6
-      text: "Программы стартуют один раз при входе в Hyprland, после панели. «Задержка» откладывает запуск (например, Discord через 10 с, чтобы не тормозить вход). «Свёрнутым» запускает Steam, Discord и Telegram сразу в трей, без окна. Галочки «запускать при входе» внутри самих Steam, Discord и Telegram в Hyprland не работают: они пишут в ~/.config/autostart, а его Hyprland не читает, поэтому нужные программы добавляй здесь."
+      text: "Галочки «запускать при входе» внутри самих программ здесь не работают: добавляй программы сюда."
     }
     WTxt {
       visible: pg.loaded && pg.items.length === 0

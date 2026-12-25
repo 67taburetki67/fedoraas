@@ -425,7 +425,7 @@ Scope {
           Txt {
             visible: ln.query === "" && ln.results.length > 9
             width: parent.width
-            text: "всего приложений: " + ln.results.length + "   колесо мыши и стрелки листают список"
+            text: "всего приложений: " + ln.results.length
             color: Theme.muted
             font.pixelSize: 11
           }

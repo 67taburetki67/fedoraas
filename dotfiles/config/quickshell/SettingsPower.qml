@@ -2,9 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Страница «Питание»: что делает закрытая крышка, когда гаснет экран, ограничение заряда (если ядро его умеет).
-// Службы (`rice-lid`, hypridle) запускает и перезапускает `rice-settings`, здесь только выбор. Блокировки экрана тут нет:
-// она ручная (быстрые настройки SUPER+N или лаунчер), поэтому экран гаснет, но не запирается.
+// Страница «Питание»: только выбор, службы (rice-lid, hypridle) перезапускает `rice-settings`.
 Flickable {
   id: pg
   property var info: ({})
@@ -55,10 +53,9 @@ Flickable {
     WTxt { text: "крышка ноутбука"; font.pixelSize: 13; color: Theme.dim; bottomPadding: 4 }
     SettingsRow {
       title: "При закрытии крышки"
-      hint: !pg.hasLid ? "Датчика крышки нет: это не ноутбук или ядро его не показывает (ls /proc/acpi/button/lid)."
-        : (pg.lid === "logout" ? "Уведомление и 3 секунды, чтобы открыть обратно, потом выход из сеанса: окна закроются. С внешним монитором крышка ничего не делает."
-          : (pg.lid === "lock" ? (pg.hasLock ? "Экран блокируется, работа продолжается. С внешним монитором крышка ничего не делает." : "hyprlock не установлен: ./install.sh --with-lock")
-            : "Райс не вмешивается: решает systemd-logind (обычно сон)."))
+      hint: !pg.hasLid ? "Датчик крышки не найден."
+        : (pg.lid === "logout" ? "Выход из сеанса через 3 секунды: окна закроются."
+          : (pg.lid === "lock" ? (pg.hasLock ? "" : "hyprlock не установлен: ./install.sh --with-lock") : ""))
     }
     Flow {
       x: 16
@@ -79,8 +76,7 @@ Flickable {
     WTxt { text: "экран"; font.pixelSize: 13; color: Theme.dim; topPadding: 12; bottomPadding: 4 }
     SettingsRow {
       title: "Гасить экран при простое"
-      hint: !pg.hasIdle ? "hypridle не установлен: ./install.sh --with-lock (поставит и hyprlock). Блокировки нет, экран только гаснет."
-        : "Через сколько минут без движений мыши и клавиш. Видео и игры экран не гасят. Блокировки нет, экран только гаснет."
+      hint: !pg.hasIdle ? "hypridle не установлен: ./install.sh --with-lock" : ""
     }
     Flow {
       x: 16
@@ -102,14 +98,13 @@ Flickable {
     SettingsRow {
       visible: pg.charge !== ""
       title: "Ограничение заряда: " + pg.charge + "%"
-      hint: "Ядро это умеет. Изменить нужны права администратора: sudo sh -c 'echo 80 > /sys/class/power_supply/BAT0/charge_control_end_threshold' (путь у тебя может отличаться, после перезагрузки сбрасывается)."
+      hint: "Изменить: sudo sh -c 'echo 80 > /sys/class/power_supply/BAT0/charge_control_end_threshold'"
     }
 
     WTxt { text: "ночной режим"; font.pixelSize: 13; color: Theme.dim; topPadding: 12; bottomPadding: 4 }
     SettingsRow {
       title: "Тёплый экран"
-      hint: pg.night === "no-gammastep" ? "Нужен пакет gammastep. Включается только вручную, по расписанию и при входе не включается."
-        : (pg.nightMsg !== "" ? pg.nightMsg : "Включается только вручную, по расписанию и при входе не включается; после перезагрузки выключен. Из терминала: nightlight on 3500 | off.")
+      hint: pg.night === "no-gammastep" ? "Нужен пакет gammastep." : pg.nightMsg
     }
     Flow {
       x: 16

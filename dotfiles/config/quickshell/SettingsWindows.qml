@@ -54,19 +54,16 @@ Flickable {
     WTxt { text: "размытие"; font.pixelSize: 13; color: Theme.dim; bottomPadding: 4 }
     SettingsRow {
       title: "Размытие окон и панелей"
-      hint: "Лёгкий режим (SUPER+SHIFT+P) выключает его на время, но выбранное здесь не меняет."
       WPill { label: pg.blurOn ? "включено" : "выключено"; active: pg.blurOn; onClicked: pg.call(["set", "blur", pg.blurOn ? "0" : "1"]) }
     }
     SettingsRow {
       title: "Размытие под терминалом"
-      hint: "Отдельно от лёгкого режима: терминал остаётся полупрозрачным, но без размытия под ним. Нужно размытие вообще."
       WPill { label: pg.termBlur ? "включено" : "выключено"; active: pg.termBlur; onClicked: pg.call(["set", "blur_terminal", pg.termBlur ? "0" : "1"]) }
     }
 
     WTxt { text: "прозрачность"; font.pixelSize: 13; color: Theme.dim; topPadding: 12; bottomPadding: 4 }
     SettingsRow {
       title: "Активное окно"
-      hint: "Общая для всех окон. Игры и видео на весь экран остаются непрозрачными."
       SettingsSlider { value: parseFloat(pg.info.opacity_active) || 0.96; onCommitted: (v) => pg.call(["set", "opacity_active", String(v)]) }
     }
     SettingsRow {
@@ -122,14 +119,6 @@ Flickable {
         WPill { label: modelData.name; active: (pg.info.anim_rice_close || "pop") === modelData.id; onClicked: pg.call(["set", "anim_rice_close", modelData.id]) }
       }
     }
-    WTxt {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      font.pixelSize: 11
-      color: Theme.muted
-      topPadding: 6
-      text: "Быстрые настройки, лаунчер, шпаргалка, настройки, заметки, буфер, звуки, переключатель окон и выбор обоев двигаются выбранным способом. Острова растут из таблетки, поэтому для них стиль меняет характер: «всплытие» с лёгким отскоком, «с отскоком» с сильным, «приближение» быстрее, остальные плавно без отскока. Плеер и плашки громкости двигаются по-своему. Уведомления берут стиль при следующем входе в Hyprland."
-    }
     WTxt { text: "скорость всех анимаций"; font.pixelSize: 12; color: Theme.muted; topPadding: 8; bottomPadding: 2 }
     Flow {
       width: parent.width
@@ -146,7 +135,7 @@ Flickable {
       wrapMode: Text.WordWrap
       font.pixelSize: 11
       color: Theme.muted
-      text: "100% — как у остальных окон, меньше — прозрачнее. Это множитель к общей прозрачности. Появляются открытые сейчас окна: открой нужное приложение и нажми «обновить»."
+      text: "Здесь только открытые окна: запусти программу и нажми «обновить»."
     }
     Repeater {
       model: pg.names

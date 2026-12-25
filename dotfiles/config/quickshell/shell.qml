@@ -608,7 +608,7 @@ ShellRoot {
           width: parent.width - 36
           spacing: 12
           WTxt {
-            text: "карточку тащи мышью, края и угол меняют ширину и высоту, внизу ползунки: вид (всей карточки) и фон (только заднего фона)"
+            text: "тащи карточку мышью, края и угол меняют размер"
             color: Theme.dim
             font.pixelSize: 12
             width: parent.width

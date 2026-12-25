@@ -3,9 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Окно настроек (SUPER+\): раскладки, мышь и тачпад, окна (размытие и прозрачность), острова и их блоки, обои (смена), панель Waybar, автозапуск программ, Wi-Fi и Bluetooth (известные сети и устройства), питание (крышка, экран, ночной режим), звуки (саундпад), мониторы (разрешение, частота, масштаб, положение), здоровье системы, игровой режим, сведения о системе.
-// Окно ничего не решает само: данные берёт у `rice-settings dump`, изменения отдаёт командам `rice-settings set|unset|bar|reset`.
-// Так то же самое можно сделать из терминала, а логику проверяют обычные тесты.
+// Окно настроек (SUPER+\). Само ничего не решает: `rice-settings dump` и `set|unset|bar|reset`.
 Scope {
   id: st
 
@@ -159,7 +157,7 @@ Scope {
           elide: Text.ElideRight
           font.pixelSize: 12
           color: st.msg !== "" ? Theme.bright : Theme.muted
-          text: st.msg !== "" ? st.msg : "изменения применяются сразу · Esc закрывает · из терминала: rice-settings"
+          text: st.msg !== "" ? st.msg : "Esc закрывает"
         }
       }
     }

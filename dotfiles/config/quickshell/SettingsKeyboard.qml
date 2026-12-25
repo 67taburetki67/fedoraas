@@ -47,7 +47,7 @@ Flickable {
       wrapMode: Text.WordWrap
       font.pixelSize: 11
       color: Theme.muted
-      text: "Сейчас: " + pg.chosen.join(" → ") + ". Первая раскладка включена по умолчанию, порядок — как нажимал. От одной до четырёх. Нужной нет в списке: rice-settings set kb_layouts us,ru,код"
+      text: "Сейчас: " + pg.chosen.join(" → ")
     }
 
     WTxt { text: "чем переключать"; font.pixelSize: 13; color: Theme.dim; topPadding: 10 }
@@ -68,7 +68,7 @@ Flickable {
       wrapMode: Text.WordWrap
       font.pixelSize: 11
       color: Theme.muted
-      text: "Shift в играх нужен для бега, поэтому его сочетание можно сменить на Super + Пробел. Caps Lock в этом режиме переключает язык, а не включает заглавные. Кликом по значку языка в Waybar переключается всегда."
+      text: "Caps Lock как переключатель не включает заглавные."
     }
     WPill { label: "вернуть как после установки"; onClicked: pg.call(["reset", "kb"]) }
   }

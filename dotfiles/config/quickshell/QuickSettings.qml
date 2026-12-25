@@ -917,7 +917,7 @@ Scope {
               wrapMode: Text.Wrap
               color: Theme.dim
               font.pixelSize: 11
-              text: "по умолчанию стоит виртуальный микрофон саундпада: он подмешивает твой голос и звуки. Если выключить микрофон здесь, замолчат и звуки."
+              text: "микрофон саундпада: выключишь, замолчат и звуки"
             }
           }
 
@@ -967,8 +967,8 @@ Scope {
             Pill { label: "‹ назад"; onClicked: qk.page = "main" }
             Pill { label: qk.nightOn ? "выключить" : "включить"; active: qk.nightOn; onClicked: qk.setNight(!qk.nightOn, qk.nightTemp) }
           }
-          Txt { text: "температура: " + qk.nightTemp + "K (чем ниже, тем теплее)"; color: Theme.dim; font.pixelSize: 12 }
-          Txt { visible: qk.nightMissing; width: parent.width; wrapMode: Text.Wrap; color: Theme.fg; font.pixelSize: 12; text: "нужен пакет gammastep. Режим включается только вручную и сам не запускается." }
+          Txt { text: "температура: " + qk.nightTemp + "K"; color: Theme.dim; font.pixelSize: 12 }
+          Txt { visible: qk.nightMissing; width: parent.width; wrapMode: Text.Wrap; color: Theme.fg; font.pixelSize: 12; text: "нужен пакет gammastep" }
           Row {
             spacing: 8
             Repeater {

@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# winhide: прячет активное окно в скрытый рабочий стол (special:magic) или, если окно уже там, возвращает его
-# на текущий рабочий стол. Сам скрытый рабочий стол показывается и убирается клавишей SUPER+S (из hyprland.lua).
-# Стандартная привязка SUPER+SHIFT+S только прятала окна, а вернуть их назад было нечем.
+# winhide: прячет активное окно в special:magic или возвращает его. Сам стол показывает SUPER+S.
 command -v hyprctl >/dev/null 2>&1 || exit 1
 command -v python3 >/dev/null 2>&1 || { command -v notify-send >/dev/null && notify-send "winhide" "нужен python3"; exit 1; }
 

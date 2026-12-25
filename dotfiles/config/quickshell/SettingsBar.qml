@@ -82,14 +82,6 @@ Flickable {
         }
       }
     }
-    WTxt {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      font.pixelSize: 11
-      color: Theme.muted
-      topPadding: 6
-      text: "После каждого изменения панель перезапускается на секунду. Звук: колесо меняет громкость, правый клик глушит. Яркость: колесо меняет яркость. Трей: значки программ вроде Steam и Discord."
-    }
     WPill { label: "вернуть панель как после установки"; onClicked: pg.call(["reset", "bar"]) }
   }
 }

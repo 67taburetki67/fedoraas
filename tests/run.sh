@@ -4,6 +4,8 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 D="$ROOT/dotfiles"
+# документация одним файлом: короткий README.md плюс docs/*.md; проверки «описано ли» смотрят сюда
+ALLDOCS=$(mktemp); cat "$ROOT/README.md" "$ROOT"/docs/*.md > "$ALLDOCS"; export ALLDOCS
 FAIL=0
 # результаты не должны зависеть от окружения того, кто запускает: свои XDG-каталоги пользователя сбрасываем
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
@@ -64,7 +66,7 @@ check "Hyprland API: сверка имён ловит несуществующе
   [ "$rc" = 1 ] && [ "$(grep -c "^ОШИБКА" <<<"$out")" = 3 ] || { echo "$out"; exit 1; }' "$ROOT"
 
 echo "== theme / theme-gen в изолированном HOME =="
-TMP=$(mktemp -d); trap 'rm -rf "$TMP" "$CHK_OUT"' EXIT
+TMP=$(mktemp -d); trap 'rm -rf "$TMP" "$CHK_OUT" "$ALLDOCS"' EXIT
 export HOME="$TMP/home" XDG_RUNTIME_DIR="$TMP/run"
 mkdir -p "$HOME/.config" "$HOME/.local/bin" "$XDG_RUNTIME_DIR"
 cp -a "$D/config/." "$HOME/.config/"; cp -a "$D/local/bin/." "$HOME/.local/bin/"
@@ -1208,7 +1210,7 @@ check "саундпад: панель и страница «Звуки» под�
   && grep -q "SettingsSounds {" "$q/Settings.qml" && grep -q "id: \"sounds\"" "$q/Settings.qml" \
   && grep -q "\"/.local/bin/sounds\"" "$q/SoundPad.qml" && grep -q "WlrLayershell.namespace: \"soundpad\"" "$q/SoundPad.qml" \
   && ! grep -q "pwsp-cli" "$q/SoundPad.qml" "$q/SettingsSounds.qml"' "$ROOT"
-check "установщик: --extras soundpad принимается, поставит PWSP из COPR только по явному выбору, README и справка знают" bash -c 'grep -q "soundpad_setup() {" "$0/install.sh" && grep -q "extra_wanted soundpad" "$0/install.sh" && grep -q "|soundpad|" "$0/install.sh" && grep -q "arabianq/pwsp" "$0/install.sh" && grep -q "soundpad" "$0/README.md" \
+check "установщик: --extras soundpad принимается, поставит PWSP из COPR только по явному выбору, README и справка знают" bash -c 'grep -q "soundpad_setup() {" "$0/install.sh" && grep -q "extra_wanted soundpad" "$0/install.sh" && grep -q "|soundpad|" "$0/install.sh" && grep -q "arabianq/pwsp" "$0/install.sh" && grep -q "soundpad" "$ALLDOCS" \
   && bash "$0/install.sh" --extras soundpad --help >/dev/null 2>&1; bash "$0/install.sh" --extras nonsense 2>&1 | grep -q "soundpad"' "$ROOT"
 # заглушки PWSP, pactl и уведомлений для тестов саундпада: пишут вызовы в $LOG, поведение задают PW_CAPS (new|old) и PW_INPUT
 SNS="$RSH/snd-stubs"; mkdir -p "$SNS"
@@ -1438,7 +1440,7 @@ check "Quickshell: страницы «Wi-Fi» и «Bluetooth» в окне на�
   grep -q "rice-net" "$q/SettingsBluetooth.qml" && grep -q "bt.sh" "$q/SettingsBluetooth.qml" && grep -q "\"rename\"" "$q/SettingsBluetooth.qml" || exit 2
   grep -q "nightlight" "$q/SettingsPower.qml" || exit 3
   grep -q "SettingsWifi" "$q/Settings.qml" && grep -q "SettingsBluetooth" "$q/Settings.qml" && grep -q "SettingsWifi 1.0" "$q/qmldir" && grep -q "SettingsBluetooth 1.0" "$q/qmldir" || exit 4
-  grep -q "rice-net" "$0/README.md" && grep -q "nightlight" "$0/README.md"' "$ROOT"
+  grep -q "rice-net" "$ALLDOCS" && grep -q "nightlight" "$ALLDOCS"' "$ROOT"
 # Waybar: набор модулей
 check "rice-settings bar: пока набор не менялся, своего конфига нет, а по умолчанию набор совпадает с базовым" bash -c 'test ! -e "$0/home/.config/fedoraas/waybar.jsonc" && r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar list | grep -q "^left: ws$" && r "$1" bar list | grep -q "^center: clock$"' "$RSH" "$RS"
 check "rice-settings bar: добавление модуля попадает в свой конфиг Waybar в нужную часть, определение модуля берётся из базового" bash -c 'r() { HOME="$0/home" RICE_NO_RELOAD=1 bash "$1" "${@:2}"; }; r "$1" bar add pulseaudio right 2 && f="$0/home/.config/fedoraas/waybar.jsonc" && grep "\"modules-right\"" "$f" | grep -q "\"custom/rec\", \"pulseaudio\", \"custom/game\"" && grep -q "\"pulseaudio\":" "$f" && grep "\"modules-left\"" "$f" | grep -q "custom/ws10"' "$RSH" "$RS"
@@ -1584,7 +1586,7 @@ check "rice up autostart: зовёт autostart run только если ком�
 check "Quickshell: страница «Автозапуск» зовёт autostart list|apps|add|remove|on|off|delay|quiet; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "\"list\"" "\"apps\"" "\"add\"" "\"remove\"" "\"delay\"" "\"quiet\"" "\"off\" : \"on\"" ".local/bin/autostart"; do grep -q -- "$w" "$q/SettingsAutostart.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsAutostart 1.0 SettingsAutostart.qml" "$q/qmldir" && grep -q "id: \"autostart\"" "$q/Settings.qml" && grep -q "SettingsAutostart {" "$q/Settings.qml" || exit 2
-  grep -q "шестнадцать страниц" "$0/README.md" && grep -q "Автозапуск" "$0/README.md"' "$ROOT"
+  grep -q "шестнадцать страниц" "$ALLDOCS" && grep -q "Автозапуск" "$ALLDOCS"' "$ROOT"
 rm -rf "$AT"
 
 echo "== здоровье системы (rice-health, страница «Здоровье») =="
@@ -1713,7 +1715,7 @@ check "rice-health updates: нет обновлений, есть (считае�
 check "Quickshell: страница «Здоровье» зовёт rice-health status|updates и rice-check, обновляется только пока открыта; есть в окне настроек, qmldir и README" bash -c 'q="$0/dotfiles/config/quickshell"
   for w in "rice-health" "\"status\"" "\"updates\"" "rice-check" "running: pg.visible"; do grep -q -- "$w" "$q/SettingsHealth.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsHealth 1.0 SettingsHealth.qml" "$q/qmldir" && grep -q "id: \"health\"" "$q/Settings.qml" && grep -q "SettingsHealth {" "$q/Settings.qml" || exit 2
-  grep -q "шестнадцать страниц" "$0/README.md" && grep -q "Здоровье" "$0/README.md"' "$ROOT"
+  grep -q "шестнадцать страниц" "$ALLDOCS" && grep -q "Здоровье" "$ALLDOCS"' "$ROOT"
 rm -rf "${HT:?}"
 
 echo "== быстрые настройки (SUPER+N): звук, Bluetooth, ночной режим =="
@@ -1825,7 +1827,7 @@ assert "#" not in "".join(l for l in src.splitlines() if not l.strip().startswit
 PY
 check "Блокировка: кнопка быстрых настроек, лаунчер и SUPER+L зовут rice-lock, а не голый hyprlock" bash -c 'q="$0/config/quickshell"
   grep -q "rice-lock" "$q/QuickSettings.qml" && grep -q "rice-lock" "$q/Launcher.qml" && ! grep -q "setsid -f hyprlock" "$q/QuickSettings.qml" "$q/Launcher.qml" &&
-  grep -qF "hl.bind(mod .. \" + L\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/rice-lock\"))" "$0/config/hypr/monochrome.lua" && grep -q "\"SUPER + L\"" "$q/keybinds.json" && grep -q "SUPER+L" "$0/../README.md"' "$D"
+  grep -qF "hl.bind(mod .. \" + L\", hl.dsp.exec_cmd(\"\$HOME/.local/bin/rice-lock\"))" "$0/config/hypr/monochrome.lua" && grep -q "\"SUPER + L\"" "$q/keybinds.json" && grep -q "SUPER+L" "$ALLDOCS"' "$D"
 echo "== история буфера (rice-clip, панель SUPER+SHIFT+V), архивы в Thunar =="
 CLB="$D/local/bin/rice-clip"
 CLT=$(mktemp -d); mkdir -p "$CLT/bin"
@@ -1900,7 +1902,7 @@ check "SUPER+SHIFT+V открывает панель ClipPanel (IPC clip), па�
   grep -q "rice-clip" "$q/ClipPanel.qml" && grep -q "\"paste\"" "$q/ClipPanel.qml" && grep -q "\"clear\"" "$q/ClipPanel.qml" && grep -q "\"delete\"" "$q/ClipPanel.qml" && [ ! -e "$0/local/bin/clip.sh" ]' "$D"
 check "install.sh: wtype (вставка по клику), thunar-archive-plugin, zip и unzip в списках пакетов, cliphist из COPR больше не нужен" bash -c 'i="$0/install.sh"
   grep -E "^OPTIONAL=" "$i" | grep -qw wtype && grep -E "^APPS=" "$i" | grep -qw thunar-archive-plugin && grep -E "^APPS=" "$i" | grep -qw zip && grep -E "^APPS=" "$i" | grep -qw unzip && grep -E "^APPS=" "$i" | grep -qw file-roller && ! grep -q cliphist "$i"' "$ROOT"
-check "README описывает историю буфера и архивы в Thunar" bash -c 'grep -q "rice-clip" "$0/README.md" && grep -q "SUPER+SHIFT+V" "$0/README.md" && grep -q "thunar-archive-plugin" "$0/README.md" && ! grep -q "COPR.*cliphist\|cliphist.*только из COPR" "$0/README.md"' "$ROOT"
+check "README описывает историю буфера и архивы в Thunar" bash -c 'grep -q "rice-clip" "$ALLDOCS" && grep -q "SUPER+SHIFT+V" "$ALLDOCS" && grep -q "thunar-archive-plugin" "$ALLDOCS" && ! grep -q "COPR.*cliphist\|cliphist.*только из COPR" "$ALLDOCS"' "$ROOT"
 rm -rf "${CLT:?}"
 unset CLT CLB
 
@@ -1925,7 +1927,7 @@ check "rice-settings: reset input возвращает умолчания Hyprla
 check "Quickshell: страница «Мышь и тачпад» подключена к окну настроек и пишет только через rice-settings" bash -c '
   q="$0"; for w in mouse_speed mouse_accel mouse_left scroll_speed tp_natural tp_tap tp_dwt tp_clickfinger input_has_touchpad "\"reset\", \"input\""; do grep -q -- "$w" "$q/SettingsMouse.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsMouse" "$q/Settings.qml" && grep -q "SettingsMouse" "$q/qmldir" && grep -q "id: \"mouse\"" "$q/Settings.qml"' "$D/config/quickshell"
-check "README описывает страницу «Мышь и тачпад» и приоритет user.lua" bash -c 'grep -q "\*Мышь и тачпад\*" "$0/README.md" && grep -q "клик двумя и тремя пальцами" "$0/README.md"' "$ROOT"
+check "README описывает страницу «Мышь и тачпад» и приоритет user.lua" bash -c 'grep -q "^## Мышь и тачпад" "$ALLDOCS" && grep -q "клик двумя и тремя пальцами" "$ALLDOCS"' "$ROOT"
 
 echo "== запись экрана (rec, SUPER+ALT+R) =="
 RECB="$D/local/bin/rec"
@@ -2067,7 +2069,7 @@ check "rice-report: --copy сообщает о неудаче wl-copy и о ег
   printf "%s\n" "$o" | grep -q "прервано по времени: 1 с" && printf "%s\n" "$o" | grep -q "== пакеты ==" || { echo "нет пометки о таймауте"; exit 4; }' _
 check "rice report подключён: команда rice, кнопка на странице «Здоровье», README" bash -c '
   d="$0"; grep -q "report) shift; exec \"\$HOME/.local/bin/rice-report\"" "$d/local/bin/rice" && grep -q "rice-report" "$d/config/quickshell/SettingsHealth.qml" && grep -q "\"--copy\"" "$d/config/quickshell/SettingsHealth.qml" || exit 1
-  grep -q "rice report" "$d/../README.md"' "$D"
+  grep -q "rice report" "$ALLDOCS"' "$D"
 rm -rf "${RPT:?}"
 unset RPT RPB
 
@@ -2122,7 +2124,7 @@ check "rice-defaults set: если xdg-mime не сохранил выбор, э
 check "страница «Приложения» подключена: rice-defaults list|set, Settings.qml, qmldir, README; установщик назначает программы по умолчанию один раз" bash -c '
   q="$0/config/quickshell"; for w in "\"list\"" "\"set\"" "rice-defaults" "mimeapps.list"; do grep -q -- "$w" "$q/SettingsDefaults.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsDefaults 1.0 SettingsDefaults.qml" "$q/qmldir" && grep -q "id: \"defaults\"" "$q/Settings.qml" && grep -q "SettingsDefaults {" "$q/Settings.qml" || exit 2
-  grep -q "rice-defaults" "$0/../README.md" && grep -q "mime-set" "$0/../install.sh"' "$D"
+  grep -q "rice-defaults" "$ALLDOCS" && grep -q "mime-set" "$0/../install.sh"' "$D"
 rm -rf "${RDT:?}"
 unset RDT RDB
 
@@ -2186,7 +2188,7 @@ check "osd.sh: клавиши яркости при фокусе на внешн
   rm "$DDT/bin/hyprctl"; run DP-1 briup; ! grep -q "^ddc" "$DDT/osd.log" && grep -q bctl "$DDT/osd.log"' "$D"
 check "DDC подключён: ddcutil в установщике и rice-check, rice ddc-setup, README" bash -c '
   grep -q "wf-recorder ddcutil" "$0/../install.sh" && grep -q "dep ddcutil" "$0/local/bin/rice-check" && grep -q "ddc-setup) exec" "$0/local/bin/rice" || exit 1
-  grep -q "rice ddc-setup" "$0/../README.md" && grep -q "rice-ddc" "$0/local/bin/rice-check"' "$D"
+  grep -q "rice ddc-setup" "$ALLDOCS" && grep -q "rice-ddc" "$0/local/bin/rice-check"' "$D"
 rm -rf "${DDT:?}"
 unset DDT DDB
 
@@ -2444,7 +2446,7 @@ check "SUPER+Tab: бинды Tab, Shift+Tab и отпускание SUPER зов
   grep -q "\"cancel\"" "$q/Switcher.qml" && grep -q "\"commit\"" "$q/Switcher.qml" && grep -q "\"pick\"" "$q/Switcher.qml" &&
   grep -q "Switcher 1.0 Switcher.qml" "$q/qmldir" && grep -qE "^  Switcher \{ \}" "$q/shell.qml" &&
   jq -e "[.[].items[].keys] | index(\"SUPER + Tab\")" "$q/keybinds.json" >/dev/null && jq -e "[.[].items[].keys] | index(\"SUPER + SHIFT + Tab\")" "$q/keybinds.json" >/dev/null &&
-  [ -x "$0/local/bin/rice-switch" ] && grep -q "rice-switch" "$0/../README.md" && grep -q "Switcher.qml" "$0/../README.md"' "$D"
+  [ -x "$0/local/bin/rice-switch" ] && grep -q "rice-switch" "$ALLDOCS" && grep -q "Switcher.qml" "$ALLDOCS"' "$D"
 unset ST RICE_SWITCH_WINDOW RICE_SWITCH_REL
 rm -rf "${SWT:?}"
 
@@ -2963,7 +2965,7 @@ check "rice up без имени сначала зовёт rice-monitors recover
   ! grep -q recover "$h/calls" || exit 1
   HOME="$h/home" XDG_RUNTIME_DIR="$h/run" bash "$1" up </dev/null >/dev/null 2>&1; sleep 0.5
   grep -qx "monitors recover" "$h/calls"; r=$?; rm -rf "$h"; exit $r' "$MT" "$RICE_BIN_F"
-check "README описывает страницу «Мониторы», откат и приоритет user.lua" bash -c 'grep -q "\*Мониторы\*" "$0/README.md" && grep -q "rice-monitors" "$0/README.md" && grep -q "вернуть сейчас" "$0/README.md" && grep -q "hl.monitor" "$0/README.md"' "$ROOT"
+check "README описывает страницу «Мониторы», откат и приоритет user.lua" bash -c 'grep -q "^## Мониторы" "$ALLDOCS" && grep -q "rice-monitors" "$ALLDOCS" && grep -q "вернуть сейчас" "$ALLDOCS" && grep -q "hl.monitor" "$ALLDOCS"' "$ROOT"
 check "Quickshell: страница «Мониторы» подключена к окну настроек и работает через rice-monitors с откатом" bash -c '
   q="$0"; for w in "rice-monitors" "\"set\"" "\"keep\"" "\"revert\"" "\"reset\"" "pending" "mode=" "scale=" "rotate=" "vrr=" "pos=" "mirror=" "on="; do grep -q -- "$w" "$q/SettingsMonitors.qml" || { echo "нет $w"; exit 1; }; done
   grep -q "SettingsMonitors" "$q/Settings.qml" && grep -q "SettingsMonitors" "$q/qmldir" && grep -q "id: \"monitors\"" "$q/Settings.qml"' "$D/config/quickshell"
@@ -3046,6 +3048,17 @@ check "rice-settings: game_*: проверка значения, dump, reset gam
 check "страница «Игры»: есть в окне настроек и знает все ключи" bash -c '
   grep -q "id: \"games\"" "$0/Settings.qml" && grep -q "SettingsGames" "$0/Settings.qml" && for k in auto lite perf vrr dnd awake; do grep -q "game_$k" "$0/SettingsGames.qml" || exit 1; done' "$D/config/quickshell"
 rm -rf "$GP"
+
+echo "== документация =="
+check "README короткий (не длиннее 8 КБ), подробности в docs/" bash -c '[ "$(wc -c < "$0/README.md")" -le 8192 ]' "$ROOT"
+check "ссылки на файлы в README и docs ведут на существующие файлы" python3 -I -c '
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1]); bad = []
+for f in [root / "README.md", *sorted((root / "docs").glob("*.md"))]:
+    for a, b in re.findall(r"\]\(([^)#\s]+)|<img src=\"([^\"]+)\"", f.read_text()):
+        t = a or b
+        if "://" not in t and not (f.parent / t).exists(): bad.append(f"{f.name}: {t}")
+print("\n".join(bad)); sys.exit(1 if bad else 0)' "$ROOT"
 
 echo "== Arch (экспериментально) =="
 AR=$(mktemp -d); mkdir -p "$AR/bin" "$AR/osr"

@@ -41,6 +41,16 @@ for _ in range(25): seen2.add(root.property("frame")); QTest.qWait(40)
 check("после паузы анимация продолжается", len(seen2) >= 2, sorted(seen2))
 check("для GIF видео-загрузчик не нужен", root.property("videoMissing") is False)
 
+check("небольшой GIF держит кадры в памяти", root.property("gifCached") is True)
+big = os.path.join(tmp, "big.png")
+subprocess.run([magick, "-size", "3200x1800", "xc:blue", big], check=True)
+root.setProperty("src", QUrl.fromLocalFile(big).toString()); QTest.qWait(500)
+check("большая картинка декодируется под размер окна, а не целиком", root.property("ready") is True and 0 < root.property("decodedWidth") <= 700, root.property("decodedWidth"))
+huge = os.path.join(tmp, "huge.gif")
+subprocess.run([magick, "-size", "1600x900", "-delay", "8"] + ["xc:red", "xc:green", "xc:blue"] * 10 + ["-loop", "0", huge], check=True)
+root.setProperty("src", QUrl.fromLocalFile(huge).toString()); QTest.qWait(700)
+check("тяжёлый GIF не держит все кадры в памяти", root.property("gifCached") is False and root.property("playing") is True)
+root.setProperty("src", "")
 # видео: только если есть ffmpeg и QtMultimedia
 try:
     import PySide6.QtMultimedia  # noqa: F401

@@ -22,6 +22,7 @@ Item {
     Image {
       anchors.fill: parent
       source: w.sh.pArt
+      sourceSize: Qt.size(600, 600)
       fillMode: Image.PreserveAspectCrop
       asynchronous: true
       visible: w.sh.pArt !== ""

@@ -356,6 +356,7 @@ Scope {
               anchors.fill: parent
               source: pl.art
               fillMode: Image.PreserveAspectCrop
+              sourceSize: Qt.size(600, 600)
               asynchronous: true
               visible: pl.art !== ""
             }
@@ -441,7 +442,7 @@ Scope {
           visible: !pl.cavaOk && !pl.demo
           x: 32
           y: 400
-          text: "cava не запустился, визуализации нет (проверь, что пакет cava установлен)"
+          text: "нет визуализации: проверь пакет cava"
           color: Theme.muted
           font.pixelSize: 11
         }

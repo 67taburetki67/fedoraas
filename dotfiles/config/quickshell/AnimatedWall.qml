@@ -9,16 +9,33 @@ Item {
   property bool isVideo: false
   property bool paused: false
   readonly property bool videoMissing: vl.status === Loader.Error   // нет QtMultimedia
+  readonly property bool animated: /\.(gif|webp)$/i.test(source)
   // кадр загружен и его можно показывать (для видео: плеер создан, первый кадр придёт чуть позже)
-  readonly property bool ready: source !== "" && (isVideo ? vl.status === Loader.Ready : still.status === Image.Ready)
-  readonly property int frame: still.currentFrame
-  readonly property bool playing: isVideo ? (vl.item ? vl.item.playing : false) : (still.playing && still.status === Image.Ready)
+  readonly property bool ready: source !== "" && (isVideo ? vl.status === Loader.Ready : (animated ? moving.status : still.status) === Image.Ready)
+  readonly property int frame: moving.currentFrame
+  readonly property bool playing: isVideo ? (vl.item ? vl.item.playing : false) : (animated && moving.playing && moving.status === Image.Ready)
 
-  AnimatedImage {
+  // картинка декодируется под размер экрана, а не целиком: фото 6000x4000 иначе занимает почти 100 МБ
+  Image {
     id: still
     anchors.fill: parent
-    visible: !w.isVideo && w.source !== ""
-    source: w.isVideo ? "" : w.source
+    visible: !w.isVideo && !w.animated && w.source !== ""
+    source: (w.isVideo || w.animated || w.width <= 0 || w.height <= 0) ? "" : w.source
+    sourceSize: Qt.size(Math.ceil(w.width * Screen.devicePixelRatio), Math.ceil(w.height * Screen.devicePixelRatio))
+    fillMode: Image.PreserveAspectCrop
+    asynchronous: true
+    smooth: true
+  }
+
+  AnimatedImage {
+    id: moving
+    anchors.fill: parent
+    visible: !w.isVideo && w.animated && w.source !== ""
+    source: (w.isVideo || !w.animated) ? "" : w.source
+    // все кадры в памяти только у небольших анимаций (до ~150 МБ); крупные декодируются на ходу: дороже процессору
+    onSourceChanged: cache = true
+    // не привязкой: смена cache перечитывает файл, и привязка зацикливалась бы
+    onStatusChanged: if (status === Image.Ready && frameCount * implicitWidth * implicitHeight * 4 > 150e6) cache = false
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
     smooth: true

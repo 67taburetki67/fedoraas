@@ -3,10 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Выбор обоев (SUPER+SHIFT+W): под панелью лента карточек из папки текущей темы, внизу «сейчас».
-// Листают колесо мыши, стрелки и перетаскивание, Enter или клик применяют, Escape закрывает.
-// Остальной экран не затемняется: новые обои растекаются кругом из угла прямо на глазах (Wallpaper.qml).
-// Список и применение делает `theme wall list|set`, поэтому окно ничего не знает про папки.
+// Выбор обоев (SUPER+SHIFT+W): список и применение делает `theme wall list|set`.
 Scope {
   id: wk
 
@@ -164,7 +161,7 @@ Scope {
           orientation: ListView.Horizontal
           spacing: 14
           clip: true
-          model: wk.items
+          model: wk.shown || panel.opacity > 0.01 ? wk.items : []   // закрытое окно не держит миниатюры в памяти
           boundsBehavior: Flickable.StopAtBounds
           property bool wheeling: false
           property real wheelTarget: 0

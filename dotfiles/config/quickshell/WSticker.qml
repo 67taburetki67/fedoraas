@@ -19,6 +19,9 @@ Item {
     source: (w.gif && w.src !== "") ? Util.fileUrl(w.src) : ""
     fillMode: Image.PreserveAspectFit
     playing: w.active
+    // тяжёлый GIF не держим в памяти целиком (см. AnimatedWall)
+    onSourceChanged: cache = true
+    onStatusChanged: if (status === Image.Ready && frameCount * implicitWidth * implicitHeight * 4 > 150e6) cache = false
     asynchronous: true
   }
 }

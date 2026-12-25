@@ -2,19 +2,7 @@
 
 ![ci](https://github.com/67taburetki67/fedoraas/actions/workflows/ci.yml/badge.svg)
 
-Тёмный минималистичный рабочий стол на **Hyprland** и **Quickshell** для **Fedora 44/45**. Ставится одной командой и откатывается одной командой.
-
-<p>
-  <img src="docs/island.png" width="420" alt="Остров: часы, плеер, громкость">
-  <img src="docs/notifications.png" width="340" alt="Уведомления">
-</p>
-<p>
-  <img src="docs/apps.png" width="360" alt="Виджет приложений">
-  <img src="docs/osd.png" width="260" alt="Плашки громкости и яркости">
-</p>
-
-*Фрагменты интерфейса на тестовых данных.*
-
+Рабочий стол на **Hyprland** и **Quickshell** для **Fedora**
 ## Что внутри
 
 - **Виджеты** на рабочем столе: часы, календарь, погода, плеер, задачи, наклейки.

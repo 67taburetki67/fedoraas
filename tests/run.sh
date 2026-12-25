@@ -3123,9 +3123,29 @@ check "Arch: пакет, которого нет в репозиториях, п
 arun 'YES=1; packages' 1
 check "Arch: если обновление системы не прошло, ни один пакет не ставится (иначе частичное обновление)" bash -c '
   grep -q "^FAIL: обновление системы не прошло" "$0/warn" && ! grep -q "^pacman -S " "$0/log"' "$AR"
-arun 'YES=1; bibata_setup; satty_setup; soundpad_setup; steam_setup'
-check "Arch: из AUR ничего не ставится и не собирается, про Steam сказано про multilib" bash -c '
-  ! grep -qE "^pacman -S.*(bibata|pwsp)" "$0/log" && ! grep -q "paru\|yay\|makepkg" "$1" && grep -q "bibata-cursor-theme-bin" "$0/warn" && grep -q "PWSP) есть только в AUR" "$0/warn" && grep -q multilib "$0/warn"' "$AR" "$ROOT/arch/installer.sh"
+arun 'YES=1; bibata_setup; satty_setup; steam_setup'
+check "Arch: с --yes без --extras из AUR ничего не берётся, про Steam сказано про multilib" bash -c '
+  ! grep -qE "^pacman -S.*(bibata|pwsp)|^yay |^makepkg|^git clone" "$0/log" && grep -q "Bibata не поставлен" "$0/warn" && grep -q multilib "$0/warn"' "$AR"
+# AUR: поддельные git, makepkg и yay
+cat > "$AR/bin/git" <<'STUB'
+#!/bin/sh
+echo "git $*" >> "$AR/log"; for d; do :; done; mkdir -p "$d"; echo "pkgname=yay-bin" > "$d/PKGBUILD"
+STUB
+cat > "$AR/yay.stub" <<'STUB'
+#!/bin/sh
+echo "yay $*" >> "$AR/log"; for p; do :; done; echo "$p" >> "$AR/installed"
+STUB
+printf '#!/bin/sh\necho "makepkg $*" >> "$AR/log"; cp "$AR/yay.stub" "$AR/bin/yay"; chmod +x "$AR/bin/yay"\n' > "$AR/bin/makepkg"
+chmod +x "$AR/bin/git" "$AR/bin/makepkg"; printf 'base-devel\ngit\n' >> "$AR/repo"
+arun 'YES=0; ask() { return 1; }; bibata_setup'
+check "Arch: на отказ из AUR не берётся ничего" bash -c '! grep -qE "yay|makepkg|git clone" "$0/log" && grep -q "Bibata не поставлен" "$0/warn"' "$AR"
+arun 'YES=0; ask() { case "$1" in *PKGBUILD*) return 1;; esac; return 0; }; bibata_setup >/dev/null'
+check "Arch: отказ после показа PKGBUILD: yay не собирается" bash -c 'grep -q "git clone .*yay-bin" "$0/log" && ! grep -qE "^(makepkg|yay) " "$0/log"' "$AR"
+rm -f "$AR/bin/yay"; arun 'YES=0; bibata_setup >/dev/null'
+check "Arch: с согласием собирается yay и ставит Bibata, без --noconfirm" bash -c 'grep -q "^makepkg -si *$" "$0/log" && grep -q "^yay -S --needed bibata-cursor-theme-bin$" "$0/log" && ! grep -q -- "--noconfirm" "$0/log" && [ ! -s "$0/warn" ]' "$AR"
+arun 'YES=1; soundpad_setup >/dev/null'
+check "Arch: уже стоящий помощник используется без пересборки, саундпад берётся как pwsp-bin" bash -c '! grep -qE "makepkg|git clone" "$0/log" && grep -q "^yay -S --needed --noconfirm pwsp-bin$" "$0/log"' "$AR"
+rm -f "$AR/bin/yay" "$AR/bin/git" "$AR/bin/makepkg"
 check "Arch: вопросы про необязательное не упоминают RPM Fusion и COPR" bash -c '
   . "$0/funcs.sh"; . "$1/rice-pkg.sh"; . "$2"; ask() { echo "$1"; return 1; }; YES=0
   out=$(for n in codecs steam soundpad; do extra_wanted "$n" "подключит RPM Fusion из COPR"; done); ! echo "$out" | grep -q "Fusion\|COPR"' "$AR" "$D/local/bin" "$ROOT/arch/installer.sh"

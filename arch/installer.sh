@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034
 # Arch: тестовая поддержка, на живой системе не проверена. Переопределяет функции install.sh.
-# Только официальные репозитории (не AUR), пакеты только с полным обновлением системы, службы системы не включаются.
+# Пакеты райса только из официальных репозиториев и только с полным обновлением системы, службы системы не включаются.
+# AUR (саундпад, курсор Bibata) только по явному согласию: это чужие сборочные скрипты.
 
 # имена списков читает и CI (ставит их в контейнере Arch), поэтому каждый список в одну строку
 ARCH_CRITICAL="hyprland quickshell waybar swaync foot swaybg wl-clipboard xdg-desktop-portal-hyprland"
@@ -49,7 +50,7 @@ extra_wanted() {
   case "$1" in
     codecs) q="Кодеки и аппаратное видео?" ;;
     steam) q="Steam (нужен включённый репозиторий multilib)?" ;;
-    soundpad) q="Саундпад (PWSP уже должен стоять из AUR)?" ;;
+    soundpad) q="Саундпад: PWSP из AUR (сторонний пакет)?" ;;
   esac
   extra_wanted_fedora "$1" "$q"
 }
@@ -60,7 +61,7 @@ dnf_try() {
   [ "$YES" = 1 ] && nc=(--noconfirm)
   for p in "$@"; do
     pkg_has "$p" && continue
-    if pacman -Si "$p" >/dev/null 2>&1; then todo+=("$p"); else warn "пакета $p нет в репозиториях Arch: пропускаю (из AUR установщик ничего не ставит)"; fi
+    if pacman -Si "$p" >/dev/null 2>&1; then todo+=("$p"); else warn "пакета $p нет в репозиториях Arch: пропускаю (из AUR сам установщик его не берёт)"; fi
   done
   [ ${#todo[@]} -gt 0 ] || return 0
   if sudo pacman -S --needed "${nc[@]}" "${todo[@]}"; then return 0; fi
@@ -118,12 +119,50 @@ starship_setup() {
 }
 satty_setup() { return 0; }
 
-# Bibata и PWSP на Arch есть только в AUR: не ставим, говорим, что сделать самому
+# Bibata и PWSP на Arch есть только в AUR. Ставим только после согласия, помощник берём готовый (yay или paru)
+aur_helper() {
+  local h
+  for h in yay paru; do command -v "$h" >/dev/null 2>&1 && { echo "$h"; return 0; }; done
+  return 1
+}
+
+# помощника нет: собираем yay (пакет yay-bin). Без --yes сначала показываем PKGBUILD и спрашиваем
+yay_setup() {
+  local d ok=0 nc=()
+  aur_helper >/dev/null && return 0
+  [ "$YES" = 1 ] && nc=(--noconfirm)
+  [ "$YES" = 1 ] || ask "Поставить yay (помощник AUR)? Нужны base-devel и git" || return 1
+  dnf_try base-devel git
+  d=$(mktemp -d) || return 1
+  if git clone --depth 1 https://aur.archlinux.org/yay-bin.git "$d/yay-bin"; then
+    if [ "$YES" != 1 ]; then cat "$d/yay-bin/PKGBUILD"; fi
+    if [ "$YES" = 1 ] || ask "Выше PKGBUILD, по нему соберётся yay. Собрать и поставить?"; then
+      (cd "$d/yay-bin" && makepkg -si "${nc[@]}") && ok=1
+    fi
+  fi
+  rm -rf "${d:?}"
+  [ "$ok" = 1 ] && aur_helper >/dev/null && return 0
+  warn "yay не поставлен"
+  return 1
+}
+
+aur_install() {
+  local h nc=()
+  [ "$PKGS" = 1 ] || return 1
+  yay_setup || return 1
+  h=$(aur_helper) || return 1
+  [ "$YES" = 1 ] && nc=(--noconfirm)
+  "$h" -S --needed "${nc[@]}" "$1" && have_pkg "$1"
+}
+
 bibata_setup() {
   have_pkg bibata-cursor-theme && return 0
   have_pkg bibata-cursor-theme-bin && return 0
   [ "$PKGS" = 1 ] || return 0
-  warn "курсор Bibata есть только в AUR (bibata-cursor-theme-bin): если нужен, поставь сам; без него будет курсор по умолчанию"
+  if extra_wanted bibata "Курсор Bibata из AUR (сторонний пакет bibata-cursor-theme-bin)?"; then
+    aur_install bibata-cursor-theme-bin && return 0
+  fi
+  warn "курсор Bibata не поставлен (он только в AUR): будет курсор по умолчанию; добавить позже: ./install.sh --extras bibata"
 }
 
 codecs_setup() {
@@ -153,8 +192,7 @@ steam_setup() {
 
 soundpad_setup() {
   if ! have_pkg pwsp && ! have_pkg pwsp-bin && ! command -v pwsp-cli >/dev/null 2>&1; then
-    warn "саундпад (PWSP) есть только в AUR: поставь его сам и запусти ./install.sh --extras soundpad ещё раз"
-    return 0
+    aur_install pwsp-bin || { warn "саундпад не поставлен (PWSP только в AUR); позже: ./install.sh --extras soundpad"; return 0; }
   fi
   mkdir -p "$HOME/Sounds"
   systemctl --user enable --now pwsp-daemon >/dev/null 2>&1 || warn "служба pwsp-daemon сейчас не запустилась: systemctl --user enable --now pwsp-daemon"
